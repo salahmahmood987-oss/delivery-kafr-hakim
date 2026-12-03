@@ -124,6 +124,11 @@ label { font-weight: 700; font-size: 14px; }
 .call-icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 50%; background: linear-gradient(180deg, #22c55e, #16a34a); color: #fff; border: 1px solid #15803d; text-decoration: none; box-shadow: 0 1px 0 rgba(255,255,255,.4) inset, 0 -3px 0 rgba(0,0,0,.18) inset, 0 6px 14px rgba(22,163,74,.35); transition: transform 0.08s ease, box-shadow 0.08s ease; vertical-align: middle; }
 .call-icon-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(255,255,255,.4) inset, 0 -1px 0 rgba(0,0,0,.18) inset, 0 3px 7px rgba(22,163,74,.3); }
 .call-icon-btn .ic { width: 20px; height: 20px; }
+/* (v28) زرار شات الطلب — دايرة كحلي زي زرار الاتصال الأخضر، والشارة الحمرا
+   (kh-cart-badge) بتقعد على طرفها */
+.call-icon-btn.chat { background: linear-gradient(180deg, var(--navy-soft), var(--navy)); border-color: #0f172a; box-shadow: 0 1px 0 rgba(255,255,255,.25) inset, 0 -3px 0 rgba(0,0,0,.25) inset, 0 6px 14px rgba(15,23,42,.35); font-size: 20px; }
+.call-icon-btn.chat:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(255,255,255,.25) inset, 0 -1px 0 rgba(0,0,0,.25) inset, 0 3px 7px rgba(15,23,42,.3); }
+.kh-icon-wrap { position: relative; display: inline-flex; }
 .phone-chip .ic { width: 15px; height: 15px; }
 .map-box { border: 2px solid #fff; outline: 1px solid var(--line); margin: 10px 0; border-radius: 20px; overflow: hidden; box-shadow: 0 1px 0 rgba(255,255,255,.9) inset, 0 20px 40px rgba(15, 23, 42, 0.18), 0 6px 14px rgba(15, 23, 42, 0.12); }
 .footer { text-align: center; color: var(--muted); font-size: 13px; }

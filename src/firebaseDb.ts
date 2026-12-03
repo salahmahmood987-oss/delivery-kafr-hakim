@@ -39,12 +39,12 @@
 //    menuItems/{id}        — صنف منيو: restaurantId + name + price + available
 //    restaurantOrders/{id} — طلب أكل: items[] + foodTotal + deliveryFee + commission + status
 // ---------------------------------------------------------------------------
-import { arrayUnion, collection, deleteDoc, doc, getDoc, getFirestore, increment, onSnapshot, query, runTransaction, setDoc } from 'firebase/firestore'
+import { arrayUnion, collection, deleteDoc, doc, getDoc, getFirestore, increment, onSnapshot, query, runTransaction, setDoc, where } from 'firebase/firestore'
 import type { Firestore, QueryConstraint } from 'firebase/firestore'
 import { isFirebaseConfigured } from './firebaseConfig'
 import { getFirebaseApp } from './firebaseApp'
 import { preparePhotoForFirestore } from './imageUpload'
-import type { AdminSettings, DriverProfile, LaunchWaitlistEntry, MenuItem, PassengerProfile, PaymentRequest, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, SavedAddress, SupportChat, SupportMessage, SupportTicket, VehicleType, WaitlistEntry, WorkMode } from './types'
+import type { AdminSettings, DriverProfile, LaunchWaitlistEntry, MenuItem, OrderChat, OrderChatMessage, PassengerProfile, PaymentRequest, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, SavedAddress, SupportChat, SupportMessage, SupportTicket, VehicleType, WaitlistEntry, WorkMode } from './types'
 import { COMMISSION_RATE, RESTAURANT_COMMISSION_RATE } from './types'
 
 export const firebaseEnabled = isFirebaseConfigured
@@ -822,6 +822,151 @@ export async function createSupportTicket(input: {
 /** يحدّث بلاغ دعم (حلّه مثلاً) — دمج على المستند الموجود. */
 export async function updateSupportTicket(id: string, patch: Record<string, unknown>): Promise<void> {
   await saveDoc('supportTickets', id, patch)
+}
+
+/**
+ * اشتراك حي في بلاغاتي أنا بس (v28) — للكابتن/العميل: أي بلاغ بعتّه
+ * يظهر فوراً من غير ما يشوف بلاغات غيره (الاشتراك الكامل للإدارة وموظف الدعم بس).
+ */
+export function subscribeMySupportTickets(phone: string, cb: (tickets: SupportTicket[]) => void): () => void {
+  try {
+    const db = getDb()
+    if (!db) return () => {}
+    const q = query(collection(db, 'supportTickets'), where('reporterPhone', '==', phone))
+    const unsub = onSnapshot(
+      q,
+      (snap) => cb(snap.docs.map((d) => normalizeSupportTicket(d.id, d.data() as Record<string, unknown>))),
+      (err) => reportError('مزامنة بلاغاتي', err),
+    )
+    return () => unsub()
+  } catch (e) {
+    reportError('مزامنة بلاغاتي', e)
+    return () => {}
+  }
+}
+
+// ---------------------------------------------------------------------------
+//  شات الطلب بين الكابتن والعميل (v28) — مجموعة orderChats: محادثة واحدة
+//  لكل طلب شغال، الكابتن والعميل بيكلموا بعض عن الطلب ده من غير ما حد
+//  يشوف رقم التاني. معرّف الخيط ثابت من الطرفين (نفس الدالة تحت)، فالطرفين
+//  بيشوفوا نفس المحادثة ونفس عدّاد غير المقروء.
+// ---------------------------------------------------------------------------
+
+/**
+ * معرّف خيط شات الطلب (v28) — أوردر مطعم: `rest-{id}` (id هو معرّف
+ * المستند RO-…)؛ مشوار: `ride-{أرقام orderNo}` (orderNo زي #10001 →
+ * ride-10001). البادئة بتمنع أي تصادم بين نوعي الطلبات.
+ */
+export function orderChatThreadId(kind: 'ride' | 'restaurant', id: string): string {
+  return kind === 'ride' ? `ride-${id.replace(/\D/g, '')}` : `rest-${id}`
+}
+
+/** يحوّل مستند شات طلب من Firestore لكائن OrderChat كامل. */
+function normalizeOrderChat(id: string, data: Record<string, unknown>): OrderChat {
+  const d = data as unknown as Partial<OrderChat>
+  const rawMessages: unknown[] = Array.isArray(d.messages) ? (d.messages as unknown[]) : []
+  const messages: OrderChatMessage[] = rawMessages
+    .filter((m): m is Record<string, unknown> => !!m && typeof m === 'object' && typeof (m as Record<string, unknown>).text === 'string')
+    .map((m) => ({
+      sender: m.sender === 'driver' ? ('driver' as const) : ('customer' as const),
+      text: m.text as string,
+      createdAt: typeof m.createdAt === 'string' ? m.createdAt : '',
+    }))
+  return {
+    id: d.id ?? id,
+    orderId: typeof d.orderId === 'string' ? d.orderId : '',
+    orderNo: typeof d.orderNo === 'string' ? d.orderNo : '',
+    orderKind: d.orderKind === 'ride' ? 'ride' : 'restaurant',
+    customerPhone: typeof d.customerPhone === 'string' ? d.customerPhone : '',
+    customerName: typeof d.customerName === 'string' ? d.customerName : '',
+    driverCode: typeof d.driverCode === 'string' ? d.driverCode : '',
+    driverName: typeof d.driverName === 'string' ? d.driverName : '',
+    messages,
+    updatedAt: typeof d.updatedAt === 'string' ? d.updatedAt : '',
+    unreadDriver: typeof d.unreadDriver === 'number' ? d.unreadDriver : 0,
+    unreadCustomer: typeof d.unreadCustomer === 'number' ? d.unreadCustomer : 0,
+  }
+}
+
+/**
+ * اشتراك حي في محادثة طلب واحدة (بالخيط) — أي رسالة جديدة من الطرف
+ * التاني تظهر فوراً وتحدّث الشارة الحمرا، من غير تحديث يدوي.
+ */
+export function subscribeOrderChat(threadId: string, cb: (chat: OrderChat | null) => void): () => void {
+  try {
+    const db = getDb()
+    if (!db) return () => {}
+    const unsub = onSnapshot(
+      doc(db, 'orderChats', threadId),
+      (snap) => cb(snap.exists() ? normalizeOrderChat(snap.id, snap.data() as Record<string, unknown>) : null),
+      (err) => reportError('مزامنة شات الطلب', err),
+    )
+    return () => unsub()
+  } catch (e) {
+    reportError('مزامنة شات الطلب', e)
+    return () => {}
+  }
+}
+
+export interface OrderChatMeta {
+  orderId: string
+  orderNo: string
+  orderKind: 'ride' | 'restaurant'
+  customerPhone: string
+  customerName: string
+  driverCode: string
+  driverName: string
+}
+
+/**
+ * يبعت رسالة في شات الطلب في معاملة ذرّية: لو المحادثة مش موجودة بتتإنشئ
+ * (أول رسالة) ببيانات الطلب والطرفين، ولو موجودة الرسالة بتتضاف بـ
+ * arrayUnion وعدّاد غير المقروء عند الطرف التاني بيزيد بـ 1 — فبعتتين
+ * متزامنتين من جهازين مبيضيّعوش بعض. بيرجع false لو مفيش إعداد Firebase
+ * أو فشل الإرسال (والواجهة بتقول للمستخدم يحاول تاني).
+ */
+export async function sendOrderChatMessage(threadId: string, sender: 'customer' | 'driver', text: string, meta: OrderChatMeta): Promise<boolean> {
+  try {
+    const db = getDb()
+    if (!db) return false
+    const now = new Date().toISOString()
+    const msg: OrderChatMessage = { sender, text, createdAt: now }
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'orderChats', threadId)
+      const snap = await tx.get(ref)
+      if (!snap.exists()) {
+        tx.set(ref, {
+          id: threadId,
+          orderId: meta.orderId,
+          orderNo: meta.orderNo,
+          orderKind: meta.orderKind,
+          customerPhone: meta.customerPhone,
+          customerName: meta.customerName,
+          driverCode: meta.driverCode,
+          driverName: meta.driverName,
+          messages: [msg],
+          updatedAt: now,
+          unreadDriver: sender === 'customer' ? 1 : 0,
+          unreadCustomer: sender === 'driver' ? 1 : 0,
+        })
+        return
+      }
+      tx.update(ref, {
+        messages: arrayUnion(msg),
+        updatedAt: now,
+        ...(sender === 'customer' ? { unreadDriver: increment(1) } : { unreadCustomer: increment(1) }),
+      })
+    })
+    return true
+  } catch (e) {
+    reportError('رسالة شات الطلب', e)
+    return false
+  }
+}
+
+/** يصفّر عدّاد غير المقروء عند طرف — بيتنده لما الطرف يفتح الشات. */
+export async function markOrderChatRead(threadId: string, side: 'driver' | 'customer'): Promise<void> {
+  await saveDoc('orderChats', threadId, side === 'driver' ? { unreadDriver: 0 } : { unreadCustomer: 0 })
 }
 
 /**

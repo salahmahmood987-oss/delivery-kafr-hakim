@@ -8,7 +8,7 @@ import type { MapMode } from './MapView'
 import { IconBack, IconBell, IconChat, IconCheck, IconDriver, IconEdit, IconHistory, IconList, IconMic, IconMicOff, IconNav, IconPhone, IconPhoneOff, IconPin, IconSettings, IconShield, IconSwap, IconTrash, IconUser, IconVolume, IconWallet } from './icons'
 import logoUrl from './assets/icon-1024.png'
 import { APP_VERSION, VERSION_URL } from './version'
-import { approvePaymentTx, applyCommissionTx, applyRatingTx, claimRestaurantOrderTx, createRestaurantOrder, createSupportTicket, deleteDocById, firebaseEnabled, loadAdminSettings, loadDoc, loadLaunch, nextOrderNumber, nextRestaurantOrderNumber, normalizeSavedAddress, saveAdminSettings, saveMenuItem, saveRestaurant, saveSupportPhones, sendSupportMessage, setFirestoreErrorHandler, subscribeCall, subscribeDrivers, subscribeLaunchWaitlist, subscribeMenuItems, subscribePassengers, subscribePayments, subscribeRestaurantOrders, subscribeRestaurants, subscribeRides, subscribeSupportChat, subscribeSupportChats, subscribeSupportPhones, subscribeSupportTickets, subscribeWaitlist, transferRestaurantOrderTx, updateCallDoc, updateRestaurantOrder, updateSupportTicket, uploadImageAsDataUrl, saveDoc } from './firebaseDb'
+import { approvePaymentTx, applyCommissionTx, applyRatingTx, claimRestaurantOrderTx, createRestaurantOrder, createSupportTicket, deleteDocById, firebaseEnabled, loadAdminSettings, loadDoc, loadLaunch, markOrderChatRead, nextOrderNumber, nextRestaurantOrderNumber, normalizeSavedAddress, orderChatThreadId, saveAdminSettings, saveMenuItem, saveRestaurant, saveSupportPhones, sendOrderChatMessage, sendSupportMessage, setFirestoreErrorHandler, subscribeCall, subscribeDrivers, subscribeLaunchWaitlist, subscribeMenuItems, subscribeMySupportTickets, subscribeOrderChat, subscribePassengers, subscribePayments, subscribeRestaurantOrders, subscribeRestaurants, subscribeRides, subscribeSupportChat, subscribeSupportChats, subscribeSupportPhones, subscribeSupportTickets, subscribeWaitlist, transferRestaurantOrderTx, updateCallDoc, updateRestaurantOrder, updateSupportTicket, uploadImageAsDataUrl, saveDoc } from './firebaseDb'
 import { VoiceCall } from './voiceCall'
 import type { VoiceCallEvent } from './voiceCall'
 import { getFirebaseAuth } from './firebaseApp'
@@ -40,7 +40,7 @@ import {
   vehicleCanServe,
   workModeAllows,
 } from './types'
-import type { AdminSettings, DriverProfile, LatLng, LaunchSettings, MenuItem, Offer, PaymentRequest, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, Role, SavedAddress, ServiceKind, SupportChat, SupportTicket, VehicleType, WorkMode } from './types'
+import type { AdminSettings, DriverProfile, LatLng, LaunchSettings, MenuItem, Offer, OrderChat, PaymentRequest, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, Role, SavedAddress, ServiceKind, SupportChat, SupportTicket, VehicleType, WorkMode } from './types'
 
 function stars(value: number, onRate?: (n: number) => void) {
   return (
@@ -142,6 +142,21 @@ interface SupportOrderItem {
   label: string
   sub: string
   at: number
+}
+
+/** شات الطلب المفتوح حالياً (v28) — كل بيانات الخيط عشان الإرسال ميحتاجش
+ *  يدوّر على الطلب تاني، والعنوان الظاهر للطرف (اسم العميل للكابتن، واسم
+ *  الكابتن للعميل). */
+interface OrderChatOpen {
+  threadId: string
+  kind: 'ride' | 'restaurant'
+  orderId: string
+  orderNo: string
+  customerPhone: string
+  customerName: string
+  driverCode: string
+  driverName: string
+  title: string
 }
 
 /** حالة قايمة الدعم المنظّمة (v25) — القايمة نفسها، وبعدين فرع الطلبات
@@ -715,6 +730,16 @@ export default function App() {
   const [mySupportChat, setMySupportChat] = useState<SupportChat | null>(null)
   const [supportDraft, setSupportDraft] = useState('')
   const [supportBusy, setSupportBusy] = useState(false)
+  // (v28) شات الطلب بين الكابتن والعميل — خريطة threadId ← المحادثة،
+  // والشات المفتوح حالياً + مسودة رسالتي فيه
+  const [orderChats, setOrderChats] = useState<Record<string, OrderChat>>({})
+  const [orderChatOpen, setOrderChatOpen] = useState<OrderChatOpen | null>(null)
+  const [orderChatDraft, setOrderChatDraft] = useState('')
+  const [orderChatBusy, setOrderChatBusy] = useState(false)
+  const orderChatListRef = useRef<HTMLDivElement | null>(null)
+  // (v28) بلاغاتي أنا بس — عشان زرار «لا أستطيع الاتصال بالعميل» ميتكررش
+  // لنفس الطلب (الكابتن مبيشوفش بلاغات غيره أصلاً)
+  const [myTickets, setMyTickets] = useState<SupportTicket[]>([])
   // (v25) قايمة الدعم المنظّمة — الطلبات الحالية/السابقة/مشكلة شخصية + الشات
   const [supportMenu, setSupportMenu] = useState<SupportMenuState>({ view: 'menu' })
   // (v25) كونسول موظف الدعم — تبويبات التذاكر/المحادثات/الطلبات + العناصر المفتوحة
@@ -1131,6 +1156,77 @@ export default function App() {
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [firebaseEnabled, isAdmin, isSupport])
+  // (v28) خيوط شات الطلب النشطة — الكابتن: مشواره الحالي + أوردراته
+  // المسندة/المستلمة؛ العميل: مشواره النشط (بكابتن) + أوردراته النشطة
+  // (بكابتن). الاشتراك على الخيوط دي بس هو اللي بيحدّث الشارة الحمرا لحظياً.
+  const orderChatThreadIds = useMemo(() => {
+    const ids: string[] = []
+    if (appRole === 'driver') {
+      if (myCurrentRide) ids.push(orderChatThreadId('ride', myCurrentRide.orderNo))
+      for (const o of state.restaurantOrders) {
+        if (o.driverCode === state.driver.code && [...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(o.status)) ids.push(orderChatThreadId('restaurant', o.id))
+      }
+    } else if (appRole === 'passenger') {
+      if (activeRide && activeRide.driverCode && ['matched', 'driver_arrived', 'on_trip'].includes(activeRide.status)) ids.push(orderChatThreadId('ride', activeRide.orderNo))
+      for (const o of state.restaurantOrders) {
+        if (passengerPhone !== null && o.customerPhone === passengerPhone && o.driverCode && ['new', 'confirmed', 'preparing', 'ready', 'picked_up'].includes(o.status)) ids.push(orderChatThreadId('restaurant', o.id))
+      }
+    }
+    return [...new Set(ids)]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appRole, myCurrentRide, activeRide, passengerPhone, state.driver.code, state.restaurantOrders])
+  const orderChatThreadKey = orderChatThreadIds.join(',')
+  useEffect(() => {
+    if (!firebaseEnabled || orderChatThreadIds.length === 0) {
+      setOrderChats((prev) => (Object.keys(prev).length ? {} : prev))
+      return undefined
+    }
+    const ids = orderChatThreadIds
+    setOrderChats((prev) => {
+      const keys = Object.keys(prev)
+      if (keys.every((k) => ids.includes(k))) return prev
+      const next: Record<string, OrderChat> = {}
+      for (const k of keys) if (ids.includes(k)) next[k] = prev[k]
+      return next
+    })
+    const unsubs = ids.map((id) => subscribeOrderChat(id, (chat) => {
+      setOrderChats((prev) => {
+        if (!chat) {
+          if (!(id in prev)) return prev
+          const next = { ...prev }
+          delete next[id]
+          return next
+        }
+        return prev[id] === chat ? prev : { ...prev, [id]: chat }
+      })
+    }))
+    return () => { unsubs.forEach((u) => u()) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firebaseEnabled, orderChatThreadKey])
+  // (v28) بلاغاتي أنا بس — عشان زرار «لا أستطيع الاتصال بالعميل» يعرف
+  // إن البلاغ اتبعت قبل كده من غير ما يشوف بلاغات غيره
+  useEffect(() => {
+    if (!firebaseEnabled || !mySupportPhone || appRole === null || !verifiedPhones[appRole]) {
+      setMyTickets([])
+      return undefined
+    }
+    return subscribeMySupportTickets(mySupportPhone, setMyTickets)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firebaseEnabled, mySupportPhone, appRole, verifiedPhones])
+  // (v28) فتح الشات بيصفّر عدّاد غير المقروء عندي — ولو رسالة وصلت وأنا
+  // فاتح الشات بتتصفّر برده من غير ما أدوس حاجة
+  const openOrderChatUnread = orderChatOpen ? (appRole === 'driver' ? (orderChats[orderChatOpen.threadId]?.unreadDriver ?? 0) : (orderChats[orderChatOpen.threadId]?.unreadCustomer ?? 0)) : 0
+  useEffect(() => {
+    if (!orderChatOpen || openOrderChatUnread <= 0 || appRole === null) return
+    void markOrderChatRead(orderChatOpen.threadId, appRole === 'driver' ? 'driver' : 'customer')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orderChatOpen?.threadId, openOrderChatUnread])
+  // (v28) نزول تلقائي لآخر رسالة في شات الطلب
+  const openOrderChatMsgCount = orderChatOpen ? (orderChats[orderChatOpen.threadId]?.messages.length ?? 0) : 0
+  useEffect(() => {
+    const el = orderChatListRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [orderChatOpen?.threadId, openOrderChatMsgCount])
   // (v25) دخول تبويب الدعم بيفتح القايمة من الأول دايماً — عشان الكابتن
   // أو العميل ميرجعش لفرع قديم (خيارات مشكلة مثلاً) بعد ما خلّص بلاغه.
   useEffect(() => {
@@ -2868,6 +2964,9 @@ export default function App() {
     const custPos = o.addressLat != null && o.addressLng != null ? { lat: o.addressLat, lng: o.addressLng } : null
     const distToCustomerM = custPos && driverPos ? distanceM(driverPos, custPos) : null
     const deliveredBlocked = distToCustomerM != null && distToCustomerM > 200
+    // (v28) رسايل شات الطلب غير المقروءة عند الكابتن — بتظهر شارة حمرا
+    // على زرار 💬 (مفيش شات في مرحلة «جاهز للاستلام» لسه — الطلب مش مسند ليّا)
+    const chatUnread = stage !== 'claimable' ? orderChatUnread(orderChatThreadId('restaurant', o.id), 'driver') : 0
     return (
       <div key={o.id} className="kh-order-sheet">
         <div className="sheet-handle" />
@@ -2894,8 +2993,15 @@ export default function App() {
               للمطعم وهو بيستلم («اديني اوردر شباك 22»). */}
           <span className="kh-window-code">🪟 شباك {orderPickupCode(o)}</span>
         </div>
-        <div style={{ marginTop: 8 }}>
-          {o.customerName} — <a className="call-icon-btn" href={`tel:${o.customerPhone}`} aria-label="اتصل بالعميل"><IconPhone /></a>
+        <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span>{o.customerName} — </span>
+          <a className="call-icon-btn" href={`tel:${o.customerPhone}`} aria-label="اتصل بالعميل"><IconPhone /></a>
+          {stage !== 'claimable' && (
+            <span className="kh-icon-wrap">
+              <button type="button" className="call-icon-btn chat" onClick={() => openOrderChatForRestaurant(o)} aria-label="كلم العميل">💬</button>
+              {chatUnread > 0 && <span className="kh-cart-badge">{chatUnread}</span>}
+            </span>
+          )}
         </div>
         {orderApartmentLine(o) ? <div className="muted">{orderApartmentLine(o)}</div> : null}
         <button type="button" className="kh-items-toggle" onClick={toggleItems} aria-expanded={expanded}>
@@ -2922,6 +3028,8 @@ export default function App() {
             {deliveredBlocked && custPos && driverPos && (
               <p className="warn">📍 لازم توصل لمكان العميل الأول — على بعد {distToCustomerM < 1000 ? `${Math.round(distToCustomerM)} متر` : `${distanceKm(driverPos, custPos)} كم`} منك</p>
             )}
+            {/* (v28) العميل مش بيرد — بلاغ للدعم مربوط بالطلب، مرة واحدة بس */}
+            <button type="button" className="btn soft" style={{ width: '100%', marginTop: 10 }} onClick={() => void reportCustomerUnreachable({ kind: 'restaurant', orderId: o.id, orderNo: o.orderNo || o.id })}>📵 لا أستطيع الاتصال بالعميل</button>
           </>
         )}
         {stage === 'claimable' && (
@@ -3187,6 +3295,8 @@ export default function App() {
               <p className="muted">العميل على بعد {distanceKm({ lat: myCurrentRide.driverLat, lng: myCurrentRide.driverLng }, myCurrentRide.pickup)} كم منك</p>
             )}
             <a className="btn" href={`tel:${myCurrentRide.passengerPhone}`}><IconPhone /> اتصل بالعميل — {myCurrentRide.passengerPhone}</a>
+            {/* (v28) شات الطلب مع العميل — جنب زرار الاتصال، بشارة حمرا للرسايل الجديدة */}
+            <button className="btn" style={{ position: 'relative' }} onClick={() => openOrderChatForRide(myCurrentRide)}>💬 كلم العميل{orderChatBadge(orderChatThreadId('ride', myCurrentRide.orderNo), 'driver')}</button>
             {callUi?.rideId === myCurrentRide.orderNo ? (
               <button className="btn active" disabled><IconPhone /> المكالمة شغالة…</button>
             ) : (
@@ -3200,6 +3310,10 @@ export default function App() {
             {myCurrentRide.status === 'on_trip' && <button className="btn" onClick={() => setRideStatus(myCurrentRide.orderNo, 'completed')}>وصلنا — إنهاء الرحلة</button>}
             <button className="btn danger" onClick={() => setCancelTarget(myCurrentRide.orderNo)}>إلغاء الرحلة</button>
           </div>
+          {/* (v28) العميل مش بيرد وأنا في الطريق ليه — بلاغ للدعم مربوط بالرحلة، مرة واحدة بس */}
+          {myCurrentRide.status === 'on_trip' && (
+            <button type="button" className="btn soft" style={{ width: '100%', marginTop: 10 }} onClick={() => void reportCustomerUnreachable({ kind: 'ride', orderId: myCurrentRide.orderNo, orderNo: myCurrentRide.orderNo })}>📵 لا أستطيع الاتصال بالعميل</button>
+          )}
           {cancelTarget === myCurrentRide.orderNo && (
             <div className="box">
               <h3>سبب الإلغاء</h3>
@@ -3934,6 +4048,10 @@ export default function App() {
             <div className="muted">{o.items.map((i) => `${i.name} × ${i.qty}`).join('، ')} — التوصيل: {o.address}</div>
             {orderApartmentLine(o) ? <div className="muted">{orderApartmentLine(o)}</div> : null}
             {o.driverName ? <div className="muted">الكابتن: {o.driverName} — <a className="phone-chip" href={`tel:${o.driverPhone}`}><IconPhone /> {o.driverPhone}</a></div> : null}
+            {/* (v28) شات الطلب مع الكابتن — بيظهر بس والطلب شغال وليه كابتن */}
+            {o.driverCode && ['new', 'confirmed', 'preparing', 'ready', 'picked_up'].includes(o.status) && (
+              <button type="button" className="btn small" style={{ position: 'relative', marginTop: 6 }} onClick={() => openOrderChatForRestaurant(o)}>💬 كلم الكابتن{orderChatBadge(orderChatThreadId('restaurant', o.id), 'customer')}</button>
+            )}
           </div>
         </div>
       ))}
@@ -3945,6 +4063,10 @@ export default function App() {
           <div className="kh-ord-info">
             <div className="kh-ord-top"><b>{r.orderNo}</b><span className="kh-ord-price">{money(r.fare)}</span></div>
             <span className={`kh-status${r.status === 'completed' ? ' green' : r.status === 'cancelled' ? ' red' : ''}`}>{r.status === 'matched' || r.status === 'driver_arrived' || r.status === 'on_trip' ? `الكابتن ${r.driverName}` : rideStatusLabel(r.status)}</span>
+            {/* (v28) شات الطلب مع الكابتن — بيظهر بس والرحلة شغالة وليها كابتن */}
+            {r.driverCode && ['matched', 'driver_arrived', 'on_trip'].includes(r.status) && (
+              <button type="button" className="btn small" style={{ position: 'relative', marginTop: 6 }} onClick={() => openOrderChatForRide(r)}>💬 كلم الكابتن{orderChatBadge(orderChatThreadId('ride', r.orderNo), 'customer')}</button>
+            )}
             <div className="muted">من: {r.pickup.label} — إلى: {r.destination.label}</div>
             {/* (v26) تفاصيل عنوان الوجهة */}
             {rideDestLine(r) ? <div className="muted">{rideDestLine(r)}</div> : null}
@@ -4067,6 +4189,8 @@ export default function App() {
                 {activeRide.driverPhone && (
                   <a className="btn" href={`tel:${activeRide.driverPhone}`}><IconPhone /> اتصل بالكابتن — {activeRide.driverPhone}</a>
                 )}
+                {/* (v28) شات الطلب مع الكابتن — جنب زرار الاتصال، بشارة حمرا للرسايل الجديدة */}
+                <button className="btn" style={{ position: 'relative' }} onClick={() => openOrderChatForRide(activeRide)}>💬 كلم الكابتن{orderChatBadge(orderChatThreadId('ride', activeRide.orderNo), 'customer')}</button>
                 {callUi?.rideId === activeRide.orderNo ? (
                   <button className="btn active" disabled><IconPhone /> المكالمة شغالة…</button>
                 ) : (
@@ -4755,6 +4879,98 @@ export default function App() {
   /** يبعت بلاغ دعم منظّم — بينشئ التذكرة + رسالة في شات الدعم بتاعك
    *  (عشان الرد يوصلك هناك). الشات الحي بيتفتح بس لو معاك طلب حالي —
    *  غير كده تأكيد بس، والرد هيوصلك في الشات بعدين (قاعدة v25). */
+  /** عدّاد الرسايل غير المقروءة في خيط شات طلب — 0 لو الخيط لسه متعملش */
+  function orderChatUnread(threadId: string, side: 'driver' | 'customer'): number {
+    const c = orderChats[threadId]
+    if (!c) return 0
+    return side === 'driver' ? c.unreadDriver : c.unreadCustomer
+  }
+
+  /** الشارة الحمرا بعدّاد غير المقروء — بتتحط جوّه زرار الشات */
+  function orderChatBadge(threadId: string, side: 'driver' | 'customer') {
+    const n = orderChatUnread(threadId, side)
+    return n > 0 ? <span className="kh-cart-badge">{n}</span> : null
+  }
+
+  /** يفتح شات طلب مطعم — الكابتن بيشوف اسم العميل، والعميل بيشوف اسم الكابتن */
+  function openOrderChatForRestaurant(o: RestaurantOrder) {
+    if (appRole === null) return
+    setOrderChatOpen({
+      threadId: orderChatThreadId('restaurant', o.id),
+      kind: 'restaurant', orderId: o.id, orderNo: o.orderNo || o.id,
+      customerPhone: o.customerPhone, customerName: o.customerName,
+      driverCode: o.driverCode ?? '', driverName: o.driverName ?? '',
+      title: appRole === 'driver' ? o.customerName : `الكابتن ${o.driverName ?? ''}`,
+    })
+    setOrderChatDraft('')
+  }
+
+  /** يفتح شات مشوار — نفس المنطق، بس بيانات المشوار */
+  function openOrderChatForRide(r: Ride) {
+    if (appRole === null) return
+    setOrderChatOpen({
+      threadId: orderChatThreadId('ride', r.orderNo),
+      kind: 'ride', orderId: r.orderNo, orderNo: r.orderNo,
+      customerPhone: r.passengerPhone, customerName: r.passengerName,
+      driverCode: r.driverCode ?? '', driverName: r.driverName ?? '',
+      title: appRole === 'driver' ? r.passengerName : `الكابتن ${r.driverName ?? ''}`,
+    })
+    setOrderChatDraft('')
+  }
+
+  /** يبعت رسالتي في شات الطلب المفتوح */
+  async function sendOrderChatUi() {
+    const open = orderChatOpen
+    if (!open || !orderChatDraft.trim() || orderChatBusy || appRole === null) return
+    const text = orderChatDraft.trim()
+    const mySide = appRole === 'driver' ? 'driver' : 'customer'
+    setOrderChatBusy(true)
+    setOrderChatDraft('')
+    const ok = await sendOrderChatMessage(open.threadId, mySide, text, {
+      orderId: open.orderId, orderNo: open.orderNo, orderKind: open.kind,
+      customerPhone: open.customerPhone, customerName: open.customerName,
+      driverCode: open.driverCode, driverName: open.driverName,
+    })
+    setOrderChatBusy(false)
+    if (!ok) {
+      setOrderChatDraft(text)
+      showNotice('مقدرناش نبعت الرسالة — اتأكد من النت وحاول تاني.')
+    }
+  }
+
+  /** (v28) زرار «لا أستطيع الاتصال بالعميل» — بلاغ «العميل مش بيرد» مربوط
+   *  بالطلب، مرة واحدة بس: لو بلاغ مفتوح لنفس الطلب والمشكلة موجود أصلاً
+   *  بيقول «تم الإبلاغ قبل كده» من غير بلاغ مكرر. */
+  async function reportCustomerUnreachable(order: { kind: 'ride' | 'restaurant'; orderId: string; orderNo: string }) {
+    if (!mySupportPhone || appRole !== 'driver') {
+      showNotice('سجّل برقم تليفونك الأول.')
+      return
+    }
+    const dup = myTickets.some((t) => t.status === 'open' && t.orderId === order.orderId && t.problemKey === 'العميل مش بيرد')
+    if (dup) {
+      showNotice('تم الإبلاغ قبل كده ✅ — الدعم شايف البلاغ.')
+      return
+    }
+    const id = await createSupportTicket({
+      reporterPhone: mySupportPhone,
+      reporterRole: 'driver',
+      reporterName: mySupportName,
+      kind: 'order',
+      orderId: order.orderId,
+      orderNo: order.orderNo,
+      orderKind: order.kind,
+      stage: 'afterPickup',
+      problemKey: 'العميل مش بيرد',
+      problemLabel: 'العميل مش بيرد',
+    })
+    if (!id) {
+      showNotice('مقدرناش نبعت البلاغ — اتأكد من النت وحاول تاني.')
+      return
+    }
+    await sendSupportMessage({ phone: mySupportPhone, role: 'driver', name: mySupportName, sender: 'customer', text: `🎧 بلاغ جديد: العميل مش بيرد — طلب #${order.orderNo}` })
+    showNotice('تم إبلاغ الدعم ✅')
+  }
+
   async function submitSupportTicket(input: {
     kind: SupportTicket['kind']
     order: SupportOrderItem | null
@@ -4934,6 +5150,52 @@ export default function App() {
       </div>
     </div>
   )
+
+  /** (v28) شات الطلب بين الكابتن والعميل — شيت سفلي بنفس فقاعات شات
+   *  الدعم: رسايلي أنا على اليمين (كحلي)، ورسايل الطرف التاني على الشمال.
+   *  بيتفتح من زرار 💬 على كارت الطلب/المشوار، وبيتقفل من ✕ أو بالضغط برّه. */
+  const orderChatModal = orderChatOpen ? (() => {
+    const chat = orderChats[orderChatOpen.threadId] ?? null
+    const mySide = appRole === 'driver' ? 'driver' : 'customer'
+    const otherName = appRole === 'driver' ? orderChatOpen.customerName : orderChatOpen.driverName
+    return (
+      <div className="kh-sheet-overlay" onClick={() => setOrderChatOpen(null)}>
+        <div className="kh-sheet" onClick={(e) => e.stopPropagation()}>
+          <div className="kh-sheet-head">
+            <h3>💬 {orderChatOpen.title}</h3>
+            <p>طلب #{orderChatOpen.orderNo} — الشات ده عن الطلب ده بس</p>
+            <button type="button" className="kh-sheet-close" onClick={() => setOrderChatOpen(null)} aria-label="إغلاق">✕</button>
+          </div>
+          <div className="kh-sheet-body">
+            <div className="chat-list" ref={orderChatListRef}>
+              {(!chat || chat.messages.length === 0) && (
+                <p className="muted">لسه مفيش رسايل — ابعت أول رسالة تحت 👇</p>
+              )}
+              {(chat?.messages ?? []).map((m, i) => (
+                <div key={`${m.createdAt}-${i}`} className={`chat-msg ${m.sender === mySide ? 'mine' : 'theirs'}`}>
+                  <div className="chat-sender">{m.sender === mySide ? 'أنت' : otherName}</div>
+                  <div>{m.text}</div>
+                  {m.createdAt && <div className="chat-time">{fmtTime(Date.parse(m.createdAt))}</div>}
+                </div>
+              ))}
+            </div>
+            <div className="row">
+              <input
+                placeholder="اكتب رسالتك هنا…"
+                value={orderChatDraft}
+                onChange={(e) => setOrderChatDraft(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') void sendOrderChatUi() }}
+                style={{ flex: 1 }}
+              />
+              <button className="btn amber" disabled={!orderChatDraft.trim() || orderChatBusy} onClick={() => void sendOrderChatUi()}>
+                {orderChatBusy ? 'بيتبعت…' : 'ابعت 📩'}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    )
+  })() : null
 
   // خيارات المشكلة للطلب المفتوح في القايمة — حسب الدور ونوع الطلب ومرحلته
   const supportOrderOptions: string[] = supportMenu.view === 'order'
@@ -6061,6 +6323,7 @@ export default function App() {
       {addressSheet}
       {incomingCallModal}
       {inCallModal}
+      {orderChatModal}
       {lightboxModal}
       {workModePickerModal}
       {transferMenuModal}

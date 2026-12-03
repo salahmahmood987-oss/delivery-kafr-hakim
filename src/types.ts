@@ -448,6 +448,37 @@ export interface SupportTicket {
   resolvedBy: string | null
 }
 
+/** رسالة واحدة في شات الطلب بين الكابتن والعميل (v28) — الوقت ISO عشان يترتب صح من أي جهاز */
+export interface OrderChatMessage {
+  sender: 'customer' | 'driver'
+  text: string
+  createdAt: string
+}
+
+/** محادثة طلب واحدة (v28) — مستند orderChats/{threadId}: الكابتن والعميل
+ *  بيكلموا بعض عن طلب شغال، من غير ما حد يشوف رقم التاني (الشات جوّه التطبيق).
+ *  الشارة الحمرا (unread) بتتحدث لحظياً والطرفين فاتحين التطبيق — مفيش إشعارات فورية. */
+export interface OrderChat {
+  /** معرّف المستند — نفس معرّف الخيط (rest-… أو ride-…) */
+  id: string
+  /** معرّف مستند الطلب نفسه (id لأوردرات المطاعم، orderNo للمشاوير) */
+  orderId: string
+  /** رقم الطلب الظاهر للمستخدم */
+  orderNo: string
+  orderKind: 'ride' | 'restaurant'
+  customerPhone: string
+  customerName: string
+  driverCode: string
+  driverName: string
+  messages: OrderChatMessage[]
+  /** آخر نشاط ISO — للترتيب */
+  updatedAt: string
+  /** رسايل غير مقروءة عند الكابتن */
+  unreadDriver: number
+  /** رسايل غير مقروءة عند العميل */
+  unreadCustomer: number
+}
+
 export const COMMISSION_RATE = 0.05 // عمولة 5% على المشاوير والدليفري
 export const RESTAURANT_COMMISSION_RATE = 0.1 // عمولة 10% على طلبات المطاعم (من سعر الأكل — افتراضي، الأدمن يغيّرها لكل مطعم)
 export const MAX_DEBT_EGP = 100 // حد المديونية 100 جنيه
