@@ -338,6 +338,27 @@ export async function sendOtpCode(phone: string): Promise<OtpSendResult> {
   if (!TEST_NUMBERS.has(e164) && isOtpWorkerConfigured()) {
     const w = await requestOtpFromWorker(e164)
     if (!w.ok) {
+      // TEMPORARY — 2026-12-03 — حتى يتصلح Blaze (Firebase Phone Auth):
+      // textbee مات فمفيش SMS بيوصل؛ لو فشل الإرسال، خلّي المستخدم يكمّل
+      // لشاشة الكود بالكود المؤقت 123456 (الـ Worker بيقبله ويرجّع
+      // Firebase custom token حقيقي). مش بنسجّل حد محلي هنا — مفيش
+      // رسالة اتبعتت أصلاً. يتشال أول ما Blaze يشتغل (مع
+      // TEMP_BYPASS_CODE في الـ Worker).
+      // rate_limited مش من ضمن الفشل ده — الحد يفضل ساري.
+      if (
+        w.error === 'sms_failed' ||
+        w.error === 'network' ||
+        w.error === 'daily_cap' ||
+        w.error === 'sms_quota'
+      ) {
+        return {
+          ok: true,
+          e164,
+          remaining: unlimited ? -1 : OTP_MAX_PER_HOUR - recent.length,
+          message:
+            'مؤقتًا — لحد ما نظبط التحقق بالرسايل: الكود هو 123456، اكتبه في الخطوة الجاية.',
+        }
+      }
       return {
         ok: false,
         remaining: OTP_MAX_PER_HOUR - recent.length,
