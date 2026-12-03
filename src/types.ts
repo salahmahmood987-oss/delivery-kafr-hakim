@@ -254,6 +254,9 @@ export const RESTAURANT_ORDER_LABELS: Record<RestaurantOrderStatus, string> = {
 /** طلب أكل من مطعم — بيتوصل بكابتن موتوسيكل أو توكتوك (v14)، والدفع كاش عند الاستلام */
 export interface RestaurantOrder {
   id: string
+  /** رقم الطلب المتسلسل (v22) — «1022» مثلاً؛ عدّاد مستقل عن عدّاد
+   *  المشاوير. كود الشباك = آخر رقمين منه. '' لو طلب قديم (قبل v22). */
+  orderNo: string
   restaurantId: string
   restaurantName: string
   customerName: string

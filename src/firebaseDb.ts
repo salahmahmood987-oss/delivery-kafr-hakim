@@ -140,6 +140,27 @@ export async function nextOrderNumber(): Promise<string> {
   }
 }
 
+/** رقم طلب مطعم متسلسل (v22) — عدّاد مستقل عن عدّاد المشاوير
+ *  (settings/counters.restaurantSeq): أول طلب 1001، وبعدين 1002...
+ *  كود الشباك = آخر رقمين. بمعاملة ذرّية عشان طلبين ميتكررش رقمهم. */
+export async function nextRestaurantOrderNumber(): Promise<string> {
+  try {
+    const db = getDb()
+    if (!db) return `T${Date.now()}`
+    const n = await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'settings', 'counters')
+      const snap = await tx.get(ref)
+      const cur = Number(snap.data()?.restaurantSeq ?? 0)
+      tx.set(ref, { restaurantSeq: increment(1) }, { merge: true })
+      return cur + 1
+    })
+    return String(1000 + n)
+  } catch (e) {
+    reportError('رقم طلب المطعم', e)
+    return `T${Date.now()}`
+  }
+}
+
 /** يقرأ إعدادات الأدمن من السيرفر (settings/admin) — null لو لسه متحددش.
  *  الحقول الناقصة (إعدادات قديمة) تتملى بالقيم الافتراضية. */
 export async function loadAdminSettings(): Promise<AdminSettings | null> {
@@ -811,6 +832,9 @@ function normalizeRestaurantOrder(id: string, data: Record<string, unknown>): Re
   const d = data as unknown as Partial<RestaurantOrder>
   return {
     id: d.id ?? id,
+    // (v22) طلبات قديمة (قبل v22) ملهاش orderNo — '' والعرض بيرجع
+    // لآخر أرقام المعرّف (انظر orderDisplayNo/orderPickupCode).
+    orderNo: d.orderNo ?? '',
     restaurantId: d.restaurantId ?? '',
     restaurantName: d.restaurantName ?? 'مطعم',
     customerName: d.customerName ?? 'عميل',

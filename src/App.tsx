@@ -8,7 +8,7 @@ import type { MapMode } from './MapView'
 import { IconBack, IconBell, IconChat, IconCheck, IconDriver, IconEdit, IconHistory, IconList, IconMic, IconMicOff, IconNav, IconPhone, IconPhoneOff, IconPin, IconSettings, IconShield, IconSwap, IconTrash, IconUser, IconVolume, IconWallet } from './icons'
 import logoUrl from './assets/icon-1024.png'
 import { APP_VERSION, VERSION_URL } from './version'
-import { approvePaymentTx, applyCommissionTx, applyRatingTx, claimRestaurantOrderTx, createRestaurantOrder, deleteDocById, firebaseEnabled, loadAdminSettings, loadDoc, loadLaunch, nextOrderNumber, saveAdminSettings, saveMenuItem, saveRestaurant, sendSupportMessage, setFirestoreErrorHandler, subscribeCall, subscribeDrivers, subscribeLaunchWaitlist, subscribeMenuItems, subscribePassengers, subscribePayments, subscribeRestaurantOrders, subscribeRestaurants, subscribeRides, subscribeSupportChat, subscribeSupportChats, subscribeWaitlist, transferRestaurantOrderTx, updateCallDoc, updateRestaurantOrder, uploadImageAsDataUrl, saveDoc } from './firebaseDb'
+import { approvePaymentTx, applyCommissionTx, applyRatingTx, claimRestaurantOrderTx, createRestaurantOrder, deleteDocById, firebaseEnabled, loadAdminSettings, loadDoc, loadLaunch, nextOrderNumber, nextRestaurantOrderNumber, saveAdminSettings, saveMenuItem, saveRestaurant, sendSupportMessage, setFirestoreErrorHandler, subscribeCall, subscribeDrivers, subscribeLaunchWaitlist, subscribeMenuItems, subscribePassengers, subscribePayments, subscribeRestaurantOrders, subscribeRestaurants, subscribeRides, subscribeSupportChat, subscribeSupportChats, subscribeWaitlist, transferRestaurantOrderTx, updateCallDoc, updateRestaurantOrder, uploadImageAsDataUrl, saveDoc } from './firebaseDb'
 import { VoiceCall } from './voiceCall'
 import type { VoiceCallEvent } from './voiceCall'
 import { getFirebaseAuth } from './firebaseApp'
@@ -524,6 +524,8 @@ export default function App() {
   const [transferNote, setTransferNote] = useState('')
   // (v21) نافذة الإسناد التلقائي — بتظهر 3 ثواني وتختفي لوحدها
   const [assignedPopup, setAssignedPopup] = useState<{ orderId: string; restaurantName: string; fee: number } | null>(null)
+  // (v22) الأصناف المفتوحة في شيت طلب المطعم — طلب واحد في المرة
+  const [expandedItemsOrderId, setExpandedItemsOrderId] = useState<string | null>(null)
   const [cartOpen, setCartOpen] = useState(false)
   // وصف طلب الدليفري — "هاتلي إيه" (من أي محل/صيدلية/شخص)
   const [deliveryNote, setDeliveryNote] = useState('')
@@ -2416,6 +2418,49 @@ export default function App() {
    *  (v21) العرض بقى على مراحل: قبل الحجز كل السطور (عشان يقرر)،
    *  وبعد الإسناد «هتدفع للمطعم» أولاً وبوضوح، وبعد الاستلام
    *  «هتستلم من العميل» أولاً وبوضوح. */
+  /** (v22) تحديث موقع الكابتن يدوياً من زرار التحديث على الخريطة —
+   *  بيقرأ الـ GPS من جديد وبيعرض موقعه الجديد على الخريطة. */
+  async function refreshDriverLocation() {
+    try {
+      const pos = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 })
+      update({ driver: { ...state.driver, currentLat: pos.coords.latitude, currentLng: pos.coords.longitude } })
+      if (driverCodeIsCurrent(state.driver)) {
+        void saveDoc('drivers', state.driver.code, { currentLat: pos.coords.latitude, currentLng: pos.coords.longitude })
+      }
+    } catch {
+      showNotice('تعذّر تحديد موقعك — تأكد إن الـ GPS شغال وإذن الموقع متوافق عليه.')
+    }
+  }
+
+  /** (v22) وقت الوصول المتوقع بالدقايق — من مكان الكابتن الحي للمحطة
+   *  الجاية: المطعم قبل الاستلام، وعنوان العميل بعد الاستلام. سرعة
+   *  المدينة ~25 كم/س، وبحد أدنى دقيقة واحدة. null لو مفيش إحداثيات. */
+  const orderEtaMinutes = (o: RestaurantOrder): number | null => {
+    const rest = restaurantForOrder(o)
+    const target = o.status === 'picked_up'
+      ? (o.addressLat != null && o.addressLng != null ? { lat: o.addressLat, lng: o.addressLng } : null)
+      : (rest && rest.lat != null && rest.lng != null ? { lat: rest.lat, lng: rest.lng } : null)
+    if (!driverPos || !target) return null
+    return Math.max(1, Math.round((distanceKm(driverPos, target) / 25) * 60))
+  }
+
+  /** (v22) أرقام الطلب للعرض — الرقم المتسلسل لو موجود، وإلا آخر أرقام
+   *  المعرّف (طلبات قديمة قبل v22). كود الشباك = آخر رقمين. */
+  const orderDigits = (o: RestaurantOrder): string => {
+    const fromNo = (o.orderNo || '').replace(/\D/g, '')
+    if (fromNo.length > 0) return fromNo
+    return (o.id || '').replace(/\D/g, '')
+  }
+  const orderDisplayNo = (o: RestaurantOrder): string => {
+    const d = orderDigits(o)
+    if (d.length > 4) return d.slice(-4)
+    return d || o.id
+  }
+  const orderPickupCode = (o: RestaurantOrder): string => {
+    const d = orderDigits(o)
+    return d.length >= 2 ? d.slice(-2) : d
+  }
+
   const driverOrderMoneyBox = (o: RestaurantOrder, stage: 'full' | 'assigned' | 'pickedUp' = 'full') => {
     if (stage === 'assigned') {
       return (
@@ -2438,6 +2483,76 @@ export default function App() {
         <div>💰 هتدفع للمطعم: <b>{money(o.foodTotal)}</b> (تمن الأكل)</div>
         <div>🏍️ أجرتك (التوصيل): <b>{money(o.deliveryFee)}</b></div>
         <div>💵 هتستلم من العميل: <b>{money(o.foodTotal + o.deliveryFee)}</b> (الأكل + التوصيل)</div>
+      </div>
+    )
+  }
+
+  /** (v22) شيت طلب المطعم على شكل طلبات — ورقة بيضا بحواف مدوّرة ومسكة
+   *  من فوق: أيقونة المطعم + اسمه + الوصول المتوقع + العناوين + شارة
+   *  الحالة + رقم الطلب الكبير + العميل + أصناف قابلة للفتح + الفلوس
+   *  على مراحل + زرار أسود كبير للتأكيد. */
+  const restaurantOrderSheet = (o: RestaurantOrder, stage: 'claimable' | 'assigned' | 'pickedUp') => {
+    const eta = orderEtaMinutes(o)
+    const expanded = expandedItemsOrderId === o.id
+    const toggleItems = () => setExpandedItemsOrderId(expanded ? null : o.id)
+    const badge = o.status === 'ready'
+      ? <span className="kh-ready-badge">جاهز</span>
+      : o.status === 'picked_up'
+        ? <span className="kh-ready-badge">تم الاستلام ✅</span>
+        : <span className="kh-prep-badge">بيتجهز</span>
+    return (
+      <div key={o.id} className="kh-order-sheet">
+        <div className="sheet-handle" />
+        <div className="kh-order-head">
+          <div>
+            <b style={{ fontSize: 18 }}>{o.restaurantName}</b>
+            <div className="muted">{eta != null ? `الوصول بعد ${eta} من الدقائق • 1 طلب` : '1 طلب'}</div>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span className="kh-order-ic">🍽️</span>
+            {stage === 'assigned' && (
+              <button className="btn small" onClick={() => setTransferMenuOrderId(o.id)} aria-label="خيارات الطلب">⋮</button>
+            )}
+          </div>
+        </div>
+        {driverRestaurantLoc(o)}
+        {driverCustomerLoc(o)}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 10, flexWrap: 'wrap' }}>
+          {badge}
+          <button type="button" className="kh-order-num" onClick={toggleItems} aria-label="رقم الطلب — دوس لعرض الأصناف">
+            <span aria-hidden>⤢</span> {orderDisplayNo(o)}
+          </button>
+          {/* (v22) كود الشباك — آخر رقمين من رقم الطلب، الكابتن بيقوله
+              للمطعم وهو بيستلم («اديني اوردر شباك 22»). */}
+          <span className="kh-window-code">🪟 شباك {orderPickupCode(o)}</span>
+        </div>
+        <div style={{ marginTop: 8 }}>
+          {o.customerName} — <a className="call-icon-btn" href={`tel:${o.customerPhone}`} aria-label="اتصل بالعميل"><IconPhone /></a>
+        </div>
+        <button type="button" className="kh-items-toggle" onClick={toggleItems} aria-expanded={expanded}>
+          <span aria-hidden>{expanded ? '⌃' : '⌄'}</span> {o.items.length} أصناف
+        </button>
+        {expanded && (
+          <div className="kh-order-items">
+            {o.items.map((i, idx) => (
+              <div key={idx} className="kh-order-item">
+                <span>×{i.qty} {i.name}</span>
+                <b>{money(i.price * i.qty)}</b>
+              </div>
+            ))}
+          </div>
+        )}
+        {driverOrderMoneyBox(o, stage === 'claimable' ? 'full' : stage)}
+        <div className="muted">الدفع: كاش عند الاستلام 💵</div>
+        {stage === 'assigned' && o.status === 'ready' && (
+          <button className="kh-black-btn" onClick={() => void updateRestaurantOrder(o.id, { status: 'picked_up' })}>تأكيد الاستلام</button>
+        )}
+        {stage === 'pickedUp' && (
+          <button className="kh-black-btn" onClick={() => void updateRestaurantOrder(o.id, { status: 'delivered' })}>تم التوصيل ✅ — استلمت الكاش</button>
+        )}
+        {stage === 'claimable' && (
+          <button className="btn" onClick={() => void claimOrderClick(o)}>هوصّل الطلب ده {state.driver.vehicleType === 'tuk-tuk' ? '🛺' : '🏍️'}</button>
+        )}
       </div>
     )
   }
@@ -2466,9 +2581,26 @@ export default function App() {
               pickMode="view"
               onPick={() => {}}
             />
+            {/* (v22) شارة الحالة فوق الخريطة زي طلبات — الضغطة عليها
+                بتبدّل «متاح/مش متاح» زي زرار التبديل بالظبط. */}
+            <button type="button" className={`kh-map-pill${state.driver.online ? '' : ' off'}`} onClick={() => void goOnlineToggle()} aria-label={state.driver.online ? 'متاح — دوس عشان تبقى مش متاح' : 'مش متاح — دوس عشان تبقى متاح'}>
+              <span className="dot" aria-hidden />
+              <span><small>الحالة</small><b>{state.driver.online ? 'يعمل' : 'متوقف'}</b></span>
+            </button>
+            {/* (v22) زرار سماعة الدعم + زرار تحديث الموقع فوق الخريطة */}
+            <button type="button" className="kh-map-fab left" onClick={() => setRole('support')} aria-label="الدعم">🎧</button>
+            <button type="button" className="kh-map-fab right" onClick={() => void refreshDriverLocation()} aria-label="حدّث موقعي على الخريطة">↻</button>
           </div>
         )
       })()}
+      {/* (v22) طلباتي المسندة والمستلمة — شيت أبيض فوق الخريطة زي طلبات.
+          بيظهر دايماً حتى لو غيّرت وضعي لمشاوير بس في النص. */}
+      {state.restaurantOrders.some((o) => o.driverCode === state.driver.code && [...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(o.status)) && (
+        <div className="kh-order-sheets">
+          {state.restaurantOrders.filter((o) => o.driverCode === state.driver.code && CLAIMABLE_RESTAURANT_STATUSES.includes(o.status)).map((o) => restaurantOrderSheet(o, 'assigned'))}
+          {state.restaurantOrders.filter((o) => o.status === 'picked_up' && o.driverCode === state.driver.code).map((o) => restaurantOrderSheet(o, 'pickedUp'))}
+        </div>
+      )}
       <div className="kh-drv-head">
         <div>
           <span className="lbl">لوحة عمل السائقين 🛺</span>
@@ -2529,44 +2661,11 @@ export default function App() {
             <>
               <div className="kh-sec-head"><h3>🍽️ طلبات مطاعم جاهزة للتوصيل</h3></div>
               {state.restaurantOrders.filter((o) => o.status === 'ready' && !o.driverCode).length === 0 && <p className="muted">مفيش طلبات مطاعم جاهزة دلوقتي.</p>}
-              {state.restaurantOrders.filter((o) => o.status === 'ready' && !o.driverCode).map((o) => (
-                <div key={o.id} className="ride">
-                  <b>{o.id}</b> — {o.restaurantName} → {o.address}
-                  {driverOrderMoneyBox(o, 'full')}
-                  {o.items.map((i) => `${i.name} × ${i.qty}`).join('، ')}
-                  {driverRestaurantLoc(o)}
-                  {driverCustomerLoc(o)}
-                  <br /><button className="btn" onClick={() => void claimOrderClick(o)}>هوصّل الطلب ده {state.driver.vehicleType === 'tuk-tuk' ? '🛺' : '🏍️'}</button>
-                </div>
-              ))}
+              {state.restaurantOrders.filter((o) => o.status === 'ready' && !o.driverCode).map((o) => restaurantOrderSheet(o, 'claimable'))}
             </>
           )}
-          {/* (v19) طلباتي المسندة ليّا ولسه مستلمتهاش — بتظهر دايماً حتى لو
-              غيّرت وضعي لمشاوير بس في النص. زرار «استلمت الطلب» بيظهر بس
-              لما الطلب يبقى جاهز؛ وقايمة ⋮ فيها تحويل الطلب لكابتن تاني. */}
-          {state.restaurantOrders.filter((o) => o.driverCode === state.driver.code && CLAIMABLE_RESTAURANT_STATUSES.includes(o.status)).map((o) => (
-            <div key={o.id} className="ride">
-              <b>{o.id}</b> — {o.restaurantName} → {o.address}
-              {driverOrderMoneyBox(o, 'assigned')}
-              {o.items.map((i) => `${i.name} × ${i.qty}`).join('، ')}
-              <br /><b>{o.status === 'ready' ? '✅ الطلب جاهز — روح استلمه' : '🍽️ طلب مطعم بيتجهز — اتجه للمطعم'}</b>
-              {driverRestaurantLoc(o)}
-              {driverCustomerLoc(o)}
-              <br />
-              <button className="btn small" onClick={() => setTransferMenuOrderId(o.id)} aria-label="خيارات الطلب">⋮</button>
-              {o.status === 'ready' && <button className="btn" onClick={() => void updateRestaurantOrder(o.id, { status: 'picked_up' })}>استلمت الطلب ✅</button>}
-            </div>
-          ))}
-          {state.restaurantOrders.filter((o) => o.status === 'picked_up' && o.driverCode === state.driver.code).map((o) => (
-            <div key={o.id} className="ride">
-              <b>{o.id}</b> — {o.restaurantName} → {o.address}
-              {driverOrderMoneyBox(o, 'pickedUp')}
-              {o.customerName} — <a className="call-icon-btn" href={`tel:${o.customerPhone}`} aria-label="اتصل بالعميل"><IconPhone /></a>
-              {driverRestaurantLoc(o)}
-              {driverCustomerLoc(o)}
-              <br /><button className="btn" onClick={() => void updateRestaurantOrder(o.id, { status: 'delivered' })}>تم التوصيل ✅ — استلمت الكاش</button>
-            </div>
-          ))}
+          {/* (v22) طلباتي المسندة والمستلمة بتظهر كشيت أبيض فوق الخريطة
+              (تحت خريطة الكابتن مباشرة) — مش هنا. */}
         </div>
       )}
       {availableRides.length === 0 && <p>مفيش طلبات دلوقتي.</p>}
@@ -3022,8 +3121,12 @@ export default function App() {
       return
     }
     const foodTotal = cartFoodTotal
+    // (v22) رقم طلب متسلسل من عدّاد مستقل — أول طلب 1001. المعرّف
+    // (RO-...) بيفضل زي ما هو (مستند Firestore).
+    const orderNo = await nextRestaurantOrderNumber()
     const order: RestaurantOrder = {
       id: `RO-${Date.now()}`,
+      orderNo,
       restaurantId: selectedRestaurant.id,
       restaurantName: selectedRestaurant.name,
       customerName: state.passenger.name,
@@ -3346,6 +3449,9 @@ export default function App() {
                 <span className="kh-ord-ic">🍽️</span>
                 <div className="kh-ord-info">
                   <div className="kh-ord-top"><b>{o.id}</b><span className="kh-ord-price">{money(o.foodTotal + o.deliveryFee)}</span></div>
+                  {/* (v22) كود الشباك — نفس الكود اللي على شيت الكابتن،
+                      عشان المطعم والكابتن يتطابقوا بيه عند الاستلام. */}
+                  <div><span className="kh-window-code">🪟 شباك {orderPickupCode(o)}</span> <span className="muted">طلب #{orderDisplayNo(o)}</span></div>
                   <span className="kh-status">{RESTAURANT_ORDER_LABELS[o.status]}</span>
                   <div className="muted">{o.customerName} — {o.customerPhone} — {o.address}</div>
                   <div className="muted">{o.items.map((i) => `${i.name} × ${i.qty}`).join('، ')}</div>
@@ -3384,7 +3490,7 @@ export default function App() {
         <div key={o.id} className="kh-order-card">
           <span className="kh-ord-ic">🍔</span>
           <div className="kh-ord-info">
-            <div className="kh-ord-top"><b>{o.id} — {o.restaurantName}</b><span className="kh-ord-price">{money(o.foodTotal + o.deliveryFee)}</span></div>
+            <div className="kh-ord-top"><b>طلب #{orderDisplayNo(o)} — {o.restaurantName}</b><span className="kh-ord-price">{money(o.foodTotal + o.deliveryFee)}</span></div>
             <span className="kh-status">{RESTAURANT_ORDER_LABELS[o.status]}</span>
             <div className="muted">{o.items.map((i) => `${i.name} × ${i.qty}`).join('، ')} — التوصيل: {o.address}</div>
             {o.driverName ? <div className="muted">الكابتن: {o.driverName} — <a className="phone-chip" href={`tel:${o.driverPhone}`}><IconPhone /> {o.driverPhone}</a></div> : null}

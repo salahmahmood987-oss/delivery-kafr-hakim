@@ -511,3 +511,33 @@ textarea:focus { outline: none; border-color: var(--navy); box-shadow: 0 0 0 3px
 .kh-rest-photo { width: 100%; height: 150px; object-fit: cover; border-radius: 16px; margin: 8px 0; display: block; box-shadow: var(--shadow-3d-sm); }
 .kh-rest-thumb { width: 48px; height: 48px; border-radius: 14px; object-fit: cover; flex-shrink: 0; }
 .kh-dish-thumb { width: 56px; height: 56px; border-radius: 12px; object-fit: cover; flex-shrink: 0; }
+
+/* (v22) شارة الحالة والأزرار العائمة فوق خريطة الكابتن — على شكل طلبات */
+.kh-map-pill { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 8px; background: #fff; color: #0f172a; border: none; border-radius: 999px; padding: 6px 16px 6px 14px; box-shadow: 0 4px 16px rgba(15, 23, 42, 0.3); cursor: pointer; font-family: inherit; text-align: start; }
+.kh-map-pill .dot { width: 11px; height: 11px; border-radius: 50%; background: #16a34a; flex-shrink: 0; animation: kh-pulse 1.6s ease-in-out infinite; }
+.kh-map-pill.off .dot { background: #94a3b8; animation: none; }
+.kh-map-pill small { display: block; font-size: 11px; line-height: 1.2; color: #64748b; }
+.kh-map-pill b { font-size: 15px; line-height: 1.2; }
+/* (v22) الأزرار الدائرية العائمة فوق الخريطة — سماعة الدعم وتحديث الموقع */
+.kh-map-fab { position: absolute; top: 12px; z-index: 5; width: 48px; height: 48px; border-radius: 50%; background: #fff; color: #0f172a; border: none; box-shadow: 0 4px 16px rgba(15, 23, 42, 0.3); font-size: 22px; line-height: 1; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.kh-map-fab.left { left: 12px; }
+.kh-map-fab.right { right: 12px; }
+/* (v22) شيت طلب المطعم الأبيض على شكل طلبات — ورقة بحواف مدوّرة فوق الخريطة */
+.kh-order-sheets { margin-top: -26px; position: relative; z-index: 2; }
+.kh-order-sheet { background: #fff; color: #0f172a; border-radius: 26px; padding: 12px 16px 16px; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.25); margin-bottom: 12px; }
+.kh-dark .kh-order-sheet .muted { color: #64748b; }
+.kh-order-sheet .kh-money-box { margin-top: 10px; }
+.kh-order-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.kh-order-ic { width: 52px; height: 52px; border-radius: 50%; background: #fef3c7; display: flex; align-items: center; justify-content: center; font-size: 26px; flex-shrink: 0; }
+.kh-ready-badge { background: #dcfce7; color: #15803d; border-radius: 999px; padding: 4px 12px; font-weight: 800; font-size: 13px; }
+.kh-prep-badge { background: #fef3c7; color: #b45309; border-radius: 999px; padding: 4px 12px; font-weight: 800; font-size: 13px; }
+.kh-order-num { display: inline-flex; align-items: center; gap: 8px; border: 2px solid #fde68a; border-radius: 14px; padding: 6px 14px; font-size: 30px; font-weight: 900; line-height: 1.1; background: #fff; color: #0f172a; cursor: pointer; font-family: inherit; }
+.kh-order-num span { font-size: 18px; color: #d97706; }
+.kh-items-toggle { display: flex; align-items: center; gap: 6px; background: none; border: none; padding: 10px 0 4px; font-size: 16px; font-weight: 800; color: #b45309; cursor: pointer; font-family: inherit; }
+.kh-order-items { border-top: 1px solid #e2e8f0; margin-top: 6px; padding-top: 6px; }
+.kh-order-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid #f1f5f9; }
+.kh-order-item:last-child { border-bottom: none; }
+.kh-black-btn { width: 100%; background: #0f172a; color: #fff; border: none; border-radius: 999px; padding: 16px; font-size: 18px; font-weight: 800; margin-top: 14px; cursor: pointer; font-family: inherit; }
+.kh-black-btn:active { transform: scale(0.99); }
+/* (v22) كود الشباك — آخر رقمين من رقم الطلب، الكابتن بيقوله للمطعم */
+.kh-window-code { display: inline-flex; align-items: center; gap: 4px; background: #fef3c7; color: #92400e; border-radius: 999px; padding: 6px 12px; font-weight: 900; font-size: 16px; }
