@@ -44,7 +44,7 @@ import type { Firestore, QueryConstraint } from 'firebase/firestore'
 import { isFirebaseConfigured } from './firebaseConfig'
 import { getFirebaseApp } from './firebaseApp'
 import { preparePhotoForFirestore } from './imageUpload'
-import type { AdminSettings, DriverProfile, LaunchWaitlistEntry, MenuItem, PassengerProfile, PaymentRequest, Restaurant, RestaurantCategory, RestaurantOrder, Ride, RideCall, SupportChat, SupportMessage, VehicleType, WaitlistEntry } from './types'
+import type { AdminSettings, DriverProfile, LaunchWaitlistEntry, MenuItem, PassengerProfile, PaymentRequest, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, SupportChat, SupportMessage, VehicleType, WaitlistEntry, WorkMode } from './types'
 import { COMMISSION_RATE, RESTAURANT_COMMISSION_RATE } from './types'
 
 export const firebaseEnabled = isFirebaseConfigured
@@ -288,6 +288,8 @@ function normalizeDriver(id: string, data: Record<string, unknown>): DriverProfi
     color: d.color ?? '',
     model: d.model ?? '',
     vehicleType: (d.vehicleType ?? 'tuk-tuk') as VehicleType,
+    // (v19) وضع الشغل — مستندات قديمة من غير الحقل بتاخد 'both' (كل حاجة)
+    workMode: (['rides', 'orders', 'both'].includes(d.workMode as string) ? d.workMode : 'both') as WorkMode,
     online: d.online ?? false,
     sharingLocation: d.sharingLocation ?? false,
     ratingAvg: d.ratingAvg ?? 0,
@@ -825,6 +827,11 @@ function normalizeRestaurantOrder(id: string, data: Record<string, unknown>): Re
     driverCode: d.driverCode ?? null,
     driverName: d.driverName ?? null,
     driverPhone: d.driverPhone ?? null,
+    // (v19) سجل التحويلات — null/0 لو الطلب متحولش أبداً
+    transferReason: d.transferReason ?? null,
+    transferredBy: d.transferredBy ?? null,
+    transferredAt: d.transferredAt ?? null,
+    transferCount: d.transferCount ?? 0,
     createdAt: d.createdAt ?? Date.now(),
   }
 }
@@ -887,4 +894,86 @@ export async function createRestaurantOrder(order: RestaurantOrder): Promise<voi
 /** يحدّث حالة طلب مطعم (تأكيد/تجهيز/جاهز/استلام/توصيل/إلغاء). */
 export async function updateRestaurantOrder(id: string, patch: Record<string, unknown>): Promise<void> {
   await saveDoc('restaurantOrders', id, patch)
+}
+
+/**
+ * يحجز طلب مطعم لكابتن واحد بس — ذرّي (v19): معاملة واحدة بتقرأ الطلب
+ * وتتأكد إنه لسه في حالة قابلة للحجز ومن غير كابتن، وبعدين تسنده للكابتن.
+ * لو كابتن تاني سبقه (أو الحالة اتغيرت) بترجع {ok:false} من غير ما تغيّر حاجة.
+ *
+ * الحالات القابلة للحجز بارامتر عشان الحجز بيحصل من أول ما الطلب يتخلق
+ * (المطعم بيشتغل عليه فوراً من غير خطوة تأكيد) — مش بس لما يبقى جاهز.
+ * الافتراضي: من لحظة الإنشاء لحد الجاهز.
+ *
+ * الحجز بيسند الكابتن بس وبيسيب الحالة زي ما هي (بيتجهز/جاهز) — حالة
+ * 'picked_up' بتحصل لوحدها لما الكابتن يدوس «استلمت الطلب» والطلب جاهز.
+ */
+export async function claimRestaurantOrderTx(
+  orderId: string,
+  driverCode: string,
+  driverName: string,
+  driverPhone: string,
+  claimableStatuses: RestaurantOrderStatus[] = ['new', 'confirmed', 'preparing', 'ready'],
+): Promise<{ ok: boolean }> {
+  try {
+    const db = getDb()
+    if (!db) return { ok: false }
+    const ok = await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'restaurantOrders', orderId)
+      const snap = await tx.get(ref)
+      if (!snap.exists()) return false
+      const data = snap.data() as Partial<RestaurantOrder>
+      if (data.driverCode) return false
+      if (!claimableStatuses.includes((data.status ?? 'new') as RestaurantOrderStatus)) return false
+      tx.set(ref, {
+        driverCode,
+        driverName,
+        driverPhone,
+      }, { merge: true })
+      return true
+    })
+    return { ok }
+  } catch (e) {
+    reportError('حجز طلب مطعم', e)
+    return { ok: false }
+  }
+}
+
+/**
+ * تحويل طلب مطعم مسند لكابتن تاني (v19): معاملة ذرّية بتفك الإسناد بس
+ * لو الطلب لسه مسند للكابتن ده ولسه قبل الاستلام — لو اتستلم أو اتحوّل
+ * خلاص بترجع {ok:false}. الحالة بتفضل زي ما هي (الطلب بيرجع للمجموعة
+ * غير مسند)، وبيتسجل سبب التحويل ومين حوّله وامتى وعدد مرات التحويل.
+ */
+export async function transferRestaurantOrderTx(
+  orderId: string,
+  driverCode: string,
+  reason: string,
+): Promise<{ ok: boolean }> {
+  try {
+    const db = getDb()
+    if (!db) return { ok: false }
+    const ok = await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'restaurantOrders', orderId)
+      const snap = await tx.get(ref)
+      if (!snap.exists()) return false
+      const data = snap.data() as Partial<RestaurantOrder>
+      if (data.driverCode !== driverCode) return false
+      if (!(['new', 'confirmed', 'preparing', 'ready'] as RestaurantOrderStatus[]).includes((data.status ?? 'new') as RestaurantOrderStatus)) return false
+      tx.set(ref, {
+        driverCode: null,
+        driverName: null,
+        driverPhone: null,
+        transferReason: reason,
+        transferredBy: driverCode,
+        transferredAt: Date.now(),
+        transferCount: increment(1),
+      }, { merge: true })
+      return true
+    })
+    return { ok }
+  } catch (e) {
+    reportError('تحويل طلب مطعم', e)
+    return { ok: false }
+  }
 }

@@ -8,7 +8,7 @@ import type { MapMode } from './MapView'
 import { IconBack, IconBell, IconChat, IconCheck, IconDriver, IconEdit, IconHistory, IconList, IconMic, IconMicOff, IconNav, IconPhone, IconPhoneOff, IconPin, IconSettings, IconShield, IconSwap, IconTrash, IconUser, IconVolume, IconWallet } from './icons'
 import logoUrl from './assets/icon-1024.png'
 import { APP_VERSION, VERSION_URL } from './version'
-import { approvePaymentTx, applyCommissionTx, applyRatingTx, createRestaurantOrder, deleteDocById, firebaseEnabled, loadAdminSettings, loadDoc, loadLaunch, nextOrderNumber, saveAdminSettings, saveMenuItem, saveRestaurant, sendSupportMessage, setFirestoreErrorHandler, subscribeCall, subscribeDrivers, subscribeLaunchWaitlist, subscribeMenuItems, subscribePassengers, subscribePayments, subscribeRestaurantOrders, subscribeRestaurants, subscribeRides, subscribeSupportChat, subscribeSupportChats, subscribeWaitlist, updateCallDoc, updateRestaurantOrder, uploadImageAsDataUrl, saveDoc } from './firebaseDb'
+import { approvePaymentTx, applyCommissionTx, applyRatingTx, claimRestaurantOrderTx, createRestaurantOrder, deleteDocById, firebaseEnabled, loadAdminSettings, loadDoc, loadLaunch, nextOrderNumber, saveAdminSettings, saveMenuItem, saveRestaurant, sendSupportMessage, setFirestoreErrorHandler, subscribeCall, subscribeDrivers, subscribeLaunchWaitlist, subscribeMenuItems, subscribePassengers, subscribePayments, subscribeRestaurantOrders, subscribeRestaurants, subscribeRides, subscribeSupportChat, subscribeSupportChats, subscribeWaitlist, transferRestaurantOrderTx, updateCallDoc, updateRestaurantOrder, uploadImageAsDataUrl, saveDoc } from './firebaseDb'
 import { VoiceCall } from './voiceCall'
 import type { VoiceCallEvent } from './voiceCall'
 import { getFirebaseAuth } from './firebaseApp'
@@ -36,9 +36,11 @@ import {
   RESTAURANT_ORDER_LABELS,
   SERVICE_LABELS,
   VEHICLE_LABELS,
+  WORK_MODE_LABELS,
   vehicleCanServe,
+  workModeAllows,
 } from './types'
-import type { AdminSettings, DriverProfile, LatLng, LaunchSettings, MenuItem, Offer, PaymentRequest, Restaurant, RestaurantCategory, RestaurantOrder, Ride, RideCall, Role, ServiceKind, SupportChat, VehicleType } from './types'
+import type { AdminSettings, DriverProfile, LatLng, LaunchSettings, MenuItem, Offer, PaymentRequest, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, Role, ServiceKind, SupportChat, VehicleType, WorkMode } from './types'
 
 function stars(value: number, onRate?: (n: number) => void) {
   return (
@@ -513,6 +515,13 @@ export default function App() {
   const [adminTab, setAdminTab] = useState<'stats' | 'add-store' | 'pricing' | 'stores' | 'more'>('stats')
   // (v6) مودال منيو المطعم + درج السلة (بدل العرض المضمّن جوّه الصفحة)
   const [menuModalOpen, setMenuModalOpen] = useState(false)
+  // (v19) قايمة اختيار وضع الشغل — بتتفتح من زرار «متاح» أو من «تغيير» وهو متاح
+  const [workModePickerOpen, setWorkModePickerOpen] = useState(false)
+  // (v19) تحويل طلب مطعم: قايمة ⋮ على كارت الطلب المسند + شيت اختيار السبب
+  const [transferMenuOrderId, setTransferMenuOrderId] = useState<string | null>(null)
+  const [transferReasonOrder, setTransferReasonOrder] = useState<RestaurantOrder | null>(null)
+  const [transferReason, setTransferReason] = useState('')
+  const [transferNote, setTransferNote] = useState('')
   const [cartOpen, setCartOpen] = useState(false)
   // وصف طلب الدليفري — "هاتلي إيه" (من أي محل/صيدلية/شخص)
   const [deliveryNote, setDeliveryNote] = useState('')
@@ -737,6 +746,17 @@ export default function App() {
   const seenCancelledRef = useRef<Set<string>>(new Set())
   const firstCancelledRef = useRef(true)
   const firstRidesRef = useRef(true)
+  // (v19) الإسناد التلقائي لطلبات المطاعم — طلبات اتحاول إسنادها وفشل
+  // (اتاخدت من كابتن تاني) أو حوّلها الكابتن بنفسه: تطبيقه مبيحاولش فيها
+  // تاني طول الجلسة. بتتنضف لما الطلب يخرج من الحالات القابلة للحجز —
+  // ما عدا المحوّلة (بتفضل قابلة للحجز فبتفضل في المجموعة عشان مترجعلوش).
+  const attemptedAutoClaimRef = useRef<Set<string>>(new Set())
+  // (v19) منع الإسناد المزدوج: إسناد شغال دلوقتي (المعاملة خلصت بس لسه
+  // المزامنة موصلتش) — التأثير مبيحاولش طلب تاني لحد ما يخلص.
+  const autoClaimBusyRef = useRef(false)
+  // (v19) طلبات مطاعم مسندة ليّا — عشان نعرف لو المطعم لغى واحد منها
+  // وننبّه الكابتن (الحجز بيتفك).
+  const myAssignedOrderIdsRef = useRef<Set<string>>(new Set())
   function ring() {
     try {
       const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
@@ -1231,6 +1251,8 @@ export default function App() {
           // (v14) نوع المركبة من السيرفر بس لو الملف المحلي لسه فاضي
           // (جهاز جديد) — ملف محلي موجود هو الصح.
           vehicleType: cur.name ? cur.vehicleType : ((doc.vehicleType as VehicleType) ?? cur.vehicleType),
+          // (v19) وضع الشغل — نفس القاعدة: الملف المحلي هو الصح لو موجود
+          workMode: cur.name ? cur.workMode : ((doc.workMode as WorkMode) ?? cur.workMode),
         },
       })
     })
@@ -1870,6 +1892,8 @@ export default function App() {
         // (v14) نوع المركبة: ملف محلي موجود (نفس الجهاز) هو الصح؛
         // جهاز جديد (ملف محلي فاضي) ياخد النوع المحفوظ على السيرفر.
         vehicleType: base.name ? (base.vehicleType ?? 'tuk-tuk') : ((src?.vehicleType as VehicleType) ?? base.vehicleType ?? 'tuk-tuk'),
+        // (v19) وضع الشغل — نفس القاعدة زي نوع المركبة
+        workMode: base.name ? (base.workMode ?? 'both') : ((src?.workMode as WorkMode) ?? base.workMode ?? 'both'),
         plate: base.plate || (src?.plate as string) || '',
         color: base.color || (src?.color as string) || '',
         model: base.model || (src?.model as string) || '',
@@ -2048,6 +2072,19 @@ export default function App() {
       .includes(q)
   })
 
+  // (v19) حالات طلب المطعم اللي لسه ممكن يتحجز فيها كابتن — قبل الاستلام.
+  // 'new' و'confirmed' حالات قديمة من قبل إلغاء خطوة التأكيد — بتتعامل
+  // زي 'preparing' بالظبط في كل حتة (الحجز/التحويل/فك الحجز/الإسناد).
+  const CLAIMABLE_RESTAURANT_STATUSES: RestaurantOrderStatus[] = ['new', 'confirmed', 'preparing', 'ready']
+  /** (v19) أسباب تحويل طلب مطعم لكابتن تاني — الكابتن لازم يختار واحد */
+  const TRANSFER_REASONS = [
+    'المركبة عطلت 🛠️',
+    'المطعم بعيد عني 📍',
+    'مشغول بطلب تاني ⏰',
+    'مش هلحق أوصل في الوقت',
+    'سبب آخر ✍️',
+  ] as const
+
   // الطلبات المتاحة مرتبة بالأقرب للسواق أولاً (اللي من غير موقع يفضل بترتيبه)
   const driverPos = state.driver.currentLat != null && state.driver.currentLng != null
     ? { lat: state.driver.currentLat, lng: state.driver.currentLng }
@@ -2055,15 +2092,23 @@ export default function App() {
   const availableRides = state.rides
     // (v14) الكابتن يشوف بس الطلبات اللي مركبته تقدر تخدمها: التوكتوك
     // والموتوسيكل الاتنين بيقبلوا مشاوير ركابهم + دليفري + توصيل طلبات مطاعم
-    .filter((r) => r.status === 'searching' && vehicleCanServe(state.driver.vehicleType || 'tuk-tuk', r.serviceKind || 'ride_tuktuk'))
+    // (v19) + بس اللي وضع شغله يسمح بيها: «مشاوير بس» مبتشوفش دليفري
+    // ومطاعم، و«أوردرات بس» مبتشوفش مشاوير ركاب.
+    .filter((r) => r.status === 'searching' && vehicleCanServe(state.driver.vehicleType || 'tuk-tuk', r.serviceKind || 'ride_tuktuk') && workModeAllows(state.driver.workMode || 'both', r.serviceKind || 'ride_tuktuk'))
     .sort((a, b) => {
       if (!driverPos) return 0
       return distanceKm(driverPos, a.pickup) - distanceKm(driverPos, b.pickup)
     })
 
   // الكابتن مينفعش يبقى متاح من غير موقع حقيقي — لازم GPS شغال وإذن الموقع متوافق عليه
+  // (v19) زرار «متاح»: لو متاح بيقفل على طول؛ لو مش متاح بيفتح قايمة
+  // اختيار وضع الشغل الأول، والاختيار نفسه هو اللي بيشغّل الـ GPS ويبقى متاح.
   async function goOnlineToggle() {
     if (state.driver.online) {
+      // (v19) لو نازل وهو لسه مستلمش طلب مطعم مسند ليه، الطلب بيرجع للمجموعة
+      // عشان كابتن تاني ياخده — اللي استلمه فعلاً (picked_up) بيفضل معاه.
+      const pending = state.restaurantOrders.filter((o) => o.driverCode === state.driver.code && CLAIMABLE_RESTAURANT_STATUSES.includes(o.status))
+      for (const o of pending) void updateRestaurantOrder(o.id, { driverCode: null, driverName: null, driverPhone: null })
       update({ driver: { ...state.driver, online: false } })
       // (v48) حالة «متاح» بتتحفظ على السيرفر — قبل كده كانت محلية بس،
       // فخريطة العملاء مكانش بيظهر عليها كباتن متاحين أبداً.
@@ -2072,12 +2117,19 @@ export default function App() {
       }
       return
     }
+    setWorkModePickerOpen(true)
+  }
+
+  /** (v19) البقاء متاح بوضع شغل معيّن — بعد ما الكابتن يختاره من القايمة:
+   *  GPS الأول (زي قبل كده)، وبعدين الحفظ على السيرفر بالوضع الجديد. */
+  async function goOnlineWithMode(mode: WorkMode) {
     try {
       const pos = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 })
       update({
         driver: {
           ...state.driver,
           online: true,
+          workMode: mode,
           sharingLocation: true,
           currentLat: pos.coords.latitude,
           currentLng: pos.coords.longitude,
@@ -2086,6 +2138,7 @@ export default function App() {
       if (driverCodeIsCurrent(state.driver)) {
         void saveDoc('drivers', state.driver.code, {
           online: true,
+          workMode: mode,
           currentLat: pos.coords.latitude,
           currentLng: pos.coords.longitude,
         })
@@ -2094,6 +2147,175 @@ export default function App() {
       showNotice('لازم تشغّل الموقع (GPS) وتدّي التطبيق إذن الموقع — من غيره مش هتقدر تبقى متاح وتستقبل طلبات.')
     }
   }
+
+  /** (v19) اختيار من قايمة وضع الشغل: لو متاح أصلاً بيغيّر الوضع فوراً
+   *  (من غير GPS)؛ لو مش متاح بيبقى متاح بالوضع ده. */
+  async function pickWorkMode(mode: WorkMode) {
+    setWorkModePickerOpen(false)
+    if (state.driver.online) {
+      update({ driver: { ...state.driver, workMode: mode } })
+      if (driverCodeIsCurrent(state.driver)) {
+        void saveDoc('drivers', state.driver.code, { workMode: mode })
+      }
+      return
+    }
+    await goOnlineWithMode(mode)
+  }
+
+  /** (v19) حجز طلب مطعم — معاملة ذرّية عشان كابتنين ميدوسوش في نفس
+   *  اللحظة على نفس الطلب. لو اتاخد خلاص بيرجع false. عند النجاح بيحدّث
+   *  الحالة محلياً فوراً (تفاؤلياً) عشان الإسناد التلقائي يوقف لحد ما
+   *  المزامنة توصل — من غيره ممكن يسند طلب تاني في نفس اللحظة. */
+  async function claimOrder(o: RestaurantOrder): Promise<boolean> {
+    if (firebaseEnabled) {
+      const res = await claimRestaurantOrderTx(o.id, state.driver.code, state.driver.name || 'الكابتن', state.driver.phone)
+      if (res.ok) {
+        setState((s) => ({
+          ...s,
+          restaurantOrders: s.restaurantOrders.map((x) =>
+            x.id === o.id
+              ? { ...x, driverCode: state.driver.code, driverName: state.driver.name || 'الكابتن', driverPhone: state.driver.phone }
+              : x,
+          ),
+        }))
+      }
+      return res.ok
+    }
+    // وضع تجريبي محلي (مفيش Firebase): مفيش منافسة أصلاً — حدّث الحالة محلياً
+    setState((s) => ({
+      ...s,
+      restaurantOrders: s.restaurantOrders.map((x) =>
+        x.id === o.id
+          ? { ...x, driverCode: state.driver.code, driverName: state.driver.name || 'الكابتن', driverPhone: state.driver.phone }
+          : x,
+      ),
+    }))
+    return true
+  }
+
+  /** (v19) زرار «هوصّل الطلب ده» — بالحجز الذرّي، ولو اتاخد من كابتن تاني
+   *  بيظهر تنبيه بدل ما يكتب فوقه. */
+  async function claimOrderClick(o: RestaurantOrder) {
+    const ok = await claimOrder(o)
+    if (!ok) showNotice('الطلب ده اتاخد من كابتن تاني')
+  }
+
+  /** (v19) تحويل طلب مطعم مسند ليّا لكابتن تاني — بمعاملة ذرّية: بيتفك
+   *  الإسناد بس لو الطلب لسه بتاعي ولسه قبل الاستلام، والحالة بتفضل
+   *  زي ما هي (الطلب بيرجع للمجموعة غير مسند). */
+  async function transferOrder(o: RestaurantOrder, reason: string): Promise<boolean> {
+    if (firebaseEnabled) {
+      const res = await transferRestaurantOrderTx(o.id, state.driver.code, reason)
+      if (res.ok) {
+        setState((s) => ({
+          ...s,
+          restaurantOrders: s.restaurantOrders.map((x) =>
+            x.id === o.id
+              ? { ...x, driverCode: null, driverName: null, driverPhone: null, transferReason: reason, transferredBy: state.driver.code, transferredAt: Date.now(), transferCount: (x.transferCount ?? 0) + 1 }
+              : x,
+          ),
+        }))
+      }
+      return res.ok
+    }
+    // وضع تجريبي محلي — حدّث الحالة محلياً
+    setState((s) => ({
+      ...s,
+      restaurantOrders: s.restaurantOrders.map((x) =>
+        x.id === o.id
+          ? { ...x, driverCode: null, driverName: null, driverPhone: null, transferReason: reason, transferredBy: state.driver.code, transferredAt: Date.now(), transferCount: (x.transferCount ?? 0) + 1 }
+          : x,
+      ),
+    }))
+    return true
+  }
+
+  /** (v19) تأكيد التحويل من شيت اختيار السبب — السبب إجباري، و«سبب آخر»
+   *  ممكن معاه ملاحظة قصيرة. بعد التحويل الطلب مبيتسنّدش ليّا تاني في
+   *  نفس الجلسة (مضاد للتكرار) — كابتن تاني ياخده عادي. */
+  async function confirmTransfer() {
+    const o = transferReasonOrder
+    if (!o || !transferReason) return
+    const reason = transferReason === 'سبب آخر ✍️' && transferNote.trim() ? `سبب آخر: ${transferNote.trim()}` : transferReason
+    const ok = await transferOrder(o, reason)
+    setTransferReasonOrder(null)
+    setTransferReason('')
+    setTransferNote('')
+    if (!ok) {
+      showNotice('الطلب ده مينفعش يتحول دلوقتي — ممكن يكون اتستلم أو اتحوّل لكابتن تاني')
+      return
+    }
+    attemptedAutoClaimRef.current.add(o.id)
+    showNotice('تم تحويل الطلب — هيروح لكابتن تاني')
+  }
+
+  // (v19) طلب مطعم شغال معايا دلوقتي — مسند ليّا ولسه بيتجهز/جاهز، أو
+  // استلمته فعلاً وبوصّله. طول ما فيه واحد شغال مفيش إسناد تلقائي جديد.
+  const myActiveRestaurantOrder = state.restaurantOrders.find((o) => o.driverCode === state.driver.code && [...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(o.status))
+
+  // (v19) الإسناد التلقائي لطلبات المطاعم — أول ما طلب جديد يتخلق (المطعم
+  // بيشتغل عليه فوراً من غير تأكيد) بيتحمّل على كابتن متاح بوضع أوردرات
+  // (أو الاتنين)، من غير ما يختار: بيتحرك للمطعم والأكل بيتجهز، ويستلمه
+  // سخن لما يجهز. الأولوية: الجاهز أولاً، وبعدين الأقدم؛ وجوّه نفس
+  // الأولوية الأقرب لموقع المطعم، واللي من غير موقع بيتاخد بالأقدم.
+  useEffect(() => {
+    if (appRole !== 'driver') return
+    if (!state.driver.online) return
+    if ((state.driver.workMode || 'both') === 'rides') return
+    if (myCurrentRide) return
+    if (myActiveRestaurantOrder) return
+    if (autoClaimBusyRef.current) return
+    // تنضيف المحاولات: الطلب اللي خرج من الحالات القابلة للحجز ميتحاولش
+    // تاني — ما عدا المحوّلة (بتفضل قابلة للحجز فبتفضل في المجموعة عشان
+    // مترجعلوش في نفس الجلسة).
+    const claimableIds = new Set(state.restaurantOrders.filter((o) => CLAIMABLE_RESTAURANT_STATUSES.includes(o.status)).map((o) => o.id))
+    for (const id of [...attemptedAutoClaimRef.current]) {
+      if (!claimableIds.has(id)) attemptedAutoClaimRef.current.delete(id)
+    }
+    const candidates = state.restaurantOrders.filter((o) => CLAIMABLE_RESTAURANT_STATUSES.includes(o.status) && !o.driverCode && !attemptedAutoClaimRef.current.has(o.id))
+    if (candidates.length === 0) return
+    const withDist = candidates.map((o) => {
+      const rest = state.restaurants.find((r) => r.id === o.restaurantId)
+      const dist = driverPos && rest && rest.lat != null && rest.lng != null ? distanceKm(driverPos, { lat: rest.lat, lng: rest.lng }) : Infinity
+      return { o, dist, ready: o.status === 'ready' ? 0 : 1 }
+    })
+    withDist.sort((a, b) => a.ready - b.ready || a.dist - b.dist || a.o.createdAt - b.o.createdAt)
+    const target = withDist[0].o
+    attemptedAutoClaimRef.current.add(target.id)
+    autoClaimBusyRef.current = true
+    void (async () => {
+      try {
+        const ok = await claimOrder(target)
+        if (ok) {
+          showNotice(`تم إسناد طلب مطعم ليك تلقائيًا 🍽️ — ${target.restaurantName} → ${target.address}`)
+          ring()
+        }
+        // لو فشل (اتاخد من كابتن تاني) — مفيش إعادة محاولة لنفس الطلب
+      } finally {
+        autoClaimBusyRef.current = false
+      }
+    })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appRole, state.driver.online, state.driver.workMode, state.driver.code, myCurrentRide, myActiveRestaurantOrder, state.restaurantOrders, state.restaurants, driverPos])
+
+  // (v19) لو المطعم لغى طلب مسند ليّا — الحجز بيتفك والكابتن بيتنبّه.
+  // (إلغاء المطعم بيسيب driverCode زي ما هو عمداً عشان الإلغاء يوصل
+  // للكابتن من اشتراكه — غير كده مكنش هيعرف إن طلبه اتلغى.)
+  useEffect(() => {
+    if (appRole !== 'driver') return
+    const mineIds = new Set(state.restaurantOrders.filter((o) => o.driverCode === state.driver.code && [...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(o.status)).map((o) => o.id))
+    for (const id of [...myAssignedOrderIdsRef.current]) {
+      if (mineIds.has(id)) continue
+      const o = state.restaurantOrders.find((x) => x.id === id)
+      if (o && o.status === 'cancelled') {
+        showNotice(`المطعم لغى الطلب من ${o.restaurantName} — التوصيل اتلغى`)
+        ring()
+      }
+      myAssignedOrderIdsRef.current.delete(id)
+    }
+    for (const id of mineIds) myAssignedOrderIdsRef.current.add(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appRole, state.restaurantOrders, state.driver.code])
 
   // الصفحة الرئيسية للكابتن (v6) — لوحة داكنة على شبه الديمو: حالة العمل + نوع المركبة + مكسب اليوم + الطلبات
   // مكسب اليوم من رحلات الكابتن نفسه بس (محسوب هنا قبل التعريف لأن حسابات المحفظة بتيجي بعده في الملف)
@@ -2161,10 +2383,17 @@ export default function App() {
         </span>
       </button>
       <button className="btn small" onClick={ring}><IconBell /> جرّب صوت التنبيه</button>
+      {/* (v19) وضع الشغل الحالي + زرار تغيير — بيفتح نفس قايمة الاختيار */}
+      {state.driver.online && (
+        <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span>شغال: <b>{WORK_MODE_LABELS[state.driver.workMode || 'both']}</b></span>
+          <button className="btn small" onClick={() => setWorkModePickerOpen(true)}>تغيير</button>
+        </div>
+      )}
       {/* (v14) مركبة الكابتن ثابتة من التسجيل — مفيش تبديل بين توكتوك
           وموتوسيكل هنا: كل كابتن بيشوف نوع مركبته هو بس. */}
       <div className="kh-veh" style={{ marginTop: 10 }}>
-        <span className="kh-veh-only">مركبتك: {VEHICLE_LABELS[state.driver.vehicleType || 'tuk-tuk']} — مشاوير ركاب + دليفري + مطاعم</span>
+        <span className="kh-veh-only">مركبتك: {VEHICLE_LABELS[state.driver.vehicleType || 'tuk-tuk']} — {(state.driver.workMode || 'both') === 'both' ? 'مشاوير ركاب + دليفري + مطاعم' : WORK_MODE_LABELS[state.driver.workMode || 'both']}</span>
       </div>
       <div className="kh-drv-earn">
         <div>
@@ -2184,18 +2413,39 @@ export default function App() {
         <p className="warn">⛔ وصلت لحد المديونية ({money(MAX_DEBT_EGP)}) — مش هتستقبل رحلات جديدة لحد ما تسدد.</p>
       )}
       {/* (v14) طلبات المطاعم الجاهزة لكل الكباتن — التوكتوك بقى يوصّل
-          زي الموتوسيكل، بنفس زرار «اتجه للمطعم» (v12) والأجرة الثابتة (v13). */}
+          زي الموتوسيكل، بنفس زرار «اتجه للمطعم» (v12) والأجرة الثابتة (v13).
+          (v19) القايمة دي بتختفي لو وضع الشغل «مشاوير ركاب بس» — بس طلباتي
+          المسندة ليّا بتفضل ظاهرة دايماً حتى لو غيّرت الوضع في النص. */}
       {(
         <div>
-          <div className="kh-sec-head"><h3>🍽️ طلبات مطاعم جاهزة للتوصيل</h3></div>
-          {state.restaurantOrders.filter((o) => o.status === 'ready' && !o.driverCode).length === 0 && state.restaurantOrders.filter((o) => o.status === 'picked_up' && o.driverCode === state.driver.code).length === 0 && <p className="muted">مفيش طلبات مطاعم جاهزة دلوقتي.</p>}
-          {state.restaurantOrders.filter((o) => o.status === 'ready' && !o.driverCode).map((o) => (
+          {(state.driver.workMode || 'both') !== 'rides' && (
+            <>
+              <div className="kh-sec-head"><h3>🍽️ طلبات مطاعم جاهزة للتوصيل</h3></div>
+              {state.restaurantOrders.filter((o) => o.status === 'ready' && !o.driverCode).length === 0 && <p className="muted">مفيش طلبات مطاعم جاهزة دلوقتي.</p>}
+              {state.restaurantOrders.filter((o) => o.status === 'ready' && !o.driverCode).map((o) => (
+                <div key={o.id} className="ride">
+                  <b>{o.id}</b> — {o.restaurantName} → {o.address} — أجرة التوصيل: <b>{money(o.deliveryFee)}</b> (كاش من العميل 💵)
+                  <br />{o.items.map((i) => `${i.name} × ${i.qty}`).join('، ')}
+                  {driverRestaurantLoc(o)}
+                  {driverCustomerLoc(o)}
+                  <br /><button className="btn" onClick={() => void claimOrderClick(o)}>هوصّل الطلب ده {state.driver.vehicleType === 'tuk-tuk' ? '🛺' : '🏍️'}</button>
+                </div>
+              ))}
+            </>
+          )}
+          {/* (v19) طلباتي المسندة ليّا ولسه مستلمتهاش — بتظهر دايماً حتى لو
+              غيّرت وضعي لمشاوير بس في النص. زرار «استلمت الطلب» بيظهر بس
+              لما الطلب يبقى جاهز؛ وقايمة ⋮ فيها تحويل الطلب لكابتن تاني. */}
+          {state.restaurantOrders.filter((o) => o.driverCode === state.driver.code && CLAIMABLE_RESTAURANT_STATUSES.includes(o.status)).map((o) => (
             <div key={o.id} className="ride">
               <b>{o.id}</b> — {o.restaurantName} → {o.address} — أجرة التوصيل: <b>{money(o.deliveryFee)}</b> (كاش من العميل 💵)
               <br />{o.items.map((i) => `${i.name} × ${i.qty}`).join('، ')}
+              <br /><b>{o.status === 'ready' ? '✅ الطلب جاهز — روح استلمه' : '🍽️ طلب مطعم بيتجهز — اتجه للمطعم'}</b>
               {driverRestaurantLoc(o)}
               {driverCustomerLoc(o)}
-              <br /><button className="btn" onClick={() => void updateRestaurantOrder(o.id, { status: 'picked_up', driverCode: state.driver.code, driverName: state.driver.name || 'الكابتن', driverPhone: state.driver.phone })}>هوصّل الطلب ده {state.driver.vehicleType === 'tuk-tuk' ? '🛺' : '🏍️'}</button>
+              <br />
+              <button className="btn small" onClick={() => setTransferMenuOrderId(o.id)} aria-label="خيارات الطلب">⋮</button>
+              {o.status === 'ready' && <button className="btn" onClick={() => void updateRestaurantOrder(o.id, { status: 'picked_up' })}>استلمت الطلب ✅</button>}
             </div>
           ))}
           {state.restaurantOrders.filter((o) => o.status === 'picked_up' && o.driverCode === state.driver.code).map((o) => (
@@ -2512,6 +2762,15 @@ export default function App() {
         .map((d) => ({ lat: d.currentLat as number, lng: d.currentLng as number, label: d.name })),
     [state.drivers],
   )
+  // (v19) الكباتن المتاحين لخرايط المشاوير بس — اللي وضع شغلهم «أوردرات بس»
+  // مبيظهروش للركاب عشان مش هيقبلوا مشاوير؛ لسه ظاهرين على خريطة الدليفري.
+  const onlineRideDrivers = useMemo(
+    () =>
+      state.drivers
+        .filter((d) => d.online && d.currentLat != null && d.currentLng != null && (d.workMode || 'both') !== 'orders')
+        .map((d) => ({ lat: d.currentLat as number, lng: d.currentLng as number, label: d.name })),
+    [state.drivers],
+  )
   // عروض السواقين مرتبة بالأقرب للعميل أولاً (اللي من غير موقع في الآخر)
   const offersByDistance = (ride: Ride) =>
     [...ride.offers].sort((a, b) => {
@@ -2608,7 +2867,9 @@ export default function App() {
       unsubs.push(subscribeRestaurantOrders(mergeOrders, [where('customerPhone', '==', passengerPhone)]))
       myRestaurants.forEach((r) => unsubs.push(subscribeRestaurantOrders(mergeOrders, [where('restaurantId', '==', r.id)])))
     } else if (appRole === 'driver') {
-      unsubs.push(subscribeRestaurantOrders(mergeOrders, [where('status', '==', 'ready')]))
+      // (v19) الكابتن بيشوف كل الطلبات اللي لسه ممكن تتحجز (من الإنشاء للجاهز)
+      // عشان الإسناد التلقائي يشوف الطلب أول ما يتخلق — مش الجاهز بس.
+      unsubs.push(subscribeRestaurantOrders(mergeOrders, [where('status', 'in', ['new', 'confirmed', 'preparing', 'ready'])]))
       const me = stateRef.current.driver
       if (me.phone && driverCodeIsCurrent(me)) {
         unsubs.push(subscribeRestaurantOrders(mergeOrders, [where('driverCode', '==', me.code)]))
@@ -2655,10 +2916,16 @@ export default function App() {
       addressLat: destination.lat,
       addressLng: destination.lng,
       note: orderNote.trim() || null,
-      status: 'new',
+      // (v19) الطلب بيتجهز من أول ثانية — مفيش خطوة تأكيد (المطعم بيشتغل
+      // على أي طلب يوصله فوراً)؛ 'new'/'confirmed' حالات قديمة بس.
+      status: 'preparing',
       driverCode: null,
       driverName: null,
       driverPhone: null,
+      transferReason: null,
+      transferredBy: null,
+      transferredAt: null,
+      transferCount: 0,
       createdAt: Date.now(),
     }
     setOrderBusy(true)
@@ -2964,9 +3231,10 @@ export default function App() {
                   <div className="muted">{o.items.map((i) => `${i.name} × ${i.qty}`).join('، ')}</div>
                   {o.note ? <div className="muted">ملاحظات: {o.note}</div> : null}
                   <div className="row">
-                    {o.status === 'new' && <button className="btn" onClick={() => void updateRestaurantOrder(o.id, { status: 'confirmed' })}>تأكيد الطلب ✅</button>}
-                    {o.status === 'confirmed' && <button className="btn" onClick={() => void updateRestaurantOrder(o.id, { status: 'preparing' })}>بدأنا التجهيز 👨‍🍳</button>}
-                    {o.status === 'preparing' && <button className="btn" onClick={() => void updateRestaurantOrder(o.id, { status: 'ready' })}>جاهز للتوصيل 🏍️</button>}
+                    {/* (v19) مفيش تأكيد — الطلب بيتجهز من أول ثانية، وزرار المطعم
+                        الوحيد قبل التسليم هو «جاهز». الطلبات القديمة بحالة
+                        'new'/'confirmed' بيتعاملوا زي 'preparing' بالظبط. */}
+                    {(o.status === 'new' || o.status === 'confirmed' || o.status === 'preparing') && <button className="btn" onClick={() => void updateRestaurantOrder(o.id, { status: 'ready' })}>جاهز للتوصيل 🏍️</button>}
                     {o.status !== 'cancelled' && o.status !== 'delivered' && <button className="btn danger" onClick={() => void updateRestaurantOrder(o.id, { status: 'cancelled' })}>إلغاء</button>}
                   </div>
                 </div>
@@ -3081,7 +3349,7 @@ export default function App() {
               pickup={activeRide.pickup}
               destination={activeRide.destination}
               driver={activeRide.driverLat && activeRide.driverLng ? { lat: activeRide.driverLat, lng: activeRide.driverLng, label: activeRide.driverName || 'الكابتن' } : null}
-              drivers={onlineDrivers}
+              drivers={onlineRideDrivers}
               pickMode="view"
               onPick={() => {}}
             />
@@ -3206,7 +3474,7 @@ export default function App() {
               pickup={pickup}
               destination={destination}
               driver={null}
-              drivers={onlineDrivers}
+              drivers={onlineRideDrivers}
               pickMode={pickMode}
               onPick={onMapPick}
             />
@@ -3956,6 +4224,9 @@ export default function App() {
         <div key={o.id} className="ride">
           <b>{o.id}</b> — {o.restaurantName} — {RESTAURANT_ORDER_LABELS[o.status]} — {o.customerName} ({o.customerPhone}) — {money(o.foodTotal + o.deliveryFee)} (كاش) — عمولة: {money(o.commission)}
           <br />الكابتن: {o.driverName || '—'} — {o.address}
+          {(o.transferCount ?? 0) > 0 && (
+            <><br />🔄 اتحوّل {o.transferCount} {o.transferCount === 1 ? 'مرة' : 'مرات'} — آخر سبب: {o.transferReason || '—'} — بواسطة {o.transferredBy || '—'}{o.transferredAt ? ` — ${fmtTime(o.transferredAt)}` : ''}</>
+          )}
         </div>
       ))}
       </>)}
@@ -4003,7 +4274,7 @@ export default function App() {
       {adminUserTab === 'drivers' && adminDriverUsers.map((d) => (
         <div key={d.code} className="ride">
           {avatar(d.photoUrl, d.name)} <b>{d.name}</b> ({d.code}) — <a className="phone-chip" href={`tel:${d.phone}`}><IconPhone /> {d.phone}</a>
-          <br />★ {d.ratingAvg} ({d.ratingCount} تقييم) — {d.plate} {d.model} {d.color} — {VEHICLE_LABELS[d.vehicleType || 'tuk-tuk']}
+          <br />★ {d.ratingAvg} ({d.ratingCount} تقييم) — {d.plate} {d.model} {d.color} — {VEHICLE_LABELS[d.vehicleType || 'tuk-tuk']} — {WORK_MODE_LABELS[d.workMode || 'both']}
           <br />مديونية: {money(d.debt)} — رصيد: {money(d.balance)} — إجمالي المسدد: {money(d.totalPaid)}
           <br />البطاقة: {idCardStatusLabel(d.idCardStatus)} — سجّل: {d.createdAt ? fmtTime(d.createdAt) : 'قبل v30 — التاريخ مش معروف'}
           <br /><button className="btn small" onClick={() => { if (confirm(`تصفّر التقييم والمحفظة للسواق ${d.name} (${d.code})؟ الصورة والبطاقة وبياناته هيفضلوا زي ما هم.`)) void saveDoc('drivers', d.code, { ratingAvg: 0, ratingCount: 0, debt: 0, balance: 0, totalPaid: 0 }) }}>تصفير التقييم والمحفظة</button>
@@ -4200,6 +4471,72 @@ export default function App() {
       <p className="lightbox-hint">اضغط برّه الصورة للخروج</p>
     </div>
   ) : null
+  /** (v19) قايمة اختيار وضع الشغل — 3 اختيارات كبيرة؛ الاختيار وهو
+   *  أوفلاين بيكمّل بتشغيل الـ GPS والاتصال بالوضع ده، والاختيار وهو
+   *  أونلاين بيغيّر الوضع فوراً من غير GPS. */
+  const workModePickerModal = workModePickerOpen ? (
+    <div className="kh-sheet-overlay" onClick={() => setWorkModePickerOpen(false)}>
+      <div className="kh-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="kh-sheet-head">
+          <h3>هتشتغل إيه النهاردة؟</h3>
+          <p>اختار وضع الشغل — تقدر تغيّره في أي وقت من «تغيير»</p>
+          <button type="button" className="kh-sheet-close" onClick={() => setWorkModePickerOpen(false)} aria-label="إغلاق">✕</button>
+        </div>
+        <div className="kh-sheet-body">
+          <button type="button" className="kh-menu-item" style={{ width: '100%', textAlign: 'right', cursor: 'pointer', fontFamily: 'inherit' }} onClick={() => void pickWorkMode('rides')}>
+            <span className="ic">{state.driver.vehicleType === 'tuk-tuk' ? '🛺' : '🏍️'}</span>
+            <span className="info"><b>مشاوير ركاب بس</b><small>مشاوير ركاب بس — مفيش أوردرات</small></span>
+          </button>
+          <button type="button" className="kh-menu-item" style={{ width: '100%', textAlign: 'right', cursor: 'pointer', fontFamily: 'inherit' }} onClick={() => void pickWorkMode('orders')}>
+            <span className="ic">📦</span>
+            <span className="info"><b>أوردرات بس (دليفري + مطاعم)</b><small>أوردرات دليفري ومطاعم بس — مفيش مشاوير ركاب</small></span>
+          </button>
+          <button type="button" className="kh-menu-item" style={{ width: '100%', textAlign: 'right', cursor: 'pointer', fontFamily: 'inherit' }} onClick={() => void pickWorkMode('both')}>
+            <span className="ic">🔄</span>
+            <span className="info"><b>الاتنين مع بعض</b><small>مشاوير ركاب + دليفري + مطاعم</small></span>
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : null
+  /** (v19) قايمة ⋮ على كارت طلب مطعم مسند — فيها «تحويل الطلب» بس دلوقتي،
+   *  والقايمة معمولة عشان تتوسع بخيارات تانية بعد كده. */
+  const transferMenuModal = transferMenuOrderId ? (
+    <div className="notice-overlay" onClick={() => setTransferMenuOrderId(null)}>
+      <div className="notice-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="notice-icon">⋮</div>
+        <p>خيارات الطلب {transferMenuOrderId}</p>
+        <button className="btn" onClick={() => { const o = state.restaurantOrders.find((x) => x.id === transferMenuOrderId); setTransferMenuOrderId(null); if (o) { setTransferReasonOrder(o); setTransferReason(''); setTransferNote('') } }}>🔄 تحويل الطلب</button>
+        <button className="btn soft" onClick={() => setTransferMenuOrderId(null)}>إلغاء</button>
+      </div>
+    </div>
+  ) : null
+  /** (v19) شيت اختيار سبب تحويل طلب المطعم — السبب إجباري، و«سبب آخر»
+   *  معاه حقل ملاحظة قصير اختياري. */
+  const transferReasonModal = transferReasonOrder ? (
+    <div className="kh-sheet-overlay" onClick={() => setTransferReasonOrder(null)}>
+      <div className="kh-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="kh-sheet-head">
+          <h3>🔄 تحويل الطلب {transferReasonOrder.id}</h3>
+          <p>اختار سبب التحويل — الطلب هيرجع للمجموعة ويروح لكابتن تاني</p>
+          <button type="button" className="kh-sheet-close" onClick={() => setTransferReasonOrder(null)} aria-label="إغلاق">✕</button>
+        </div>
+        <div className="kh-sheet-body">
+          {TRANSFER_REASONS.map((r) => (
+            <button key={r} type="button" className="kh-menu-item" style={{ width: '100%', textAlign: 'right', cursor: 'pointer', fontFamily: 'inherit' }} onClick={() => setTransferReason(r)}>
+              <span className="info"><b>{r}{transferReason === r ? ' ✓' : ''}</b></span>
+            </button>
+          ))}
+          {transferReason === 'سبب آخر ✍️' && (
+            <textarea rows={2} placeholder="اكتب السبب باختصار (اختياري)…" value={transferNote} onChange={(e) => setTransferNote(e.target.value)} style={{ width: '100%', marginTop: 8 }} />
+          )}
+        </div>
+        <div className="kh-sheet-foot">
+          <button className="btn" disabled={!transferReason} onClick={() => void confirmTransfer()} style={{ width: '100%', justifyContent: 'center' }}>تأكيد التحويل</button>
+        </div>
+      </div>
+    </div>
+  ) : null
   /** تحديث جوّه التطبيق من غير لينكات: يحمّل الـ APK ويفتح مثبّت أندرويد */
   async function installUpdate(apkUrl: string, expectedSha256?: string) {
     if (updateBusy) return
@@ -4354,6 +4691,9 @@ export default function App() {
       {incomingCallModal}
       {inCallModal}
       {lightboxModal}
+      {workModePickerModal}
+      {transferMenuModal}
+      {transferReasonModal}
       {updateModal}
       {launchGateModal}
       {role === 'passenger' && passengerView}

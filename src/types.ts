@@ -33,6 +33,24 @@ export function vehicleCanServe(vehicle: VehicleType, service: ServiceKind): boo
   return service === 'ride_motorcycle' || service === 'delivery' || service === 'restaurant'
 }
 
+/** وضع شغل الكابتن وهو متاح (v19) — بيختاره من قايمة أول ما يبقى متاح:
+ *  مشاوير ركاب بس، أو أوردرات بس (دليفري + مطاعم)، أو الاتنين مع بعض. */
+export type WorkMode = 'rides' | 'orders' | 'both'
+
+export const WORK_MODE_LABELS: Record<WorkMode, string> = {
+  rides: 'مشاوير ركاب بس',
+  orders: 'أوردرات بس (دليفري + مطاعم)',
+  both: 'الاتنين مع بعض',
+}
+
+/** هل وضع الشغل ده يسمح بالخدمة دي؟ (v19) — بيتجمع مع vehicleCanServe:
+ *  الوضع بيصفّي نوع الشغل، والمركبة بتصفّي نوع المشوار. */
+export function workModeAllows(mode: WorkMode, service: ServiceKind): boolean {
+  if (mode === 'rides') return service === 'ride_tuktuk' || service === 'ride_motorcycle'
+  if (mode === 'orders') return service === 'delivery' || service === 'restaurant'
+  return true
+}
+
 export interface PassengerProfile {
   name: string
   phone: string
@@ -57,6 +75,9 @@ export interface DriverProfile {
   model: string
   /** نوع المركبة: توكتوك أو موتوسيكل — الكابتن بيظهر بس لطلبات نوعه */
   vehicleType: VehicleType
+  /** وضع الشغل وهو متاح (v19): مشاوير ركاب بس / أوردرات بس / الاتنين —
+   *  بيختاره الكابتن من قايمة أول ما يبقى متاح، وبيتحفظ على السيرفر. */
+  workMode: WorkMode
   online: boolean
   sharingLocation: boolean
   ratingAvg: number
@@ -207,8 +228,10 @@ export interface MenuItem {
   available: boolean
 }
 
-/** حالة طلب المطعم: جديد → المطعم أكّده → بيتجهز → جاهز للتوصيل →
- *  الكابتن استلمه → اتوصل → ملغي */
+/** حالة طلب المطعم (v19): الطلب بيتجهز من أول ثانية — مفيش خطوة تأكيد
+ *  (المطعم بيشتغل على أي طلب يوصله فوراً). الدورة: بيتجهز → جاهز للتوصيل →
+ *  الكابتن استلمه → اتوصل → ملغي. 'new' و'confirmed' حالات قديمة من قبل
+ *  إلغاء خطوة التأكيد — بتتعامل زي 'preparing' بالظبط في كل حتة. */
 export type RestaurantOrderStatus =
   | 'new'
   | 'confirmed'
@@ -219,8 +242,8 @@ export type RestaurantOrderStatus =
   | 'cancelled'
 
 export const RESTAURANT_ORDER_LABELS: Record<RestaurantOrderStatus, string> = {
-  new: 'طلب جديد',
-  confirmed: 'المطعم أكّد الطلب',
+  new: 'بيتجهز 👨‍🍳',
+  confirmed: 'بيتجهز 👨‍🍳',
   preparing: 'بيتجهز 👨‍🍳',
   ready: 'جاهز للتوصيل',
   picked_up: 'الكابتن استلمه 📦',
@@ -256,6 +279,11 @@ export interface RestaurantOrder {
   driverCode: string | null
   driverName: string | null
   driverPhone: string | null
+  /** (v19) سجل تحويل الطلب لكابتن تاني — null/0 لو متحولش أبداً */
+  transferReason: string | null
+  transferredBy: string | null
+  transferredAt: number | null
+  transferCount: number
   createdAt: number
 }
 

@@ -79,6 +79,7 @@ export function defaultDriver(): DriverProfile {
     color: '',
     model: '',
     vehicleType: 'tuk-tuk',
+    workMode: 'both',
     online: false,
     sharingLocation: true,
     ratingAvg: 0,
