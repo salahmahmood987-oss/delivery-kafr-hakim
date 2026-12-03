@@ -44,7 +44,7 @@ import type { Firestore, QueryConstraint } from 'firebase/firestore'
 import { isFirebaseConfigured } from './firebaseConfig'
 import { getFirebaseApp } from './firebaseApp'
 import { preparePhotoForFirestore } from './imageUpload'
-import type { AdminSettings, DriverProfile, LaunchWaitlistEntry, MenuItem, PassengerProfile, PaymentRequest, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, SupportChat, SupportMessage, VehicleType, WaitlistEntry, WorkMode } from './types'
+import type { AdminSettings, DriverProfile, LaunchWaitlistEntry, MenuItem, PassengerProfile, PaymentRequest, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, SupportChat, SupportMessage, SupportTicket, VehicleType, WaitlistEntry, WorkMode } from './types'
 import { COMMISSION_RATE, RESTAURANT_COMMISSION_RATE } from './types'
 
 export const firebaseEnabled = isFirebaseConfigured
@@ -600,7 +600,7 @@ function normalizeSupportChat(id: string, data: Record<string, unknown>): Suppor
     messages: rawMsgs
       .filter((m): m is SupportMessage => !!m && typeof (m as SupportMessage).text === 'string')
       .map((m) => ({
-        sender: m.sender === 'admin' ? 'admin' : m.sender === 'agent' ? 'agent' : 'customer',
+        sender: m.sender === 'admin' ? 'admin' : m.sender === 'agent' ? 'agent' : m.sender === 'support' ? 'support' : 'customer',
         text: m.text,
         createdAt: typeof m.createdAt === 'string' ? m.createdAt : '',
       })),
@@ -694,6 +694,144 @@ export async function sendSupportMessage(input: {
     reportError('رسالة الدعم', e)
     return false
   }
+}
+
+// ---------------------------------------------------------------------------
+//  بلاغات الدعم المنظّمة (v25) — مجموعة supportTickets: الكابتن أو العميل
+//  بيختار طلبه + نوع المشكلة من قايمة، والبلاغ بيوصل لموظف الدعم مربوط
+//  بالطلب. أرقام موظفين الدعم في مستند settings/support {phones: []} —
+//  الأدمن بيديرها من لوحة الإدارة، وموظف الدعم بيدخل برقمه + كود OTP
+//  زي أي مستخدم (الدور بتاعه كابتن عند الدخول).
+// ---------------------------------------------------------------------------
+
+/** يحوّل مستند بلاغ دعم من Firestore لكائن SupportTicket كامل. */
+function normalizeSupportTicket(id: string, data: Record<string, unknown>): SupportTicket {
+  const d = data as unknown as Partial<SupportTicket>
+  return {
+    id: d.id ?? id,
+    reporterPhone: typeof d.reporterPhone === 'string' ? d.reporterPhone : '',
+    reporterRole: d.reporterRole === 'passenger' ? 'passenger' : d.reporterRole === 'restaurant' ? 'restaurant' : 'driver',
+    reporterName: typeof d.reporterName === 'string' ? d.reporterName : '',
+    kind: d.kind === 'personal' ? 'personal' : 'order',
+    orderId: typeof d.orderId === 'string' ? d.orderId : null,
+    orderNo: typeof d.orderNo === 'string' ? d.orderNo : null,
+    orderKind: d.orderKind === 'ride' ? 'ride' : d.orderKind === 'restaurant' ? 'restaurant' : null,
+    stage: d.stage === 'beforePickup' ? 'beforePickup' : d.stage === 'afterPickup' ? 'afterPickup' : null,
+    problemKey: typeof d.problemKey === 'string' ? d.problemKey : '',
+    problemLabel: typeof d.problemLabel === 'string' ? d.problemLabel : '',
+    status: d.status === 'resolved' ? 'resolved' : 'open',
+    createdAt: typeof d.createdAt === 'string' ? d.createdAt : '',
+    resolvedAt: typeof d.resolvedAt === 'string' ? d.resolvedAt : null,
+    resolvedBy: typeof d.resolvedBy === 'string' ? d.resolvedBy : null,
+  }
+}
+
+/**
+ * اشتراك حي في كل بلاغات الدعم — لموظف الدعم والإدارة بس: أي بلاغ جديد
+ * يظهر فوراً في كونسول الدعم.
+ */
+export function subscribeSupportTickets(cb: (tickets: SupportTicket[]) => void): () => void {
+  try {
+    const db = getDb()
+    if (!db) return () => {}
+    const unsub = onSnapshot(
+      collection(db, 'supportTickets'),
+      (snap) => cb(snap.docs.map((d) => normalizeSupportTicket(d.id, d.data() as Record<string, unknown>))),
+      (err) => reportError('مزامنة بلاغات الدعم', err),
+    )
+    return () => unsub()
+  } catch (e) {
+    reportError('مزامنة بلاغات الدعم', e)
+    return () => {}
+  }
+}
+
+/**
+ * ينشئ بلاغ دعم جديد — بيرجع معرّف البلاغ، أو null لو مفيش إعداد
+ * Firebase أو فشل الحفظ. المعرف «TK-<وقت>» فريد عملياً (بلاغان في نفس
+ * الميلي ثانية من جهازين مختلفين مستحيل يتساووا في المعرف + المحتوى).
+ */
+export async function createSupportTicket(input: {
+  reporterPhone: string
+  reporterRole: SupportTicket['reporterRole']
+  reporterName: string
+  kind: SupportTicket['kind']
+  orderId: string | null
+  orderNo: string | null
+  orderKind: SupportTicket['orderKind']
+  stage: SupportTicket['stage']
+  problemKey: string
+  problemLabel: string
+}): Promise<string | null> {
+  try {
+    const db = getDb()
+    if (!db) return null
+    const id = `TK-${Date.now()}`
+    const ticket: SupportTicket = {
+      id,
+      reporterPhone: input.reporterPhone,
+      reporterRole: input.reporterRole,
+      reporterName: input.reporterName,
+      kind: input.kind,
+      orderId: input.orderId,
+      orderNo: input.orderNo,
+      orderKind: input.orderKind,
+      stage: input.stage,
+      problemKey: input.problemKey,
+      problemLabel: input.problemLabel,
+      status: 'open',
+      createdAt: new Date().toISOString(),
+      resolvedAt: null,
+      resolvedBy: null,
+    }
+    await saveDoc('supportTickets', id, ticket as unknown as Record<string, unknown>)
+    return id
+  } catch (e) {
+    reportError('إنشاء بلاغ الدعم', e)
+    return null
+  }
+}
+
+/** يحدّث بلاغ دعم (حلّه مثلاً) — دمج على المستند الموجود. */
+export async function updateSupportTicket(id: string, patch: Record<string, unknown>): Promise<void> {
+  await saveDoc('supportTickets', id, patch)
+}
+
+/**
+ * اشتراك حي في أرقام موظفين الدعم — مستند settings/support {phones: []}:
+ * أي إضافة/حذف من الأدمن توصل فوراً لكل الأجهزة، فالموظف يدخل بدوره
+ * من غير ما يحتاج نسخة جديدة.
+ */
+export function subscribeSupportPhones(cb: (phones: string[]) => void): () => void {
+  try {
+    const db = getDb()
+    if (!db) return () => {}
+    const unsub = onSnapshot(
+      doc(db, 'settings', 'support'),
+      (snap) => {
+        const data = snap.exists() ? (snap.data() as Record<string, unknown>) : {}
+        const phones = Array.isArray(data.phones) ? data.phones.filter((p): p is string => typeof p === 'string') : []
+        cb(phones)
+      },
+      (err) => reportError('مزامنة أرقام الدعم', err),
+    )
+    return () => unsub()
+  } catch (e) {
+    reportError('مزامنة أرقام الدعم', e)
+    return () => {}
+  }
+}
+
+/** يقرأ أرقام موظفين الدعم مرة واحدة — [] لو المستند لسه متعملش. */
+export async function loadSupportPhones(): Promise<string[]> {
+  const docData = await loadDoc('settings', 'support')
+  if (!docData) return []
+  return Array.isArray(docData.phones) ? docData.phones.filter((p): p is string => typeof p === 'string') : []
+}
+
+/** يحفظ أرقام موظفين الدعم — الأدمن بس هو اللي بيناديها. */
+export async function saveSupportPhones(phones: string[]): Promise<void> {
+  await saveDoc('settings', 'support', { phones })
 }
 
 // ---------------------------------------------------------------------------

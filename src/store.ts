@@ -9,6 +9,7 @@ import type {
   RestaurantOrder,
   Ride,
   SupportChat,
+  SupportTicket,
   WaitlistEntry,
 } from './types'
 import { COMMISSION_RATE, RESTAURANT_COMMISSION_RATE } from './types'
@@ -28,6 +29,8 @@ export interface AppState {
   launchWaitlist: LaunchWaitlistEntry[]
   /** محادثات الدعم (v50) — للإدارة فقط: كل محادثات العملاء والسواقين */
   supportChats: SupportChat[]
+  /** بلاغات الدعم المنظّمة (v25) — لموظف الدعم والإدارة: كل التذاكر */
+  supportTickets: SupportTicket[]
   /** المطاعم المتعاقد معاها (مزامنة حية من Firestore) */
   restaurants: Restaurant[]
   /** أصناف المنيو لكل المطاعم (مزامنة حية من Firestore) */
@@ -107,6 +110,7 @@ export function defaultState(): AppState {
     waitlist: [],
     launchWaitlist: [],
     supportChats: [],
+    supportTickets: [],
     restaurants: [],
     menuItems: [],
     restaurantOrders: [],

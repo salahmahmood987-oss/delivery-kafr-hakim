@@ -8,7 +8,7 @@ import type { MapMode } from './MapView'
 import { IconBack, IconBell, IconChat, IconCheck, IconDriver, IconEdit, IconHistory, IconList, IconMic, IconMicOff, IconNav, IconPhone, IconPhoneOff, IconPin, IconSettings, IconShield, IconSwap, IconTrash, IconUser, IconVolume, IconWallet } from './icons'
 import logoUrl from './assets/icon-1024.png'
 import { APP_VERSION, VERSION_URL } from './version'
-import { approvePaymentTx, applyCommissionTx, applyRatingTx, claimRestaurantOrderTx, createRestaurantOrder, deleteDocById, firebaseEnabled, loadAdminSettings, loadDoc, loadLaunch, nextOrderNumber, nextRestaurantOrderNumber, saveAdminSettings, saveMenuItem, saveRestaurant, sendSupportMessage, setFirestoreErrorHandler, subscribeCall, subscribeDrivers, subscribeLaunchWaitlist, subscribeMenuItems, subscribePassengers, subscribePayments, subscribeRestaurantOrders, subscribeRestaurants, subscribeRides, subscribeSupportChat, subscribeSupportChats, subscribeWaitlist, transferRestaurantOrderTx, updateCallDoc, updateRestaurantOrder, uploadImageAsDataUrl, saveDoc } from './firebaseDb'
+import { approvePaymentTx, applyCommissionTx, applyRatingTx, claimRestaurantOrderTx, createRestaurantOrder, createSupportTicket, deleteDocById, firebaseEnabled, loadAdminSettings, loadDoc, loadLaunch, nextOrderNumber, nextRestaurantOrderNumber, saveAdminSettings, saveMenuItem, saveRestaurant, saveSupportPhones, sendSupportMessage, setFirestoreErrorHandler, subscribeCall, subscribeDrivers, subscribeLaunchWaitlist, subscribeMenuItems, subscribePassengers, subscribePayments, subscribeRestaurantOrders, subscribeRestaurants, subscribeRides, subscribeSupportChat, subscribeSupportChats, subscribeSupportPhones, subscribeSupportTickets, subscribeWaitlist, transferRestaurantOrderTx, updateCallDoc, updateRestaurantOrder, updateSupportTicket, uploadImageAsDataUrl, saveDoc } from './firebaseDb'
 import { VoiceCall } from './voiceCall'
 import type { VoiceCallEvent } from './voiceCall'
 import { getFirebaseAuth } from './firebaseApp'
@@ -40,7 +40,7 @@ import {
   vehicleCanServe,
   workModeAllows,
 } from './types'
-import type { AdminSettings, DriverProfile, LatLng, LaunchSettings, MenuItem, Offer, PaymentRequest, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, Role, ServiceKind, SupportChat, VehicleType, WorkMode } from './types'
+import type { AdminSettings, DriverProfile, LatLng, LaunchSettings, MenuItem, Offer, PaymentRequest, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, Role, ServiceKind, SupportChat, SupportTicket, VehicleType, WorkMode } from './types'
 
 function stars(value: number, onRate?: (n: number) => void) {
   return (
@@ -80,6 +80,80 @@ const PASSENGER_CANCEL_REASONS = [
   'السعر مش مناسب',
   'سبب آخر…',
 ]
+/** خيارات بلاغات الدعم المنظّمة (v25) — الكابتن/العميل بيختار طلبه وبعدين
+ *  المشكلة من قايمة حسب مرحلة الطلب؛ «مشكلة تانية» بتفتح الشات يكتب تفاصيلها. */
+const DRIVER_BEFORE_PICKUP_PROBLEMS = [
+  'المطعم رفض تحضير الطلب',
+  'مش لاقي المطعم',
+  'المطعم مقفول',
+  'الطلب لسه مش جاهز والمطعم متأخر',
+  'مشكلة تانية',
+]
+const DRIVER_AFTER_PICKUP_PROBLEMS = [
+  'مشكلة في التسليم',
+  'العميل مش بيرد',
+  'مش لاقي عنوان العميل',
+  'العميل رفض يستلم الطلب',
+  'مشكلة تانية',
+]
+const DRIVER_RIDE_PROBLEMS = [
+  'العميل مش بيرد',
+  'مش لاقي مكان العميل',
+  'العميل رفض يركب',
+  'مشكلة تانية',
+]
+const DRIVER_PAST_PROBLEMS = [
+  'مشكلة في الأجرة / التحصيل',
+  'الطلب اتلغى غلط',
+  'مشكلة تانية',
+]
+const DRIVER_PERSONAL_PROBLEMS = [
+  'مشكلة في الحساب',
+  'مش جاي لي أوردرات',
+  'مشكلة في الفلوس والمحفظة',
+  'مشكلة في التطبيق',
+  'مشكلة تانية',
+]
+const PASSENGER_CURRENT_PROBLEMS = [
+  'الكابتن متأخر',
+  'الكابتن مش بيرد',
+  'الأوردر وصل ناقص أو غلط',
+  'عايز ألغي الطلب',
+  'مشكلة في الدفع',
+  'مشكلة تانية',
+]
+const PASSENGER_PAST_PROBLEMS = [
+  'مشكلة في أوردر فات',
+  'مشكلة في الفلوس',
+  'مشكلة تانية',
+]
+const PASSENGER_PERSONAL_PROBLEMS = [
+  'مشكلة في الحساب',
+  'مشكلة في التطبيق',
+  'مشكلة تانية',
+]
+
+/** طلب واحد في قوايم الدعم — مشوار أو أوردر مطعم، بالسطر الظاهر في القايمة. */
+interface SupportOrderItem {
+  kind: 'ride' | 'restaurant'
+  /** معرّف المستند (orderNo للمشاوير، id لأوردرات المطاعم) */
+  id: string
+  orderNo: string
+  label: string
+  sub: string
+  at: number
+}
+
+/** حالة قايمة الدعم المنظّمة (v25) — القايمة نفسها، وبعدين فرع الطلبات
+ *  الحالية/السابقة، وبعدين خيارات المشكلة، وبعدين الشات الحي. */
+type SupportMenuState =
+  | { view: 'menu' }
+  | { view: 'current' }
+  | { view: 'order'; order: SupportOrderItem; stage: 'beforePickup' | 'afterPickup' | null }
+  | { view: 'past' }
+  | { view: 'pastOrder'; order: SupportOrderItem }
+  | { view: 'personal' }
+  | { view: 'chat' }
 /** المسافة بالكيلومتر بين نقطتين (صيغة هافرساين) — رقم واحد بعد العلامة. */
 function distanceKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
   const R = 6371
@@ -447,12 +521,23 @@ export default function App() {
     setVerifiedPhones(v)
     localStorage.setItem('deliverykafrhakim-auth', JSON.stringify(v))
   }
+  // (v25) أرقام موظفين الدعم — من مستند settings/support على السيرفر
+  // (الأدمن بيديرها من لوحة الإدارة). بتتزامن حياً لما يكون فيه دخول موثق.
+  const [supportPhones, setSupportPhones] = useState<string[]>([])
   // (v48) بوابة الإدارة: رقم الأدمن بس هو اللي يفتح لوحة الإدارة — قبل كده
   // زرار «الإدارة» كان ظاهر لأي سواق وبيفتح كل حاجة من غير أي فحص.
   // الرقم بيتطبَّع E.164 الأول عشان 0155 و+20155 يبقوا نفس الرقم.
   const isAdmin =
     appRole === 'driver' &&
     ADMIN_PHONES.includes(toE164Phone(verifiedPhones.driver ?? '') ?? '')
+  // (v25) موظف الدعم: داخل بدور الكابتن ورقمه الموثق في قايمة موظفين
+  // الدعم — مش أدمن، فبيشوف كونسول الدعم بس (من غير لوحة الإدارة).
+  const isSupport =
+    appRole === 'driver' &&
+    !isAdmin &&
+    supportPhones.includes(toE164Phone(verifiedPhones.driver ?? '') ?? '')
+  // رقم موظف الدعم الموثق — بيتسجل بيه حلّ التذاكر
+  const mySupportEmployeePhone = toE164Phone(verifiedPhones.driver ?? '') ?? ''
   // هوية المستخدم الحالية — بتحدد نطاق المزامنة (مين يشوف إيه من السيرفر)
   const passengerPhone = state.passenger?.phone ?? null
   const driverCode = state.driver.code
@@ -619,6 +704,19 @@ export default function App() {
   const [mySupportChat, setMySupportChat] = useState<SupportChat | null>(null)
   const [supportDraft, setSupportDraft] = useState('')
   const [supportBusy, setSupportBusy] = useState(false)
+  // (v25) قايمة الدعم المنظّمة — الطلبات الحالية/السابقة/مشكلة شخصية + الشات
+  const [supportMenu, setSupportMenu] = useState<SupportMenuState>({ view: 'menu' })
+  // (v25) كونسول موظف الدعم — تبويبات التذاكر/المحادثات/الطلبات + العناصر المفتوحة
+  const [supportTab, setSupportTab] = useState<'tickets' | 'chats' | 'orders'>('tickets')
+  const [supportTicketId, setSupportTicketId] = useState<string | null>(null)
+  const [supportChatPhone, setSupportChatPhone] = useState<string | null>(null)
+  const [supportReplyDraft, setSupportReplyDraft] = useState('')
+  const [supportReplyBusy, setSupportReplyBusy] = useState(false)
+  const [supportOrderSel, setSupportOrderSel] = useState<SupportOrderItem | null>(null)
+  const [supportOrderSearch, setSupportOrderSearch] = useState('')
+  const [supportTransferPick, setSupportTransferPick] = useState<string | null>(null)
+  // (v25) إضافة موظف دعم جديد من لوحة الإدارة — مسودة الرقم في الخانة
+  const [newSupportPhone, setNewSupportPhone] = useState('')
   // شات الدعم عند الأدمن: رقم المحادثة المفتوحة + مسودة الرد
   const [adminSupportPhone, setAdminSupportPhone] = useState<string | null>(null)
   const [adminSupportDraft, setAdminSupportDraft] = useState('')
@@ -816,7 +914,7 @@ export default function App() {
   // كان بينزّل كل الرحلات والسواقين والعملاء والتحويلات (بطايق وأرقام).
   useEffect(() => {
     if (!firebaseEnabled) return
-    if (isAdmin) {
+    if (isAdmin || isSupport) {
       return subscribeRides((remote) => {
         setState((s) => {
           const merged = mergeRides(s.rides, remote)
@@ -866,7 +964,7 @@ export default function App() {
     }
     return undefined
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [firebaseEnabled, isAdmin, appRole, passengerPhone, driverCode, state.driver.phone])
+  }, [firebaseEnabled, isAdmin, isSupport, appRole, passengerPhone, driverCode, state.driver.phone])
   // مزامنة حية لطلبات التحويل — الأدمن يشوف الكل، السواق يشوف طلباته بس
   useEffect(() => {
     if (!firebaseEnabled) return
@@ -987,10 +1085,10 @@ export default function App() {
     return subscribeSupportChat(mySupportPhone, setMySupportChat)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [firebaseEnabled, mySupportPhone, appRole, verifiedPhones])
-  // (v50) مزامنة حية لكل محادثات الدعم — للإدارة بس
+  // (v50) مزامنة حية لكل محادثات الدعم — للإدارة وموظف الدعم بس
   useEffect(() => {
     if (!firebaseEnabled) return undefined
-    if (!isAdmin) {
+    if (!isAdmin && !isSupport) {
       setState((s) => (s.supportChats.length ? { ...s, supportChats: [] } : s))
       return undefined
     }
@@ -998,7 +1096,35 @@ export default function App() {
       setState((s) => ({ ...s, supportChats: remote }))
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [firebaseEnabled, isAdmin])
+  }, [firebaseEnabled, isAdmin, isSupport])
+  // (v25) مزامنة حية لأرقام موظفين الدعم — لأي مستخدم موثق: أي إضافة أو
+  // حذف من الأدمن توصل فوراً، فالموظف يدخل بدوره من غير نسخة جديدة.
+  useEffect(() => {
+    if (!firebaseEnabled || appRole === null || !verifiedPhones[appRole]) {
+      setSupportPhones([])
+      return undefined
+    }
+    return subscribeSupportPhones(setSupportPhones)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firebaseEnabled, appRole, verifiedPhones])
+  // (v25) مزامنة حية لبلاغات الدعم — لموظف الدعم والإدارة بس: أي بلاغ
+  // جديد يظهر فوراً في كونسول الدعم.
+  useEffect(() => {
+    if (!firebaseEnabled) return undefined
+    if (!isAdmin && !isSupport) {
+      setState((s) => (s.supportTickets.length ? { ...s, supportTickets: [] } : s))
+      return undefined
+    }
+    return subscribeSupportTickets((remote) => {
+      setState((s) => ({ ...s, supportTickets: remote }))
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firebaseEnabled, isAdmin, isSupport])
+  // (v25) دخول تبويب الدعم بيفتح القايمة من الأول دايماً — عشان الكابتن
+  // أو العميل ميرجعش لفرع قديم (خيارات مشكلة مثلاً) بعد ما خلّص بلاغه.
+  useEffect(() => {
+    if (role === 'support') setSupportMenu({ view: 'menu' })
+  }, [role])
   // (v50) نزول تلقائي لآخر رسالة في شات الدعم لما توصل رسالة جديدة
   useEffect(() => {
     const el = supportListRef.current
@@ -1135,8 +1261,8 @@ export default function App() {
       firstRidesRef.current = false
       return
     }
-    if (fresh.length > 0 && appRole === 'driver') ring()
-  }, [state.rides, appRole])
+    if (fresh.length > 0 && appRole === 'driver' && !isSupport) ring()
+  }, [state.rides, appRole, isSupport])
   // (v20) رنين عند وصول طلب مطعم جديد — صاحب المطعم فاتح التطبيق على
   // تبويب «مطعمي». نفس نمط رنين الكابتن: أول تحميل مكبوت، واللي يظهر
   // بعد كده بيرنّ + إشعار باسم العميل وتمن الأكل.
@@ -3120,7 +3246,7 @@ export default function App() {
         return changed ? { ...s, restaurantOrders: out } : s
       })
     }
-    if (isAdmin) {
+    if (isAdmin || isSupport) {
       unsubs.push(subscribeRestaurantOrders(mergeOrders))
     } else if (appRole === 'passenger' && passengerPhone) {
       unsubs.push(subscribeRestaurantOrders(mergeOrders, [where('customerPhone', '==', passengerPhone)]))
@@ -3136,7 +3262,7 @@ export default function App() {
     }
     return () => unsubs.forEach((u) => u())
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [firebaseEnabled, isAdmin, appRole, passengerPhone, myRestaurants.map((r) => r.id).join(',')])
+  }, [firebaseEnabled, isAdmin, isSupport, appRole, passengerPhone, myRestaurants.map((r) => r.id).join(',')])
 
   /** العميل يطلب من مطعم — الأكل + أجرة التوصيل، والدفع كاش عند الاستلام */
   async function placeRestaurantOrder() {
@@ -3637,6 +3763,8 @@ export default function App() {
               pickMode="view"
               onPick={() => {}}
             />
+            {/* (v25) زرار سماعة الدعم فوق الخريطة زي طلبات — دوسة واحدة تفتح قايمة الدعم */}
+            <button type="button" className="kh-map-fab left" onClick={() => setRole('support')} aria-label="الدعم">🎧</button>
           </div>
           <div className="card bottom-sheet">
             <div className="sheet-handle" />
@@ -3762,6 +3890,8 @@ export default function App() {
               pickMode={pickMode}
               onPick={onMapPick}
             />
+            {/* (v25) زرار سماعة الدعم فوق الخريطة زي طلبات — دوسة واحدة تفتح قايمة الدعم */}
+            <button type="button" className="kh-map-fab left" onClick={() => setRole('support')} aria-label="الدعم">🎧</button>
           </div>
           </div>
           <div className="card bottom-sheet">
@@ -4295,9 +4425,197 @@ export default function App() {
     setAdminSupportDraft('')
   }
 
+  // (v25) الطلب الحالي — الشات الحي مع الدعم متاح بس لما يكون مع المستخدم
+  // طلب حالي (مشوار نشط أو أوردر مطعم نشط). البلاغات شغالة دايماً من غير قيد.
+  const myPassengerActiveRestaurantOrders = state.restaurantOrders.filter((o) => passengerPhone !== null && o.customerPhone === passengerPhone && ['new', 'confirmed', 'preparing', 'ready', 'picked_up'].includes(o.status))
+  const hasCurrentOrder = appRole === 'driver'
+    ? (!!myCurrentRide || !!myActiveRestaurantOrder || state.rides.some((r) => r.driverCode === state.driver.code && ['searching', 'matched', 'driver_arrived', 'on_trip'].includes(r.status)))
+    : (!!activeRide || myPassengerActiveRestaurantOrders.length > 0)
+
+  /** سطر واحد لطلب في قوايم الدعم — مشوار أو أوردر مطعم */
+  function supportOrderItemForRide(r: Ride): SupportOrderItem {
+    return { kind: 'ride', id: r.orderNo, orderNo: r.orderNo, label: `مشوار ${r.orderNo}`, sub: `${rideStatusLabel(r.status)} — ${money(r.fare)} — من ${r.pickup.label} → ${r.destination.label}`, at: r.createdAt }
+  }
+  function supportOrderItemForRestaurantOrder(o: RestaurantOrder): SupportOrderItem {
+    return { kind: 'restaurant', id: o.id, orderNo: o.orderNo || o.id, label: `طلب مطعم ${o.orderNo || ''}`, sub: `${o.restaurantName} — ${money(o.foodTotal + o.deliveryFee)} — ${RESTAURANT_ORDER_LABELS[o.status]}`, at: o.createdAt }
+  }
+  // الطلبات الحالية بتاعتي (كابتن: مشواره + أوردر المطعم المسند له؛ عميل: مشواره + أوردراته النشطة)
+  const supportCurrentOrders: SupportOrderItem[] = appRole === 'driver'
+    ? [
+        ...(myCurrentRide ? [supportOrderItemForRide(myCurrentRide)] : []),
+        ...(myActiveRestaurantOrder ? [supportOrderItemForRestaurantOrder(myActiveRestaurantOrder)] : []),
+      ]
+    : [
+        ...(activeRide ? [supportOrderItemForRide(activeRide)] : []),
+        ...myPassengerActiveRestaurantOrders.map(supportOrderItemForRestaurantOrder),
+      ]
+  // الطلبات السابقة بتاعتي (مكتملة + ملغاة) — الأحدث أولاً، 20 بس
+  const supportPastOrders: SupportOrderItem[] = (appRole === 'driver'
+    ? [
+        ...myPastRides.map(supportOrderItemForRide),
+        ...state.restaurantOrders.filter((o) => o.driverCode === state.driver.code && (o.status === 'delivered' || o.status === 'cancelled')).map(supportOrderItemForRestaurantOrder),
+      ]
+    : [
+        ...myPassengerRides.filter((r) => r.status === 'completed' || r.status === 'cancelled').map(supportOrderItemForRide),
+        ...state.restaurantOrders.filter((o) => passengerPhone !== null && o.customerPhone === passengerPhone && (o.status === 'delivered' || o.status === 'cancelled')).map(supportOrderItemForRestaurantOrder),
+      ]
+  ).sort((a, b) => b.at - a.at).slice(0, 20)
+
+  /** مرحلة أوردر المطعم في قايمة الدعم — قبل الاستلام أو بعده (المشاوير ملهاش مرحلة) */
+  function supportOrderStage(item: SupportOrderItem): 'beforePickup' | 'afterPickup' | null {
+    if (item.kind !== 'restaurant') return null
+    const o = state.restaurantOrders.find((x) => x.id === item.id)
+    if (!o) return null
+    return o.status === 'picked_up' ? 'afterPickup' : 'beforePickup'
+  }
+
+  /** يبعت بلاغ دعم منظّم — بينشئ التذكرة + رسالة في شات الدعم بتاعك
+   *  (عشان الرد يوصلك هناك). الشات الحي بيتفتح بس لو معاك طلب حالي —
+   *  غير كده تأكيد بس، والرد هيوصلك في الشات بعدين (قاعدة v25). */
+  async function submitSupportTicket(input: {
+    kind: SupportTicket['kind']
+    order: SupportOrderItem | null
+    stage: SupportTicket['stage']
+    problem: string
+  }) {
+    if (!mySupportPhone || appRole === null) {
+      showNotice('سجّل برقم تليفونك الأول.')
+      return
+    }
+    const id = await createSupportTicket({
+      reporterPhone: mySupportPhone,
+      reporterRole: appRole,
+      reporterName: mySupportName,
+      kind: input.kind,
+      orderId: input.order?.id ?? null,
+      orderNo: input.order?.orderNo ?? null,
+      orderKind: input.order?.kind ?? null,
+      stage: input.stage,
+      problemKey: input.problem,
+      problemLabel: input.problem,
+    })
+    if (!id) {
+      showNotice('مقدرناش نبعت البلاغ — اتأكد من النت وحاول تاني.')
+      return
+    }
+    await sendSupportMessage({ phone: mySupportPhone, role: appRole, name: mySupportName, sender: 'customer', text: `🎧 بلاغ جديد: ${input.problem}${input.order ? ` — طلب #${input.order.orderNo}` : ''}` })
+    if (hasCurrentOrder) {
+      setSupportMenu({ view: 'chat' })
+    } else {
+      showNotice('تم إرسال المشكلة للدعم ✅ هنرد عليك في الشات')
+      setSupportMenu({ view: 'menu' })
+    }
+  }
+
+  /** موظف الدعم يغيّر حالة مشوار — نفس ترتيب الحالات اللي الكابتن بيمشي
+   *  عليه، بس من غير حارس «الكابتن بتاع الرحلة». العمولة 5% بتتسجل على
+   *  ملف كابتن الرحلة نفسه (مش موظف الدعم) لما تتكتمل. */
+  function supportSetRideStatus(orderNo: string, status: Ride['status']) {
+    const ride = state.rides.find((r) => r.orderNo === orderNo)
+    if (!ride) return
+    if (ride.status === 'completed' || ride.status === 'cancelled') return
+    const allowed: Record<string, string[]> = {
+      driver_arrived: ['matched'],
+      on_trip: ['driver_arrived'],
+      completed: ['on_trip'],
+    }
+    if (!allowed[status]?.includes(ride.status)) return
+    const next: Ride = { ...ride, status }
+    if (status === 'driver_arrived' && !next.arrivedAt) next.arrivedAt = Date.now()
+    if (status === 'completed' && !next.completedAt) next.completedAt = Date.now()
+    update({ rides: state.rides.map((r) => (r.orderNo === orderNo ? next : r)) })
+    void saveDoc('rides', orderNo, next as unknown as Record<string, unknown>)
+    if (status === 'completed' && ride.driverCode) {
+      void applyCommissionTx(ride.driverCode, commissionFor(ride.fare, state.admin.rideCommissionRate))
+    }
+    showNotice(`حالة الرحلة ${orderNo} بقت: ${rideStatusLabel(status)}`)
+  }
+
+  /** موظف الدعم يلغي مشوار شغال — من غير حارس الطرف، ومينفعش لرحلة مكتملة أو ملغاة. */
+  function supportCancelRide(orderNo: string) {
+    const ride = state.rides.find((r) => r.orderNo === orderNo)
+    if (!ride) return
+    if (ride.status === 'completed' || ride.status === 'cancelled') return
+    const next: Ride = { ...ride, status: 'cancelled', cancelReason: 'ألغاه الدعم', cancelledBy: null, cancelledAt: Date.now() }
+    update({ rides: state.rides.map((r) => (r.orderNo === orderNo ? next : r)) })
+    void saveDoc('rides', orderNo, next as unknown as Record<string, unknown>)
+    showNotice(`الرحلة ${orderNo} اتلغت.`)
+  }
+
+  /** موظف الدعم ينقل أوردر مطعم لكابتن تاني: بيفك الإسناد الأول (نفس
+   *  معاملة التحويل بتاعة الكابتن) وبعدين يسنده للكابتن الجديد فوراً. */
+  async function transferOrderToCaptain(o: RestaurantOrder, d: DriverProfile) {
+    if (!o.driverCode) {
+      showNotice('الطلب مش مسند لكابتن أصلاً.')
+      return
+    }
+    const released = await transferRestaurantOrderTx(o.id, o.driverCode, 'تحويل من الدعم')
+    if (!released.ok) {
+      showNotice('التحويل فشل — الطلب اتستلم أو اتحوّل خلاص.')
+      return
+    }
+    const claimed = await claimRestaurantOrderTx(o.id, d.code, d.name, d.phone)
+    setSupportTransferPick(null)
+    if (!claimed.ok) {
+      showNotice('فكّينا الطلب من الكابتن بس مقدرناش نسنده للكابتن الجديد — الطلب رجع للمجموعة وهيتسند تلقائياً.')
+      return
+    }
+    showNotice(`الطلب اتنقل للكابتن ${d.name} ✅`)
+  }
+
+  /** موظف الدعم يعلّم بلاغ إنه اتحلّ — بيتسجل مين حلّه وامتى. */
+  async function resolveSupportTicket(id: string) {
+    await updateSupportTicket(id, { status: 'resolved', resolvedAt: new Date().toISOString(), resolvedBy: mySupportEmployeePhone })
+    showNotice('البلاغ اتحلّ ✅')
+  }
+
+  /** يبعت رد موظف الدعم في المحادثة المفتوحة في الكونسول — بيظهر للعميل/الكابتن باسم «الدعم». */
+  async function sendSupportConsoleReply() {
+    const text = supportReplyDraft.trim()
+    const chat = state.supportChats.find((c) => c.phone === supportChatPhone)
+    if (!text || supportReplyBusy || !chat) return
+    setSupportReplyBusy(true)
+    const ok = await sendSupportMessage({ phone: chat.phone, role: chat.role, name: chat.name, sender: 'support', text })
+    setSupportReplyBusy(false)
+    if (!ok) {
+      showNotice('مقدرناش نبعت الرد — اتأكد من النت وحاول تاني.')
+      return
+    }
+    setSupportReplyDraft('')
+  }
+
+  /** الأدمن يضيف رقم موظف دعم جديد — بيتطبَّع E.164 وبيتمنع التكرار. */
+  async function addSupportPhone() {
+    const e164 = toE164Phone(newSupportPhone.trim())
+    if (!e164) {
+      showNotice('رقم التليفون مش صحيح — اكتبه زي 015xxxxxxxxx.')
+      return
+    }
+    if (supportPhones.includes(e164)) {
+      showNotice('الرقم ده موجود أصلاً في موظفين الدعم.')
+      return
+    }
+    const next = [...supportPhones, e164]
+    await saveSupportPhones(next)
+    setSupportPhones(next)
+    setNewSupportPhone('')
+    showNotice('موظف الدعم اتضاف ✅ — يقدر يدخل برقمه وكود التحقق.')
+  }
+
+  /** الأدمن يشيل رقم من موظفين الدعم — مش هيقدر يفتح كونسول الدعم تاني. */
+  async function removeSupportPhone(phone: string) {
+    if (!confirm(`تشيل ${phone} من موظفين الدعم؟ مش هيقدر يفتح كونسول الدعم تاني.`)) return
+    const next = supportPhones.filter((p) => p !== phone)
+    await saveSupportPhones(next)
+    setSupportPhones(next)
+    showNotice('موظف الدعم اتشال من القايمة.')
+  }
+
   // شات الدعم (v50) — محادثة واحدة برقمك، والرد من الدعم بيوصلك لحظياً
   // الدعم (v10: شريط كحلي + فقاعات بنفس ألوان التطبيق — صياغة خاصة بالتطبيق ده)
-  const supportView = (
+  // (v25) الشات نفسه بقى فرع من قايمة الدعم — بيتفتح من القايمة بس لما
+  // يكون معاك طلب حالي، أو بعد ما تبعت بلاغ عن طلب حالي.
+  const supportChatView = (
     <div className={appRole === 'driver' ? 'card kh-dark' : 'card'}>
       <div className="kh-card-head">
         <div>
@@ -4331,6 +4649,323 @@ export default function App() {
           {supportBusy ? 'بيتبعت…' : 'ابعت 📩'}
         </button>
       </div>
+    </div>
+  )
+
+  // خيارات المشكلة للطلب المفتوح في القايمة — حسب الدور ونوع الطلب ومرحلته
+  const supportOrderOptions: string[] = supportMenu.view === 'order'
+    ? appRole === 'driver'
+      ? supportMenu.order.kind === 'restaurant'
+        ? supportMenu.stage === 'afterPickup' ? DRIVER_AFTER_PICKUP_PROBLEMS : DRIVER_BEFORE_PICKUP_PROBLEMS
+        : DRIVER_RIDE_PROBLEMS
+      : PASSENGER_CURRENT_PROBLEMS
+    : []
+  const supportPastOptions: string[] = appRole === 'driver' ? DRIVER_PAST_PROBLEMS : PASSENGER_PAST_PROBLEMS
+  const supportPersonalOptions: string[] = appRole === 'driver' ? DRIVER_PERSONAL_PROBLEMS : PASSENGER_PERSONAL_PROBLEMS
+  const supportMenuOrder = supportMenu.view === 'order' ? supportMenu.order : null
+  const supportMenuOrderStage = supportMenu.view === 'order' ? supportMenu.stage : null
+  const supportMenuPastOrder = supportMenu.view === 'pastOrder' ? supportMenu.order : null
+
+  // (v25) قايمة الدعم المنظّمة — زي طلبات: الطلبات الحالية / السابقة /
+  // مشكلة شخصية، وبعدين خيارات المشكلة حسب مرحلة الطلب. كارت «كلم الدعم»
+  // (الشات الحي) بيظهر بس لما يكون معاك طلب حالي — غير كده سطر باهت.
+  const supportView = supportMenu.view === 'chat' ? supportChatView : (
+    <div className={appRole === 'driver' ? 'card kh-dark' : 'card'}>
+      <div className="kh-card-head">
+        <div>
+          <span className="lbl">فريق اطلبنا معاك في أي وقت</span>
+          <b>الدعم 🎧</b>
+        </div>
+        <span className="kh-pill">متصل</span>
+      </div>
+      {supportMenu.view !== 'menu' && (
+        <button className="btn small soft" onClick={() => setSupportMenu(supportMenu.view === 'order' ? { view: 'current' } : supportMenu.view === 'pastOrder' ? { view: 'past' } : { view: 'menu' })}><IconBack /> رجوع</button>
+      )}
+      {supportMenu.view === 'menu' && (
+        <>
+          <p className="muted">عندك مشكلة؟ اختار نوعها — وهنحلها معاك.</p>
+          <div className="ride" style={{ cursor: 'pointer' }} onClick={() => setSupportMenu({ view: 'current' })}>
+            <b>🛺 الطلبات الحالية</b>
+            <br /><span className="muted">بلّغ عن مشكلة في الطلب اللي معاك دلوقتي</span>
+          </div>
+          <div className="ride" style={{ cursor: 'pointer' }} onClick={() => setSupportMenu({ view: 'past' })}>
+            <b>📋 الطلبات السابقة</b>
+            <br /><span className="muted">بلّغ عن مشكلة في طلب خلص أو اتلغى</span>
+          </div>
+          <div className="ride" style={{ cursor: 'pointer' }} onClick={() => setSupportMenu({ view: 'personal' })}>
+            <b>👤 مشكلة شخصية</b>
+            <br /><span className="muted">مشكلة في حسابك أو في التطبيق</span>
+          </div>
+          {hasCurrentOrder ? (
+            <div className="ride" style={{ cursor: 'pointer' }} onClick={() => setSupportMenu({ view: 'chat' })}>
+              <b>💬 كلم الدعم</b>
+              <br /><span className="muted">شات مباشر مع فريق الدعم{hasSupportReply ? ' — فيه رد جديد مستنيك 🔴' : ''}</span>
+            </div>
+          ) : (
+            <p className="muted">الدعم المباشر متاح لما يكون معاك طلب حالي 📦</p>
+          )}
+        </>
+      )}
+      {supportMenu.view === 'current' && (
+        <>
+          <p className="muted">اختار الطلب اللي فيه المشكلة:</p>
+          {supportCurrentOrders.length === 0 && <p>مفيش طلبات حالية معاك دلوقتي.</p>}
+          {supportCurrentOrders.map((o) => (
+            <div key={`${o.kind}-${o.id}`} className="ride" style={{ cursor: 'pointer' }} onClick={() => setSupportMenu({ view: 'order', order: o, stage: supportOrderStage(o) })}>
+              <b>{o.label}</b>
+              <br /><span className="muted">{o.sub}</span>
+            </div>
+          ))}
+        </>
+      )}
+      {supportMenu.view === 'order' && supportMenuOrder && (
+        <>
+          <p><b>{supportMenuOrder.label}</b><br /><span className="muted">{supportMenuOrder.sub}</span></p>
+          <p className="muted">إيه المشكلة؟</p>
+          {supportOrderOptions.map((problem) => (
+            <div key={problem} style={{ marginBottom: 8 }}>
+              <button className="btn" style={{ width: '100%', textAlign: 'start' }} onClick={() => void submitSupportTicket({ kind: 'order', order: supportMenuOrder, stage: supportMenuOrderStage, problem })}>{problem}</button>
+            </div>
+          ))}
+        </>
+      )}
+      {supportMenu.view === 'past' && (
+        <>
+          <p className="muted">اختار الطلب اللي فيه المشكلة:</p>
+          {supportPastOrders.length === 0 && <p>مفيش طلبات سابقة لسه.</p>}
+          {supportPastOrders.map((o) => (
+            <div key={`${o.kind}-${o.id}`} className="ride" style={{ cursor: 'pointer' }} onClick={() => setSupportMenu({ view: 'pastOrder', order: o })}>
+              <b>{o.label}</b>
+              <br /><span className="muted">{o.sub}</span>
+            </div>
+          ))}
+        </>
+      )}
+      {supportMenu.view === 'pastOrder' && supportMenuPastOrder && (
+        <>
+          <p><b>{supportMenuPastOrder.label}</b><br /><span className="muted">{supportMenuPastOrder.sub}</span></p>
+          <p className="muted">إيه المشكلة؟</p>
+          {supportPastOptions.map((problem) => (
+            <div key={problem} style={{ marginBottom: 8 }}>
+              <button className="btn" style={{ width: '100%', textAlign: 'start' }} onClick={() => void submitSupportTicket({ kind: 'order', order: supportMenuPastOrder, stage: null, problem })}>{problem}</button>
+            </div>
+          ))}
+        </>
+      )}
+      {supportMenu.view === 'personal' && (
+        <>
+          <p className="muted">إيه المشكلة؟</p>
+          {supportPersonalOptions.map((problem) => (
+            <div key={problem} style={{ marginBottom: 8 }}>
+              <button className="btn" style={{ width: '100%', textAlign: 'start' }} onClick={() => void submitSupportTicket({ kind: 'personal', order: null, stage: null, problem })}>{problem}</button>
+            </div>
+          ))}
+        </>
+      )}
+    </div>
+  )
+
+  // (v25) تفاصيل طلب في كونسول الدعم — سياق كامل + إجراءات الحل
+  // (اتصال / تحويل / إلغاء / تغيير حالة).
+  function supportOrderDetail(item: SupportOrderItem) {
+    if (item.kind === 'ride') {
+      const r = state.rides.find((x) => x.orderNo === item.id)
+      if (!r) return <p className="muted">الطلب ده مش موجود دلوقتي.</p>
+      const nextStatus: Ride['status'] | null = r.status === 'matched' ? 'driver_arrived' : r.status === 'driver_arrived' ? 'on_trip' : r.status === 'on_trip' ? 'completed' : null
+      const nextLabel: Record<string, string> = { driver_arrived: 'الكابتن وصل للعميل 📍', on_trip: 'الرحلة بدأت 🛺', completed: 'الرحلة خلصت ✅' }
+      const active = !['completed', 'cancelled'].includes(r.status)
+      return (
+        <div className="box">
+          <b>مشوار {r.orderNo}</b> — {rideStatusLabel(r.status)}
+          <br />العميل: {r.passengerName} — <a className="phone-chip" href={`tel:${r.passengerPhone}`}><IconPhone /> {r.passengerPhone}</a>
+          <br />الكابتن: {r.driverName || '—'} — {r.driverPhone ? <a className="phone-chip" href={`tel:${r.driverPhone}`}><IconPhone /> {r.driverPhone}</a> : '—'}
+          <br />من: {r.pickup.label} → إلى: {r.destination.label}
+          <br />الأجرة: {money(r.fare)}
+          <div className="row">
+            {nextStatus && <button className="btn" onClick={() => supportSetRideStatus(r.orderNo, nextStatus)}>{nextLabel[nextStatus]}</button>}
+            {active && <button className="btn danger" onClick={() => { if (confirm(`تلغي الرحلة ${r.orderNo}؟`)) supportCancelRide(r.orderNo) }}>إلغاء الرحلة</button>}
+          </div>
+        </div>
+      )
+    }
+    const o = state.restaurantOrders.find((x) => x.id === item.id)
+    if (!o) return <p className="muted">الطلب ده مش موجود دلوقتي.</p>
+    const rest = state.restaurants.find((x) => x.id === o.restaurantId) ?? null
+    const onlineCaptains = state.drivers.filter((d) => d.online && d.code !== o.driverCode)
+    const canTransfer = !!o.driverCode && ['new', 'confirmed', 'preparing', 'ready'].includes(o.status)
+    const active = !['delivered', 'cancelled'].includes(o.status)
+    return (
+      <div className="box">
+        <b>طلب مطعم #{o.orderNo || o.id}</b> — {RESTAURANT_ORDER_LABELS[o.status]}
+        <br />المطعم: {o.restaurantName} — {rest ? <a className="phone-chip" href={`tel:${rest.ownerPhone}`}><IconPhone /> {rest.ownerPhone}</a> : '—'}
+        <br />العميل: {o.customerName} — <a className="phone-chip" href={`tel:${o.customerPhone}`}><IconPhone /> {o.customerPhone}</a>
+        <br />العنوان: {o.address}
+        {orderApartmentLine(o) ? <div className="muted">{orderApartmentLine(o)}</div> : null}
+        <br />الأصناف: {o.items.map((it) => `${it.qty}× ${it.name}`).join('، ')}
+        <br />الأكل: {money(o.foodTotal)} — التوصيل: {money(o.deliveryFee)} — الإجمالي: {money(o.foodTotal + o.deliveryFee)}
+        <br />الكابتن: {o.driverName || '—'} — {o.driverPhone ? <a className="phone-chip" href={`tel:${o.driverPhone}`}><IconPhone /> {o.driverPhone}</a> : '—'}
+        <div className="row">
+          {['new', 'confirmed', 'preparing'].includes(o.status) && <button className="btn" onClick={() => void updateRestaurantOrder(o.id, { status: 'ready' })}>جاهز للتوصيل 🏍️</button>}
+          {o.status === 'ready' && <button className="btn" onClick={() => void updateRestaurantOrder(o.id, { status: 'picked_up' })}>الكابتن استلم الطلب 📦</button>}
+          {o.status === 'picked_up' && <button className="btn" onClick={() => void updateRestaurantOrder(o.id, { status: 'delivered' })}>اتوصلت ✅</button>}
+          {active && <button className="btn danger" onClick={() => { if (confirm(`تلغي الطلب #${o.orderNo || o.id}؟`)) void updateRestaurantOrder(o.id, { status: 'cancelled' }) }}>إلغاء الطلب</button>}
+          {canTransfer && <button className="btn" onClick={() => setSupportTransferPick(supportTransferPick === o.id ? null : o.id)}>🔄 انقل لكابتن تاني</button>}
+        </div>
+        {supportTransferPick === o.id && (
+          <div className="box">
+            <p className="muted">اختار الكابتن اللي هياخد الطلب — الكابتن الحالي هيتفك منه الطلب الأول:</p>
+            {onlineCaptains.length === 0 && <p>مفيش كباتن متاحين دلوقتي.</p>}
+            {onlineCaptains.map((d) => (
+              <div key={d.code} className="row">
+                <span>{d.name} ({d.code}) — {VEHICLE_LABELS[d.vehicleType || 'tuk-tuk']}</span>
+                <button className="btn small" onClick={() => void transferOrderToCaptain(o, d)}>انقل له</button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  // المحادثة المفتوحة في كونسول الدعم — من القايمة المتزامنة حياً
+  const supportConsoleChat = state.supportChats.find((c) => c.phone === supportChatPhone) ?? null
+  // كل الطلبات في كونسول الدعم (مشاوير + مطاعم) — الأحدث أولاً، مع بحث برقم الطلب أو التليفون
+  const supportAllOrders: SupportOrderItem[] = [...state.rides.map(supportOrderItemForRide), ...state.restaurantOrders.map(supportOrderItemForRestaurantOrder)]
+    .filter((o) => {
+      const q = supportOrderSearch.trim()
+      if (!q) return true
+      const ride = o.kind === 'ride' ? state.rides.find((r) => r.orderNo === o.id) : null
+      const ro = o.kind === 'restaurant' ? state.restaurantOrders.find((x) => x.id === o.id) : null
+      const phones = ride ? [ride.passengerPhone, ride.driverPhone ?? ''] : ro ? [ro.customerPhone, ro.driverPhone ?? ''] : []
+      return o.orderNo.includes(q) || o.id.includes(q) || phones.some((p) => p.includes(q))
+    })
+    .sort((a, b) => b.at - a.at)
+  // التذاكر مرتبة: المفتوحة أولاً، وبعدين الأحدث
+  const supportSortedTickets = [...state.supportTickets].sort((a, b) => (a.status === b.status ? b.createdAt.localeCompare(a.createdAt) : a.status === 'open' ? -1 : 1))
+  const supportOpenTicket = state.supportTickets.find((t) => t.id === supportTicketId) ?? null
+
+  // (v25) كونسول موظف الدعم — بيظهر بدل صفحة الكابتن لما يكون الدخول
+  // برقم موظف دعم: تذاكر + محادثات + طلبات. مفيش لوحة إدارة ولا أسعار
+  // ولا إحصائيات ولا إدارة موظفين هنا — دي مع الأدمن بس.
+  const supportConsoleView = (
+    <div className="card kh-dark">
+      <div className="kh-card-head">
+        <div>
+          <span className="lbl">كونسول الدعم — {mySupportEmployeePhone}</span>
+          <b>الدعم 🎧</b>
+        </div>
+        <span className="kh-pill">{state.supportTickets.filter((t) => t.status === 'open').length} بلاغ مفتوح 🔴</span>
+      </div>
+      <div className="kh-admin-tabs">
+        <button type="button" className={supportTab === 'tickets' ? 'active' : ''} onClick={() => { setSupportTab('tickets'); setSupportTicketId(null); setSupportOrderSel(null) }}>🎧 التذاكر</button>
+        <button type="button" className={supportTab === 'chats' ? 'active' : ''} onClick={() => { setSupportTab('chats'); setSupportChatPhone(null); setSupportReplyDraft('') }}>💬 المحادثات</button>
+        <button type="button" className={supportTab === 'orders' ? 'active' : ''} onClick={() => { setSupportTab('orders'); setSupportOrderSel(null) }}>📦 الطلبات</button>
+      </div>
+      {supportTab === 'tickets' && (
+        <>
+          {supportOpenTicket ? (
+            <div className="box">
+              <div className="row">
+                <b>بلاغ {supportOpenTicket.reporterName || 'بدون اسم'} — {supportOpenTicket.problemLabel}</b>
+                <button className="btn small soft" onClick={() => { setSupportTicketId(null); setSupportOrderSel(null) }}>✕ قفل البلاغ</button>
+              </div>
+              <p className="muted">
+                {supportOpenTicket.reporterRole === 'driver' ? '🛺 كابتن' : '👤 راكب'} — <a className="phone-chip" href={`tel:${supportOpenTicket.reporterPhone}`}><IconPhone /> {supportOpenTicket.reporterPhone}</a>
+                <br />{supportOpenTicket.createdAt ? `${fmtDate(Date.parse(supportOpenTicket.createdAt))} — ${fmtTime(Date.parse(supportOpenTicket.createdAt))}` : ''} — {supportOpenTicket.status === 'open' ? '🔴 مفتوح' : `✅ اتحلّت${supportOpenTicket.resolvedBy ? ` بواسطة ${supportOpenTicket.resolvedBy}` : ''}`}
+                {supportOpenTicket.kind === 'personal' ? <><br />مشكلة شخصية</> : null}
+              </p>
+              {supportOrderSel && supportOrderDetail(supportOrderSel)}
+              <div className="row">
+                <button className="btn" onClick={() => { setSupportChatPhone(supportOpenTicket.reporterPhone); setSupportReplyDraft(''); setSupportTab('chats') }}>💬 رد في الشات</button>
+                {supportOpenTicket.status === 'open' && <button className="btn amber" onClick={() => void resolveSupportTicket(supportOpenTicket.id)}>تم الحل ✅</button>}
+              </div>
+            </div>
+          ) : (
+            <>
+              {supportSortedTickets.length === 0 && <p>مفيش بلاغات لسه.</p>}
+              {supportSortedTickets.map((t) => (
+                <div key={t.id} className={`ride${t.status === 'open' ? ' chat-unread' : ''}`} style={{ cursor: 'pointer' }} onClick={() => { setSupportTicketId(t.id); setSupportOrderSel(t.orderId ? { kind: t.orderKind ?? 'ride', id: t.orderId, orderNo: t.orderNo ?? t.orderId, label: t.orderNo ? `طلب #${t.orderNo}` : 'طلب', sub: t.problemLabel, at: Date.parse(t.createdAt) || 0 } : null) }}>
+                  <b>{t.reporterName || 'بدون اسم'}</b> {t.reporterRole === 'driver' ? '🛺 كابتن' : '👤 راكب'} — {t.problemLabel}
+                  {t.orderNo && <span> — طلب #{t.orderNo}</span>}
+                  {t.status === 'open' ? <span> 🔴 مفتوح</span> : <span> ✅ اتحلّت</span>}
+                  <br /><span className="muted">{t.createdAt ? `${fmtDate(Date.parse(t.createdAt))} — ${fmtTime(Date.parse(t.createdAt))}` : ''} — <a className="phone-chip" href={`tel:${t.reporterPhone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {t.reporterPhone}</a></span>
+                </div>
+              ))}
+            </>
+          )}
+        </>
+      )}
+      {supportTab === 'chats' && (
+        <>
+          <p className="muted">محادثات العملاء والسواقين — {state.supportChats.length} محادثة. اللي عليها 🔴 فيها رسالة جديدة مستنية رد.</p>
+          {state.supportChats.length === 0 && <p>مفيش محادثات دعم لسه.</p>}
+          {[...state.supportChats]
+            .sort((a, b) => (b.lastCustomerAt ?? '').localeCompare(a.lastCustomerAt ?? ''))
+            .map((c) => {
+              const unread = !!c.lastCustomerAt && (!c.lastReplyAt || c.lastCustomerAt > c.lastReplyAt)
+              const last = c.messages[c.messages.length - 1]
+              return (
+                <div key={c.phone} className={`ride${unread ? ' chat-unread' : ''}`} onClick={() => { setSupportChatPhone(c.phone); setSupportReplyDraft('') }} style={{ cursor: 'pointer' }}>
+                  <b>{c.name || 'بدون اسم'}</b> {c.role === 'driver' ? '🛺 كابتن' : '👤 راكب'} — <a className="phone-chip" href={`tel:${c.phone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {c.phone}</a>
+                  {unread && <span> 🔴 رسالة جديدة</span>}
+                  {c.needsAdmin && <span> ⚠️ محتاجة تدخل الأدمن</span>}
+                  <br /><span className="muted">{last ? `${last.sender === 'customer' ? (c.role === 'driver' ? 'الكابتن' : 'العميل') : last.sender === 'admin' ? 'الإدارة' : 'الدعم'}: ${last.text.slice(0, 80)}` : 'لسه مفيش رسايل'}</span>
+                </div>
+              )
+            })}
+          {supportChatPhone && supportConsoleChat && (
+            <div className="box">
+              <div className="row">
+                <b>محادثة {supportConsoleChat.name || supportConsoleChat.phone} — {supportConsoleChat.role === 'driver' ? '🛺 كابتن' : '👤 راكب'}</b>
+                <button className="btn small soft" onClick={() => setSupportChatPhone(null)}>✕ قفل المحادثة</button>
+              </div>
+              <div className="chat-list">
+                {supportConsoleChat.messages.length === 0 && <p className="muted">لسه مفيش رسايل في المحادثة دي.</p>}
+                {supportConsoleChat.messages.map((m, i) => (
+                  <div key={`${m.createdAt}-${i}`} className={`chat-msg ${m.sender === 'support' ? 'mine' : 'theirs'}`}>
+                    <div className="chat-sender">{m.sender === 'customer' ? (supportConsoleChat.role === 'driver' ? 'الكابتن' : 'العميل') : m.sender === 'admin' ? 'الإدارة' : 'الدعم'}</div>
+                    <div>{m.text}</div>
+                    {m.createdAt && <div className="chat-time">{fmtTime(Date.parse(m.createdAt))}</div>}
+                  </div>
+                ))}
+              </div>
+              <div className="row">
+                <input
+                  placeholder="اكتب ردك هنا…"
+                  value={supportReplyDraft}
+                  onChange={(e) => setSupportReplyDraft(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') void sendSupportConsoleReply() }}
+                  style={{ flex: 1 }}
+                />
+                <button className="btn amber" disabled={!supportReplyDraft.trim() || supportReplyBusy} onClick={() => void sendSupportConsoleReply()}>
+                  {supportReplyBusy ? 'بيتبعت…' : 'ابعت الرد 📩'}
+                </button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+      {supportTab === 'orders' && (
+        <>
+          <input placeholder="🔍 ابحث برقم الطلب أو رقم التليفون…" value={supportOrderSearch} onChange={(e) => setSupportOrderSearch(e.target.value)} />
+          {supportOrderSel ? (
+            <div>
+              <button className="btn small soft" onClick={() => setSupportOrderSel(null)}><IconBack /> رجوع للطلبات</button>
+              {supportOrderDetail(supportOrderSel)}
+            </div>
+          ) : (
+            <>
+              {supportAllOrders.length === 0 && <p>مفيش طلبات مطابقة للبحث.</p>}
+              {supportAllOrders.slice(0, 50).map((o) => (
+                <div key={`${o.kind}-${o.id}`} className="ride" style={{ cursor: 'pointer' }} onClick={() => setSupportOrderSel(o)}>
+                  <b>{o.label}</b>
+                  <br /><span className="muted">{o.sub}</span>
+                </div>
+              ))}
+            </>
+          )}
+        </>
+      )}
     </div>
   )
 
@@ -4730,6 +5365,20 @@ export default function App() {
           {w.name} ({w.code}) — <a className="phone-chip" href={`tel:${w.phone}`}><IconPhone /> {w.phone}</a>
           <br />من: {w.pickupLabel} → إلى: {w.destLabel}
           <br />سجّل: {w.createdAt ? fmtTime(w.createdAt) : '—'}
+        </div>
+      ))}
+      <h3><span className="icon-chip sm"><IconShield /></span>موظفين الدعم 🎧</h3>
+      <p className="muted">أرقام موظفين الدعم — كل رقم في القايمة دي يقدر يدخل بدور «موظف دعم» (برقمه وكود التحقق) ويشوف التذاكر والمحادثات والطلبات ويحل المشاكل: يتصل بالعميل والكابتن والمطعم، يحوّل الطلب لكابتن تاني، يلغي الطلب، ويغيّر حالته. الأسعار والعمولات والإحصائيات وإضافة المطاعم بتفضل معاك أنت بس.</p>
+      <div className="row">
+        <input placeholder="رقم تليفون موظف الدعم — 015xxxxxxxxx" inputMode="tel" value={newSupportPhone} onChange={(e) => setNewSupportPhone(e.target.value)} style={{ flex: 1 }} />
+        <button className="btn" onClick={() => void addSupportPhone()}>إضافة ➕</button>
+      </div>
+      {supportPhones.length === 0 && <p>مفيش موظفين دعم لسه — ضيف رقم أول موظف.</p>}
+      {supportPhones.map((p) => (
+        <div key={p} className="ride">
+          <a className="phone-chip" href={`tel:${p}`}><IconPhone /> {p}</a>
+          {' '}
+          <button className="btn small danger" onClick={() => void removeSupportPhone(p)}>حذف ❌</button>
         </div>
       ))}
       <h3><span className="icon-chip sm"><IconChat /></span>الدعم 💬</h3>
@@ -5133,7 +5782,7 @@ export default function App() {
       {role === 'passenger' && passengerView}
       {role === 'myRequests' && passengerTripsView}
       {role === 'restaurant' && restaurantView}
-      {role === 'driver' && driverView}
+      {role === 'driver' && (isSupport && !isAdmin ? supportConsoleView : driverView)}
       {role === 'trips' && driverTripsView}
       {role === 'wallet' && walletView}
       {role === 'profile' && (appRole === 'driver' ? driverProfileView : passengerProfileView)}
@@ -5141,7 +5790,7 @@ export default function App() {
       {role === 'admin' && isAdmin && (<><button className="btn small" onClick={() => setRole('driver')}><IconBack /> رجوع للسواق</button>{adminView}</>)}
       {role === 'admin' && !isAdmin && driverView}
       {appRole === 'passenger' && role !== 'passenger' && passengerBottomNav}
-      {appRole === 'driver' && driverBottomNav}
+      {appRole === 'driver' && !isSupport && driverBottomNav}
       <footer className="footer">
         <p>آخر رحلة: {lastRide ? `${lastRide.orderNo} — ${rideStatusLabel(lastRide.status)}` : 'لسه مفيش رحلات'}</p>
         {appRole === 'passenger' && <button className="btn small" onClick={() => chooseRole('driver')}><IconDriver /> أنا كابتن — دخول السواقين</button>}

@@ -360,8 +360,8 @@ export interface AdminSettings {
 
 /** رسالة واحدة في شات الدعم (v50) — الوقت ISO عشان يترتب صح من أي جهاز */
 export interface SupportMessage {
-  /** customer = المستخدم نفسه (راكب/كابتن)، agent = المساعد (زعتر)، admin = صلاح */
-  sender: 'customer' | 'agent' | 'admin'
+  /** customer = المستخدم نفسه (راكب/كابتن)، agent = المساعد (زعتر)، admin = صلاح، support = موظف الدعم (v25) */
+  sender: 'customer' | 'agent' | 'admin' | 'support'
   text: string
   createdAt: string
 }
@@ -381,6 +381,41 @@ export interface SupportChat {
   lastReplyAt: string | null
   /** محتاجة تدخل صلاح بنفسه (بيعلّمها المساعد لما السؤال محتاج قراره) */
   needsAdmin: boolean
+}
+
+/** بلاغ دعم منظّم (v25) — مستند supportTickets/{id}: الكابتن أو العميل
+ *  بيختار طلبه + نوع المشكلة من قايمة، والبلاغ بيوصل لموظف الدعم
+ *  مربوط بالطلب بكل تفاصيله عشان يقدر يتصرف (يتصل / يحوّل / يلغي).
+ *  الشات الحي نفسه متاح بس لما يكون مع المستخدم طلب حالي (قاعدة v25) —
+ *  البلاغات نفسها شغالة دايماً من غير قيد. */
+export interface SupportTicket {
+  /** معرّف المستند — «TK-<وقت>» */
+  id: string
+  /** رقم المُبلِّغ E.164 */
+  reporterPhone: string
+  reporterRole: 'driver' | 'passenger' | 'restaurant'
+  reporterName: string
+  /** order = بلاغ عن طلب، personal = مشكلة شخصية */
+  kind: 'order' | 'personal'
+  /** معرّف الطلب (orderNo للمشاوير، id لأوردرات المطاعم) — null للمشاكل الشخصية */
+  orderId: string | null
+  /** رقم الطلب الظاهر للمستخدم — null للمشاكل الشخصية */
+  orderNo: string | null
+  /** نوع الطلب — null للمشاكل الشخصية */
+  orderKind: 'ride' | 'restaurant' | null
+  /** مرحلة الطلب وقت البلاغ — null للطلبات السابقة والمشاكل الشخصية */
+  stage: 'beforePickup' | 'afterPickup' | null
+  /** مفتاح المشكلة (نص الخيار المختار نفسه — بيتقارن بالنص) */
+  problemKey: string
+  /** نص المشكلة الظاهر (نفس الخيار المختار) */
+  problemLabel: string
+  status: 'open' | 'resolved'
+  /** وقت الإنشاء ISO */
+  createdAt: string
+  /** وقت الحل ISO — null لو لسه مفتوحة */
+  resolvedAt: string | null
+  /** رقم اللي حلّها E.164 — null لو لسه مفتوحة */
+  resolvedBy: string | null
 }
 
 export const COMMISSION_RATE = 0.05 // عمولة 5% على المشاوير والدليفري
