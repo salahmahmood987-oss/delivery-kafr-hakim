@@ -513,6 +513,8 @@ export default function App() {
   const [custTab, setCustTab] = useState<'home' | 'rides' | 'food' | 'errand' | 'orders'>('home')
   // (v6) تبويبات لوحة الإدارة الفرعية على شبه الديمو
   const [adminTab, setAdminTab] = useState<'stats' | 'add-store' | 'pricing' | 'stores' | 'more'>('stats')
+  // (v23) فترة لوحة إحصائيات الأدمن: اليوم / آخر 7 أيام / آخر 30 يوم / الكل
+  const [statsPeriod, setStatsPeriod] = useState<'today' | '7d' | '30d' | 'all'>('today')
   // (v6) مودال منيو المطعم + درج السلة (بدل العرض المضمّن جوّه الصفحة)
   const [menuModalOpen, setMenuModalOpen] = useState(false)
   // (v19) قايمة اختيار وضع الشغل — بتتفتح من زرار «متاح» أو من «تغيير» وهو متاح
@@ -4046,14 +4048,94 @@ export default function App() {
       driver: s.driver.code === code ? { ...s.driver, idCardStatus: status } : s.driver,
     }))
   }
-  // (v2) إحصائيات الأدمن — من الـ state الموجود، من غير تغيير سكيما
-  const todayStart = new Date()
-  todayStart.setHours(0, 0, 0, 0)
-  const todayStartMs = todayStart.getTime()
+  // (v23) لوحة إحصائيات الأدمن الكاملة — من الـ state الموجود، من غير تغيير سكيما.
+  // قاعدة الفلترة الزمنية: الطلبات (مشاوير/أوردرات مطاعم) بتتعدّ بتاريخ الإنشاء
+  // createdAt؛ والمكتمل منها (الأجرة/العمولة) بتاريخ الإتمام completedAt؛
+  // والملغاة بتاريخ الإلغاء cancelledAt. الكباتن والعملاء والمطاعم والمديونية
+  // لقطة لحظية (مش بالفترة) ما عدا «أفضل الكباتن» فبحسب رحلات الفترة.
+  const statsPeriodStartMs = (() => {
+    if (statsPeriod === 'all') return 0
+    if (statsPeriod === '7d') return Date.now() - 7 * 24 * 60 * 60 * 1000
+    if (statsPeriod === '30d') return Date.now() - 30 * 24 * 60 * 60 * 1000
+    const t = new Date()
+    t.setHours(0, 0, 0, 0)
+    return t.getTime()
+  })()
+  const statsPeriodLabel =
+    statsPeriod === 'today' ? 'اليوم' : statsPeriod === '7d' ? 'آخر 7 أيام' : statsPeriod === '30d' ? 'آخر 30 يوم' : 'كل الفترات'
+  const inStatsPeriod = (ts: number | null | undefined) => (ts ?? 0) >= statsPeriodStartMs
+  const topReasons = (items: (string | null | undefined)[], top = 3) => {
+    const counts = new Map<string, number>()
+    for (const r of items) counts.set(r?.trim() ? r.trim() : 'من غير سبب', (counts.get(r?.trim() ? r.trim() : 'من غير سبب') ?? 0) + 1)
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, top)
+  }
+  const dashRides = state.rides.filter((r) => inStatsPeriod(r.createdAt))
+  const dashRidesCompleted = state.rides.filter((r) => r.status === 'completed' && inStatsPeriod(r.completedAt ?? r.createdAt))
+  const dashRidesCancelled = state.rides.filter((r) => r.status === 'cancelled' && inStatsPeriod(r.cancelledAt ?? r.createdAt))
+  const dashOrders = state.restaurantOrders.filter((o) => inStatsPeriod(o.createdAt))
+  const dashOrdersLive = dashOrders.filter((o) => o.status !== 'cancelled')
+  const dashTopDrivers = (() => {
+    const byCode = new Map<string, { count: number; fares: number }>()
+    for (const r of dashRidesCompleted) {
+      if (!r.driverCode) continue
+      const e = byCode.get(r.driverCode) ?? { count: 0, fares: 0 }
+      e.count += 1
+      e.fares += r.fare
+      byCode.set(r.driverCode, e)
+    }
+    return [...byCode.entries()]
+      .sort((a, b) => b[1].count - a[1].count || b[1].fares - a[1].fares)
+      .slice(0, 3)
+      .map(([code, v]) => ({ code, name: state.drivers.find((d) => d.code === code)?.name || 'كابتن', count: v.count, fares: v.fares }))
+  })()
   const adminStats = {
-    ridesToday: state.rides.filter((r) => r.status === 'completed' && (r.completedAt ?? r.createdAt) >= todayStartMs).length,
-    foodOrdersToday: state.restaurantOrders.filter((o) => o.createdAt >= todayStartMs && o.status !== 'cancelled').length,
-    approvedRestaurants: state.restaurants.filter((r) => r.approved).length,
+    // المشاوير
+    ridesTotal: dashRides.length,
+    ridesCompleted: dashRides.filter((r) => r.status === 'completed').length,
+    ridesCancelled: dashRides.filter((r) => r.status === 'cancelled').length,
+    ridesActive: dashRides.filter((r) => r.status !== 'completed' && r.status !== 'cancelled').length,
+    ridesTuktuk: dashRides.filter((r) => r.serviceKind === 'ride_tuktuk').length,
+    ridesMotorcycle: dashRides.filter((r) => r.serviceKind === 'ride_motorcycle').length,
+    ridesDelivery: dashRides.filter((r) => r.serviceKind === 'delivery').length,
+    ridesFaresTotal: dashRidesCompleted.reduce((s, r) => s + r.fare, 0),
+    ridesFareAvg: dashRidesCompleted.length ? Math.round(dashRidesCompleted.reduce((s, r) => s + r.fare, 0) / dashRidesCompleted.length) : 0,
+    cancelReasons: topReasons(dashRidesCancelled.map((r) => r.cancelReason)),
+    // أوردرات المطاعم
+    ordersTotal: dashOrders.length,
+    ordersPreparing: dashOrders.filter((o) => o.status === 'new' || o.status === 'confirmed' || o.status === 'preparing').length,
+    ordersReady: dashOrders.filter((o) => o.status === 'ready').length,
+    ordersPickedUp: dashOrders.filter((o) => o.status === 'picked_up').length,
+    ordersDelivered: dashOrders.filter((o) => o.status === 'delivered').length,
+    ordersCancelled: dashOrders.filter((o) => o.status === 'cancelled').length,
+    ordersFoodTotal: dashOrdersLive.reduce((s, o) => s + o.foodTotal, 0),
+    ordersDeliveryFees: dashOrdersLive.reduce((s, o) => s + o.deliveryFee, 0),
+    ordersCommission: dashOrdersLive.reduce((s, o) => s + o.commission, 0),
+    ordersAvg: dashOrdersLive.length ? Math.round(dashOrdersLive.reduce((s, o) => s + o.foodTotal, 0) / dashOrdersLive.length) : 0,
+    transfersCount: dashOrders.reduce((s, o) => s + (o.transferCount || 0), 0),
+    transferReasons: topReasons(dashOrders.filter((o) => (o.transferCount || 0) > 0).map((o) => o.transferReason)),
+    // الكباتن (لقطة لحظية ما عدا الأفضل ففي الفترة)
+    driversTotal: state.drivers.length,
+    driversOnline: state.drivers.filter((d) => d.online).length,
+    driversTuktuk: state.drivers.filter((d) => (d.vehicleType || 'tuk-tuk') === 'tuk-tuk').length,
+    driversMotorcycle: state.drivers.filter((d) => d.vehicleType === 'motorcycle').length,
+    driversModeOrders: state.drivers.filter((d) => (d.workMode || 'both') === 'orders').length,
+    driversModeRides: state.drivers.filter((d) => (d.workMode || 'both') === 'rides').length,
+    driversModeBoth: state.drivers.filter((d) => (d.workMode || 'both') === 'both').length,
+    driversDebt: state.drivers.reduce((s, d) => s + (d.debt || 0), 0),
+    driversPaid: state.drivers.reduce((s, d) => s + (d.totalPaid || 0), 0),
+    topDrivers: dashTopDrivers,
+    // العملاء والمطاعم
+    passengersTotal: state.passengers.length,
+    restaurantsTotal: state.restaurants.length,
+    restaurantsApproved: state.restaurants.filter((r) => r.approved).length,
+    restaurantsPending: state.restaurants.filter((r) => !r.approved).length,
+    // الفلوس
+    cashToCollect: dashOrders.filter((o) => o.status === 'delivered').reduce((s, o) => s + o.foodTotal + o.deliveryFee, 0),
+    commissionsPeriod:
+      Math.round(
+        (dashRidesCompleted.reduce((s, r) => s + commissionFor(r.fare, state.admin.rideCommissionRate), 0) +
+          dashOrdersLive.reduce((s, o) => s + o.commission, 0)) * 100,
+      ) / 100,
     commissionsDue:
       Math.round(
         (state.rides.filter((r) => r.status === 'completed').reduce((s, r) => s + commissionFor(r.fare, state.admin.rideCommissionRate), 0) +
@@ -4280,12 +4362,82 @@ export default function App() {
         <button type="button" className={adminTab === 'more' ? 'active' : ''} onClick={() => setAdminTab('more')}>المزيد</button>
       </div>
       {adminTab === 'stats' && (<>
-      <h3><span className="icon-chip sm">📊</span>إحصائيات اليوم</h3>
+      <h3><span className="icon-chip sm">📊</span>إحصائيات {statsPeriodLabel}</h3>
+      <div className="kh-admin-tabs">
+        <button type="button" className={statsPeriod === 'today' ? 'active' : ''} onClick={() => setStatsPeriod('today')}>اليوم</button>
+        <button type="button" className={statsPeriod === '7d' ? 'active' : ''} onClick={() => setStatsPeriod('7d')}>آخر 7 أيام</button>
+        <button type="button" className={statsPeriod === '30d' ? 'active' : ''} onClick={() => setStatsPeriod('30d')}>آخر 30 يوم</button>
+        <button type="button" className={statsPeriod === 'all' ? 'active' : ''} onClick={() => setStatsPeriod('all')}>الكل</button>
+      </div>
+      <h3><span className="icon-chip sm">🛺</span>المشاوير</h3>
       <div className="kh-stat-grid">
-        <div className="kh-stat"><div className="lbl">مشوار مكتمل اليوم</div><div className="val amber">{adminStats.ridesToday}</div></div>
-        <div className="kh-stat"><div className="lbl">طلب مطعم اليوم</div><div className="val green">{adminStats.foodOrdersToday}</div></div>
-        <div className="kh-stat"><div className="lbl">مطعم معتمد</div><div className="val blue">{adminStats.approvedRestaurants}</div></div>
-        <div className="kh-stat"><div className="lbl">عمولات مستحقة</div><div className="val purple">{money(adminStats.commissionsDue)}</div></div>
+        <div className="kh-stat"><div className="lbl">إجمالي المشاوير</div><div className="val amber">{adminStats.ridesTotal}</div></div>
+        <div className="kh-stat"><div className="lbl">مكتملة</div><div className="val green">{adminStats.ridesCompleted}</div></div>
+        <div className="kh-stat"><div className="lbl">جارية دلوقتي</div><div className="val blue">{adminStats.ridesActive}</div></div>
+        <div className="kh-stat"><div className="lbl">ملغاة</div><div className="val red">{adminStats.ridesCancelled}</div></div>
+        <div className="kh-stat"><div className="lbl">مشاوير توكتوك</div><div className="val">{adminStats.ridesTuktuk}</div></div>
+        <div className="kh-stat"><div className="lbl">مشاوير موتوسيكل</div><div className="val">{adminStats.ridesMotorcycle}</div></div>
+        <div className="kh-stat"><div className="lbl">دليفري (طلب خاص)</div><div className="val">{adminStats.ridesDelivery}</div></div>
+        <div className="kh-stat"><div className="lbl">إجمالي أجرة المكتملة</div><div className="val green">{money(adminStats.ridesFaresTotal)}</div></div>
+        <div className="kh-stat"><div className="lbl">متوسط الأجرة</div><div className="val">{money(adminStats.ridesFareAvg)}</div></div>
+      </div>
+      {adminStats.cancelReasons.length > 0 && (<>
+        <p className="muted" style={{ marginTop: 8 }}>أكتر أسباب الإلغاء:</p>
+        {adminStats.cancelReasons.map(([reason, n]) => (
+          <div key={reason} className="ride">• {reason} — <b>{n}</b></div>
+        ))}
+      </>)}
+      <h3><span className="icon-chip sm">🍽️</span>أوردرات المطاعم</h3>
+      <div className="kh-stat-grid">
+        <div className="kh-stat"><div className="lbl">إجمالي الأوردرات</div><div className="val amber">{adminStats.ordersTotal}</div></div>
+        <div className="kh-stat"><div className="lbl">بيتجهز</div><div className="val blue">{adminStats.ordersPreparing}</div></div>
+        <div className="kh-stat"><div className="lbl">جاهز</div><div className="val">{adminStats.ordersReady}</div></div>
+        <div className="kh-stat"><div className="lbl">استلمها الكابتن</div><div className="val">{adminStats.ordersPickedUp}</div></div>
+        <div className="kh-stat"><div className="lbl">اتوصلت ✅</div><div className="val green">{adminStats.ordersDelivered}</div></div>
+        <div className="kh-stat"><div className="lbl">ملغاة</div><div className="val red">{adminStats.ordersCancelled}</div></div>
+        <div className="kh-stat"><div className="lbl">إجمالي تمن الأكل</div><div className="val green">{money(adminStats.ordersFoodTotal)}</div></div>
+        <div className="kh-stat"><div className="lbl">أجرة التوصيل (مكسب الكباتن)</div><div className="val">{money(adminStats.ordersDeliveryFees)}</div></div>
+        <div className="kh-stat"><div className="lbl">عمولة المطاعم</div><div className="val purple">{money(adminStats.ordersCommission)}</div></div>
+        <div className="kh-stat"><div className="lbl">متوسط قيمة الأوردر</div><div className="val">{money(adminStats.ordersAvg)}</div></div>
+        <div className="kh-stat"><div className="lbl">تحويلات الكباتن</div><div className="val">{adminStats.transfersCount}</div></div>
+      </div>
+      {adminStats.transferReasons.length > 0 && (<>
+        <p className="muted" style={{ marginTop: 8 }}>أكتر أسباب التحويل:</p>
+        {adminStats.transferReasons.map(([reason, n]) => (
+          <div key={reason} className="ride">• {reason} — <b>{n}</b></div>
+        ))}
+      </>)}
+      <h3><span className="icon-chip sm">🛺</span>الكباتن</h3>
+      <div className="kh-stat-grid">
+        <div className="kh-stat"><div className="lbl">إجمالي الكباتن</div><div className="val amber">{adminStats.driversTotal}</div></div>
+        <div className="kh-stat"><div className="lbl">متاحين دلوقتي 🟢</div><div className="val green">{adminStats.driversOnline}</div></div>
+        <div className="kh-stat"><div className="lbl">توكتوك 🛺</div><div className="val">{adminStats.driversTuktuk}</div></div>
+        <div className="kh-stat"><div className="lbl">موتوسيكل 🏍️</div><div className="val">{adminStats.driversMotorcycle}</div></div>
+        <div className="kh-stat"><div className="lbl">شغالين أوردرات بس</div><div className="val">{adminStats.driversModeOrders}</div></div>
+        <div className="kh-stat"><div className="lbl">شغالين مشاوير بس</div><div className="val">{adminStats.driversModeRides}</div></div>
+        <div className="kh-stat"><div className="lbl">شغالين الاتنين</div><div className="val">{adminStats.driversModeBoth}</div></div>
+        <div className="kh-stat"><div className="lbl">إجمالي المديونية</div><div className="val red">{money(adminStats.driversDebt)}</div></div>
+        <div className="kh-stat"><div className="lbl">إجمالي ما سدّدوه</div><div className="val green">{money(adminStats.driversPaid)}</div></div>
+      </div>
+      {adminStats.topDrivers.length > 0 && (<>
+        <p className="muted" style={{ marginTop: 8 }}>🏆 أفضل 3 كباتن في {statsPeriodLabel} (مشاوير مكتملة):</p>
+        {adminStats.topDrivers.map((d, i) => (
+          <div key={d.code} className="ride">{i + 1}. {d.name} ({d.code}) — <b>{d.count} مشوار</b> — {money(d.fares)}</div>
+        ))}
+      </>)}
+      <h3><span className="icon-chip sm">👥</span>العملاء والمطاعم</h3>
+      <div className="kh-stat-grid">
+        <div className="kh-stat"><div className="lbl">إجمالي العملاء المسجلين</div><div className="val amber">{adminStats.passengersTotal}</div></div>
+        <div className="kh-stat"><div className="lbl">إجمالي المطاعم</div><div className="val">{adminStats.restaurantsTotal}</div></div>
+        <div className="kh-stat"><div className="lbl">مطاعم معتمدة ✅</div><div className="val green">{adminStats.restaurantsApproved}</div></div>
+        <div className="kh-stat"><div className="lbl">مستنية الاعتماد ⏳</div><div className="val red">{adminStats.restaurantsPending}</div></div>
+      </div>
+      <h3><span className="icon-chip sm">💰</span>الفلوس</h3>
+      <div className="kh-stat-grid">
+        <div className="kh-stat"><div className="lbl">كاش يتحصّل (أوردرات اتوصلت)</div><div className="val green">{money(adminStats.cashToCollect)}</div></div>
+        <div className="kh-stat"><div className="lbl">عمولات الفترة</div><div className="val purple">{money(adminStats.commissionsPeriod)}</div></div>
+        <div className="kh-stat"><div className="lbl">عمولات مستحقة (كل الفترات)</div><div className="val purple">{money(adminStats.commissionsDue)}</div></div>
+        <div className="kh-stat"><div className="lbl">مديونية الكباتن</div><div className="val red">{money(adminStats.driversDebt)}</div></div>
       </div>
       <h3><span className="icon-chip sm">🕐</span>سجل النشاط</h3>
       {adminActivity.length === 0 && <p className="muted">لسه مفيش نشاط.</p>}

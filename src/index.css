@@ -451,6 +451,7 @@ textarea:focus { outline: none; border-color: var(--navy); box-shadow: 0 0 0 3px
 .kh-stat .val.green { color: #34d399; }
 .kh-stat .val.blue { color: #60a5fa; }
 .kh-stat .val.purple { color: #c084fc; }
+.kh-stat .val.red { color: #f87171; }
 
 /* رأس واجهة صاحب المطعم — زمردي */
 .kh-rest-head { background: linear-gradient(180deg, #065f46, #064e3b); color: #fff; border-radius: 18px 18px 0 0; margin: -20px -20px 14px; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
