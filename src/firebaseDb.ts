@@ -44,7 +44,7 @@ import type { Firestore, QueryConstraint } from 'firebase/firestore'
 import { isFirebaseConfigured } from './firebaseConfig'
 import { getFirebaseApp } from './firebaseApp'
 import { preparePhotoForFirestore } from './imageUpload'
-import type { AdminSettings, DriverProfile, LaunchWaitlistEntry, MenuItem, PassengerProfile, PaymentRequest, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, SupportChat, SupportMessage, SupportTicket, VehicleType, WaitlistEntry, WorkMode } from './types'
+import type { AdminSettings, DriverProfile, LaunchWaitlistEntry, MenuItem, PassengerProfile, PaymentRequest, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, SavedAddress, SupportChat, SupportMessage, SupportTicket, VehicleType, WaitlistEntry, WorkMode } from './types'
 import { COMMISSION_RATE, RESTAURANT_COMMISSION_RATE } from './types'
 
 export const firebaseEnabled = isFirebaseConfigured
@@ -199,6 +199,26 @@ export async function uploadImageAsDataUrl(file: File): Promise<string> {
   return preparePhotoForFirestore(file)
 }
 
+/** يحوّل قيمة خام (من مستند Firestore أو من التخزين المحلي) لعنوان
+ *  محفوظ كامل — null لو مفيش عنوان أو القيمة مش صالحة. (v26) */
+export function normalizeSavedAddress(raw: unknown): SavedAddress | null {
+  if (!raw || typeof raw !== 'object') return null
+  const d = raw as Partial<SavedAddress>
+  if (typeof d.label !== 'string' || !d.label.trim()) return null
+  const numOrNull = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+  const strOrNull = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null)
+  return {
+    label: d.label.trim(),
+    street: typeof d.street === 'string' ? d.street.trim() : d.label.trim(),
+    building: strOrNull(d.building),
+    apartment: strOrNull(d.apartment),
+    floor: strOrNull(d.floor),
+    landmark: strOrNull(d.landmark),
+    lat: numOrNull(d.lat),
+    lng: numOrNull(d.lng),
+  }
+}
+
 /** يحوّل مستند رحلة من Firestore لكائن Ride كامل (مع قيم افتراضية للحقول الجديدة). */
 function normalizeRide(id: string, data: Record<string, unknown>): Ride {
   const d = data as unknown as Partial<Ride>
@@ -210,6 +230,11 @@ function normalizeRide(id: string, data: Record<string, unknown>): Ride {
     passengerRating: d.passengerRating ?? 0,
     pickup: d.pickup ?? { lat: 0, lng: 0, label: '' },
     destination: d.destination ?? { lat: 0, lng: 0, label: '' },
+    // (v26) تفاصيل عنوان الوجهة — طلبات قديمة ملهاش تفاصيل (null).
+    destBuilding: d.destBuilding ?? null,
+    destApartment: d.destApartment ?? null,
+    destFloor: d.destFloor ?? null,
+    destLandmark: d.destLandmark ?? null,
     fare: d.fare ?? 0,
     serviceKind: d.serviceKind ?? 'ride_tuktuk',
     vehicleType: (d.vehicleType ?? 'tuk-tuk') as VehicleType,
@@ -339,6 +364,8 @@ function normalizePassenger(id: string, data: Record<string, unknown>): Passenge
     ratingAvg: d.ratingAvg ?? 0,
     ratingCount: d.ratingCount ?? 0,
     createdAt: d.createdAt ?? 0,
+    // (v26) العنوان المحفوظ — عملاء قدام ملهومش عنوان (null).
+    savedAddress: normalizeSavedAddress(d.savedAddress),
   }
 }
 
@@ -987,6 +1014,9 @@ function normalizeRestaurantOrder(id: string, data: Record<string, unknown>): Re
     // (v24) طلبات قديمة ملهاش شقة/دور — null والسطر بيختفي من العرض.
     apartment: d.apartment ?? null,
     floor: d.floor ?? null,
+    // (v26) طلبات قديمة ملهاش عمارة/علامة — null والسطر بيختفي.
+    building: d.building ?? null,
+    landmark: d.landmark ?? null,
     note: d.note ?? null,
     status: d.status ?? 'new',
     driverCode: d.driverCode ?? null,

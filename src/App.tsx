@@ -8,7 +8,7 @@ import type { MapMode } from './MapView'
 import { IconBack, IconBell, IconChat, IconCheck, IconDriver, IconEdit, IconHistory, IconList, IconMic, IconMicOff, IconNav, IconPhone, IconPhoneOff, IconPin, IconSettings, IconShield, IconSwap, IconTrash, IconUser, IconVolume, IconWallet } from './icons'
 import logoUrl from './assets/icon-1024.png'
 import { APP_VERSION, VERSION_URL } from './version'
-import { approvePaymentTx, applyCommissionTx, applyRatingTx, claimRestaurantOrderTx, createRestaurantOrder, createSupportTicket, deleteDocById, firebaseEnabled, loadAdminSettings, loadDoc, loadLaunch, nextOrderNumber, nextRestaurantOrderNumber, saveAdminSettings, saveMenuItem, saveRestaurant, saveSupportPhones, sendSupportMessage, setFirestoreErrorHandler, subscribeCall, subscribeDrivers, subscribeLaunchWaitlist, subscribeMenuItems, subscribePassengers, subscribePayments, subscribeRestaurantOrders, subscribeRestaurants, subscribeRides, subscribeSupportChat, subscribeSupportChats, subscribeSupportPhones, subscribeSupportTickets, subscribeWaitlist, transferRestaurantOrderTx, updateCallDoc, updateRestaurantOrder, updateSupportTicket, uploadImageAsDataUrl, saveDoc } from './firebaseDb'
+import { approvePaymentTx, applyCommissionTx, applyRatingTx, claimRestaurantOrderTx, createRestaurantOrder, createSupportTicket, deleteDocById, firebaseEnabled, loadAdminSettings, loadDoc, loadLaunch, nextOrderNumber, nextRestaurantOrderNumber, normalizeSavedAddress, saveAdminSettings, saveMenuItem, saveRestaurant, saveSupportPhones, sendSupportMessage, setFirestoreErrorHandler, subscribeCall, subscribeDrivers, subscribeLaunchWaitlist, subscribeMenuItems, subscribePassengers, subscribePayments, subscribeRestaurantOrders, subscribeRestaurants, subscribeRides, subscribeSupportChat, subscribeSupportChats, subscribeSupportPhones, subscribeSupportTickets, subscribeWaitlist, transferRestaurantOrderTx, updateCallDoc, updateRestaurantOrder, updateSupportTicket, uploadImageAsDataUrl, saveDoc } from './firebaseDb'
 import { VoiceCall } from './voiceCall'
 import type { VoiceCallEvent } from './voiceCall'
 import { getFirebaseAuth } from './firebaseApp'
@@ -40,7 +40,7 @@ import {
   vehicleCanServe,
   workModeAllows,
 } from './types'
-import type { AdminSettings, DriverProfile, LatLng, LaunchSettings, MenuItem, Offer, PaymentRequest, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, Role, ServiceKind, SupportChat, SupportTicket, VehicleType, WorkMode } from './types'
+import type { AdminSettings, DriverProfile, LatLng, LaunchSettings, MenuItem, Offer, PaymentRequest, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, Role, SavedAddress, ServiceKind, SupportChat, SupportTicket, VehicleType, WorkMode } from './types'
 
 function stars(value: number, onRate?: (n: number) => void) {
   return (
@@ -634,9 +634,20 @@ export default function App() {
   const [restaurantCategoryFilter, setRestaurantCategoryFilter] = useState<'all' | RestaurantCategory>('all')
   const [cart, setCart] = useState<Record<string, number>>({})
   const [orderNote, setOrderNote] = useState('')
-  // (v24) رقم الشقة والدور — اختياري، بيكتبه العميل عند طلب الأكل
-  const [orderApartment, setOrderApartment] = useState('')
-  const [orderFloor, setOrderFloor] = useState('')
+  // (v26) تفاصيل عنوان التوصيل/الوجهة — الشارع + العمارة + الشقة +
+  // الدور + علامة مميزة. بتتعبى من شيت العنوان، وبتتحفظ مع العنوان
+  // المحفوظ في ملف العميل، وبتتبعت مع أي طلب (مشوار/دليفري/مطعم).
+  const [addrStreet, setAddrStreet] = useState('')
+  const [addrBuilding, setAddrBuilding] = useState('')
+  const [addrApartment, setAddrApartment] = useState('')
+  const [addrFloor, setAddrFloor] = useState('')
+  const [addrLandmark, setAddrLandmark] = useState('')
+  // (v26) مسودة شيت العنوان — null = الشيت مقفول. بتتعبى عند الفتح
+  // (من العنوان الحالي أو من النقطة الجديدة)، وبتتثبت عند الحفظ.
+  const [addrDraft, setAddrDraft] = useState<{ street: string; building: string; apartment: string; floor: string; landmark: string } | null>(null)
+  // (v26) العنوان المحفوظ اتطبق مرة واحدة في الجلسة دي؟ — عشان ميرجعش
+  // يكتب فوق عنوان اختاره العميل بنفسه بعد ما يفتح التطبيق.
+  const savedAddrAppliedRef = useRef(false)
   const [orderBusy, setOrderBusy] = useState(false)
   // إدارة المطاعم (الأدمن يضيف مطعم، وصاحب المطعم يضيف أصناف)
   const [newRestaurantName, setNewRestaurantName] = useState('')
@@ -1330,6 +1341,7 @@ export default function App() {
         ratingAvg: 0,
         ratingCount: 0,
         createdAt: Date.now(),
+        savedAddress: null as SavedAddress | null,
       }
       update({ passenger: profile })
       if (firebaseEnabled) {
@@ -1346,6 +1358,8 @@ export default function App() {
               ratingAvg: (doc.ratingAvg as number) ?? 0,
               ratingCount: (doc.ratingCount as number) ?? 0,
               createdAt: (doc.createdAt as number) ?? 0,
+              // (v26) العنوان المحفوظ من جهاز تاني بيرجع مع الملف.
+              savedAddress: normalizeSavedAddress(doc.savedAddress) ?? null,
             },
           })
         })
@@ -1367,6 +1381,8 @@ export default function App() {
         ratingAvg: cur && cur.ratingCount > 0 ? cur.ratingAvg : (doc.ratingAvg as number) ?? 0,
         ratingCount: cur && cur.ratingCount > 0 ? cur.ratingCount : (doc.ratingCount as number) ?? 0,
         createdAt: cur?.createdAt ?? (doc.createdAt as number) ?? 0,
+        // (v26) العنوان المحفوظ — المحلي أولاً، وبعدين نسخة السيرفر.
+        savedAddress: cur?.savedAddress ?? normalizeSavedAddress(doc.savedAddress) ?? null,
       }
       update({ passenger: merged })
     })
@@ -1532,6 +1548,9 @@ export default function App() {
         } else {
           setDestination(ll)
           setDestLabel('')
+          // (v26) بعد تثبيت الـ GPS بيفتح شيت العنوان عشان يكتب
+          // الشارع والعمارة والشقة والدور.
+          openAddressSheet('new', '', ll)
         }
       },
       () => showNotice('مش قادر أوصل للـ GPS — حدد النقطة على الخريطة.'),
@@ -1547,6 +1566,8 @@ export default function App() {
     } else if (pickMode === 'destination') {
       setDestination(ll)
       setDestLabel(ll.label)
+      // (v26) الضغطة على الخريطة للوجهة بتفتح شيت العنوان.
+      openAddressSheet('new', '', ll)
     }
   }
 
@@ -1606,6 +1627,11 @@ export default function App() {
         passengerRating: state.passenger.ratingAvg,
         pickup: from,
         destination: to,
+        // (v26) تفاصيل عنوان الوجهة من شيت العنوان — فاضي = null.
+        destBuilding: addrBuilding.trim() || null,
+        destApartment: addrApartment.trim() || null,
+        destFloor: addrFloor.trim() || null,
+        destLandmark: addrLandmark.trim() || null,
       // (v8) الدليفري سعره محسوب بالمسافة (15 + 5 لكل كم) مش عداد تفاوضي —
       // المشاوير بتاخد سعر العداد زي ما هو.
       fare: serviceKind === 'delivery' ? deliveryFare : fare,
@@ -2024,6 +2050,8 @@ export default function App() {
         ratingCount: samePhone ? (prev?.ratingCount ?? 0) : (server?.ratingCount as number) ?? 0,
         // تاريخ التسجيل: لو راجع (سيرفر موجود) من غير تاريخ يفضل 0 (قديم)؛ لو أول مرة يتحط دلوقتي
         createdAt: prev?.createdAt ?? (server ? ((server.createdAt as number) ?? 0) : Date.now()),
+        // (v26) العنوان المحفوظ — المحلي أولاً، وبعدين نسخة السيرفر.
+        savedAddress: prev?.savedAddress ?? normalizeSavedAddress(server?.savedAddress) ?? null,
       }
       update({ passenger: profile })
       void saveDoc('passengers', phone, profile)
@@ -2605,14 +2633,194 @@ export default function App() {
     return d.length >= 2 ? d.slice(-2) : d
   }
 
-  /** (v24) سطر الشقة والدور — بيعرض اللي موجود بس؛ null لو مفيش حاجة
-   *  (طلبات قديمة قبل v24)، والسطر بيختفي من العرض. */
-  const orderApartmentLine = (o: RestaurantOrder): string | null => {
-    const a = (o.apartment || '').trim()
-    const f = (o.floor || '').trim()
-    if (!a && !f) return null
-    return `🏢 ${a ? `شقة ${a}` : ''}${a && f ? ' — ' : ''}${f ? `الدور ${f}` : ''}`
+  /** (v26) يركّب العنوان الكامل للعرض من أجزائه — بيحذف الفاضي:
+   *  «شارع …، عمارة 12، شقة 101، الدور الأرضي — جنب مزار مول».
+   *  الشارع إجباري في الشيت، والباقي اختياري. */
+  const composeAddress = (street: string, building: string, apartment: string, floor: string, landmark: string): string => {
+    const parts = [street.trim()]
+    if (building.trim()) parts.push(`عمارة ${building.trim()}`)
+    if (apartment.trim()) parts.push(`شقة ${apartment.trim()}`)
+    if (floor.trim()) parts.push(`الدور ${floor.trim()}`)
+    const base = parts.filter(Boolean).join('، ')
+    return landmark.trim() ? `${base} — جنب ${landmark.trim()}` : base
   }
+
+  /** (v26) سطر تفاصيل العنوان للعرض على الكروت — «🏢 عمارة 12، شقة 101،
+   *  الدور الأرضي — جنب مزار مول»؛ null لو مفيش أي تفاصيل. */
+  const addressDetailsLine = (parts: { building?: string | null; apartment?: string | null; floor?: string | null; landmark?: string | null }): string | null => {
+    const bits = [
+      parts.building?.trim() ? `عمارة ${parts.building.trim()}` : '',
+      parts.apartment?.trim() ? `شقة ${parts.apartment.trim()}` : '',
+      parts.floor?.trim() ? `الدور ${parts.floor.trim()}` : '',
+    ].filter(Boolean)
+    const lm = parts.landmark?.trim() || ''
+    if (bits.length === 0 && !lm) return null
+    return `🏢 ${bits.join('، ')}${bits.length > 0 && lm ? ' — ' : ''}${lm ? `جنب ${lm}` : ''}`
+  }
+
+  /** (v24→v26) سطر الشقة والدور — بقى يشمل العمارة والعلامة المميزة:
+   *  بيعرض اللي موجود بس؛ null لو مفيش حاجة (طلبات قديمة)، والسطر
+   *  بيختفي من العرض. */
+  const orderApartmentLine = (o: RestaurantOrder): string | null =>
+    addressDetailsLine({ building: o.building, apartment: o.apartment, floor: o.floor, landmark: o.landmark })
+
+  /** (v26) سطر تفاصيل وجهة المشوار/الدليفري — نفس تركيب سطر المطعم. */
+  const rideDestLine = (r: Ride): string | null =>
+    addressDetailsLine({ building: r.destBuilding, apartment: r.destApartment, floor: r.destFloor, landmark: r.destLandmark })
+
+  /** (v26) يفتح شيت العنوان.
+   *  'edit' = تعديل العنوان الحالي (بيتعبى من الحقول الحالية).
+   *  'new' = نقطة جديدة (خريطة/GPS/اقتراح): الشارع من اسم المكان،
+   *  والتفاصيل من العنوان المحفوظ بس لو النقطة الجديدة قريبة منه
+   *  (أقل من 200 متر) — غير كده بتبدأ فاضية عشان متتلزقش تفاصيل
+   *  عنوان قديم على عنوان جديد. `at` هي إحداثيات النقطة الجديدة —
+   *  بتتبعت صراحةً عشان setDestination لسه متطبقش وقت الفتح. */
+  function openAddressSheet(mode: 'new' | 'edit', streetPrefill?: string, at?: LatLng | null) {
+    const saved = state.passenger?.savedAddress ?? null
+    const nearSaved =
+      mode === 'edit'
+        ? true
+        : saved?.lat != null && saved?.lng != null && at != null
+          ? distanceKm(at, { lat: saved.lat, lng: saved.lng }) < 0.2
+          : false
+    // قريب من العنوان المحفوظ؟ التفاصيل والشارع بيتعبوا منه نفسه —
+    // مش من الحقول الحالية (ممكن تكون اتمسحت لما غيّر العنوان قبل كده).
+    const fromSaved = (v: string | null | undefined) => (nearSaved ? (v ?? '') : '')
+    setAddrDraft({
+      street:
+        mode === 'edit'
+          ? addrStreet
+          : streetPrefill && streetPrefill.trim()
+            ? streetPrefill
+            : fromSaved(saved?.street),
+      building: mode === 'edit' ? addrBuilding : fromSaved(saved?.building),
+      apartment: mode === 'edit' ? addrApartment : fromSaved(saved?.apartment),
+      floor: mode === 'edit' ? addrFloor : fromSaved(saved?.floor),
+      landmark: mode === 'edit' ? addrLandmark : fromSaved(saved?.landmark),
+    })
+  }
+
+  /** (v26) حفظ شيت العنوان — الشارع إجباري. بيكوّن العنوان، ويثبّت
+   *  الإحداثيات + التفاصيل، وبيحفظ العنوان في ملف العميل (على السيرفر
+   *  ومحلياً) عشان يتعبى تلقائياً في الطلب الجاي. */
+  function saveAddressSheet() {
+    if (!addrDraft) return
+    const street = addrDraft.street.trim()
+    if (!street) {
+      showNotice('اكتب اسم الشارع أو المنطقة الأول.')
+      return
+    }
+    if (!destination) {
+      showNotice('حدد النقطة على الخريطة الأول.')
+      return
+    }
+    const composed = composeAddress(street, addrDraft.building, addrDraft.apartment, addrDraft.floor, addrDraft.landmark)
+    const saved: SavedAddress = {
+      label: composed,
+      street,
+      building: addrDraft.building.trim() || null,
+      apartment: addrDraft.apartment.trim() || null,
+      floor: addrDraft.floor.trim() || null,
+      landmark: addrDraft.landmark.trim() || null,
+      lat: destination.lat,
+      lng: destination.lng,
+    }
+    setAddrStreet(street)
+    setAddrBuilding(addrDraft.building)
+    setAddrApartment(addrDraft.apartment)
+    setAddrFloor(addrDraft.floor)
+    setAddrLandmark(addrDraft.landmark)
+    setDestination({ ...destination, label: composed })
+    setDestLabel(composed)
+    setAddrDraft(null)
+    if (state.passenger) {
+      update({ passenger: { ...state.passenger, savedAddress: saved } })
+      void saveDoc('passengers', state.passenger.phone, { savedAddress: saved })
+    }
+    showNotice('عنوانك اتحفظ ✅ — هيتعبى تلقائياً في طلباتك الجاية.')
+  }
+
+  /** (v26) يطبّق العنوان المحفوظ كوجهة/عنوان توصيل — من زرار
+   *  «🏠 عنواني المحفوظ». */
+  function applySavedAddress() {
+    const saved = state.passenger?.savedAddress
+    if (!saved || saved.lat == null || saved.lng == null) return
+    setDestination({ lat: saved.lat, lng: saved.lng, label: saved.label })
+    setDestLabel(saved.label)
+    setAddrStreet(saved.street)
+    setAddrBuilding(saved.building ?? '')
+    setAddrApartment(saved.apartment ?? '')
+    setAddrFloor(saved.floor ?? '')
+    setAddrLandmark(saved.landmark ?? '')
+    showNotice('تمام — عنوانك المحفوظ اتحط ✅')
+  }
+
+  /** (v26) تبديل نقطة الركوب والوجهة — تفاصيل العنوان بتاعة الوجهة
+   *  بتتمسح (الوجهة الجديدة هي نقطة الركوب القديمة، وملهاش تفاصيل). */
+  function swapPickupDestination() {
+    const p = pickup
+    const d = destination
+    setPickup(d)
+    setDestination(p)
+    setPickupLabel(destLabel)
+    setDestLabel(pickupLabel)
+    setAddrStreet('')
+    setAddrBuilding('')
+    setAddrApartment('')
+    setAddrFloor('')
+    setAddrLandmark('')
+  }
+
+  /** (v26) العميل بيكتب عنوان وجهة جديد بإيده — التفاصيل القديمة
+   *  بتتمسح عشان متتلزقش على عنوان مختلف. (الحفظ من الشيت والاقتراحات
+   *  بيعدّوا من هنا — بيستدعوا setDestLabel مباشرة.) */
+  function onDestLabelChange(v: string) {
+    setDestLabel(v)
+    if (destination && destination.label === 'موقعي الحالي') setDestination(null)
+    setAddrStreet('')
+    setAddrBuilding('')
+    setAddrApartment('')
+    setAddrFloor('')
+    setAddrLandmark('')
+  }
+
+  /** (v26) كارت عنوان التوصيل — بيظهر في المنيو والسلة وطلب الدليفري
+   *  والمشوار: العنوان المكوَّن + سطر التفاصيل + زرار «تغيير» بيفتح
+   *  شيت العنوان. ولو مفيش عنوان: زرار «موقعي الحالي». */
+  const deliveryAddressCard = () => {
+    const details = addressDetailsLine({ building: addrBuilding, apartment: addrApartment, floor: addrFloor, landmark: addrLandmark })
+    if (!destination) {
+      return (
+        <div className="kh-addr-card empty">
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <b>📍 عنوان التوصيل</b>
+            <div className="muted">لسه متحددش — حدّده من الخريطة أو دوس «موقعي الحالي».</div>
+          </div>
+          <button type="button" className="btn small" onClick={() => useMyLocation('destination')}><IconPin /> موقعي الحالي</button>
+        </div>
+      )
+    }
+    return (
+      <div className="kh-addr-card">
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <b>📍 عنوان التوصيل</b>
+          <div>{destination.label}</div>
+          {details ? <div className="muted">{details}</div> : null}
+        </div>
+        <button type="button" className="btn small soft" onClick={() => openAddressSheet('edit')}>✏️ تغيير</button>
+      </div>
+    )
+  }
+
+  /** (v26) كارت تفصيلة الحساب — الأكل + التوصيل = الإجمالي. */
+  const totalsCard = (food: number, fee: number, feeNote?: string | null) => (
+    <div className="kh-totals">
+      <div><span>🍽️ الأكل</span><b>{money(food)}</b></div>
+      <div><span>🏍️ التوصيل</span><b>{money(fee)}</b></div>
+      {feeNote ? <div className="muted" style={{ fontSize: 12 }}>{feeNote}</div> : null}
+      <div className="total"><span>الإجمالي (كاش 💵)</span><b>{money(food + fee)}</b></div>
+    </div>
+  )
 
   const driverOrderMoneyBox = (o: RestaurantOrder, stage: 'full' | 'assigned' | 'pickedUp' = 'full') => {
     if (stage === 'assigned') {
@@ -2871,6 +3079,8 @@ export default function App() {
               <div>
                 <div className="route-label">{r.serviceKind === 'delivery' ? 'عنوان التوصيل' : 'الوجهة'}</div>
                 <div className="route-value">{r.destination.label}</div>
+                {/* (v26) تفاصيل عنوان الوجهة — عمارة/شقة/دور/علامة */}
+                {rideDestLine(r) ? <div className="muted">{rideDestLine(r)}</div> : null}
                 <div className="muted">المسافة من العميل للوجهة: {distanceKm(r.pickup, r.destination)} كم</div>
               </div>
             </div>
@@ -2959,6 +3169,8 @@ export default function App() {
                 <div>
                   <div className="route-label">الوجهة</div>
                   <div className="route-value">{myCurrentRide.destination.label}</div>
+                  {/* (v26) تفاصيل عنوان الوجهة */}
+                  {rideDestLine(myCurrentRide) ? <div className="muted">{rideDestLine(myCurrentRide)}</div> : null}
                 </div>
               </div>
             </div>
@@ -3019,6 +3231,8 @@ export default function App() {
             <div className="kh-ord-top"><b>{r.orderNo} — {r.passengerName}</b><span className="kh-ord-price">{money(r.fare)}</span></div>
             <span className={`kh-status${r.status === 'completed' ? ' green' : ' red'}`}>{rideStatusLabel(r.status)}</span>
             <div className="muted">من: {r.pickup.label} — إلى: {r.destination.label}</div>
+            {/* (v26) تفاصيل عنوان الوجهة */}
+            {rideDestLine(r) ? <div className="muted">{rideDestLine(r)}</div> : null}
             {rideTimes(r)}
             {r.status === 'cancelled' && r.cancelReason && <p className="muted">سبب الإلغاء: {r.cancelReason}</p>}
             {r.status === 'completed' && r.driverRatingForPassenger === null && (
@@ -3124,6 +3338,28 @@ export default function App() {
     }, 500)
     return () => clearTimeout(t)
   }, [destLabel])
+
+  // (v26) العنوان المحفوظ بيتعبى تلقائياً أول مرة في الجلسة — من ملف
+  // العميل (محلي أو سيرفر). مرة واحدة بس، ومن غير ما يكتب فوق عنوان
+  // اختاره العميل بنفسه بعد فتح التطبيق.
+  useEffect(() => {
+    if (savedAddrAppliedRef.current) return
+    const saved = state.passenger?.savedAddress
+    if (!saved || saved.lat == null || saved.lng == null) return
+    if (destination) {
+      savedAddrAppliedRef.current = true
+      return
+    }
+    savedAddrAppliedRef.current = true
+    setDestination({ lat: saved.lat, lng: saved.lng, label: saved.label })
+    setDestLabel(saved.label)
+    setAddrStreet(saved.street)
+    setAddrBuilding(saved.building ?? '')
+    setAddrApartment(saved.apartment ?? '')
+    setAddrFloor(saved.floor ?? '')
+    setAddrLandmark(saved.landmark ?? '')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.passenger?.savedAddress, destination])
   /** العميل اختار اقتراح من القايمة — يتعبّى العنوان والإحداثيات على طول */
   function pickSuggestion(which: 'pickup' | 'destination', s: PlaceSuggestion) {
     const ll: LatLng = { lat: s.lat, lng: s.lng, label: s.label }
@@ -3135,6 +3371,9 @@ export default function App() {
       setDestination(ll)
       setDestLabel(s.label)
       setDestSugg([])
+      // (v26) اختيار الوجهة من الاقتراحات بيفتح شيت العنوان عشان
+      // يكمل العمارة والشقة والدور.
+      openAddressSheet('new', s.label, ll)
     }
   }
 
@@ -3304,9 +3543,11 @@ export default function App() {
       address: destination.label,
       addressLat: destination.lat,
       addressLng: destination.lng,
-      // (v24) رقم الشقة والدور — اختياري، فاضي = null والسطر بيختفي.
-      apartment: orderApartment.trim() || null,
-      floor: orderFloor.trim() || null,
+      // (v26) تفاصيل العنوان من شيت العنوان — اختياري، فاضي = null.
+      building: addrBuilding.trim() || null,
+      apartment: addrApartment.trim() || null,
+      floor: addrFloor.trim() || null,
+      landmark: addrLandmark.trim() || null,
       note: orderNote.trim() || null,
       // (v19) الطلب بيتجهز من أول ثانية — مفيش خطوة تأكيد (المطعم بيشتغل
       // على أي طلب يوصله فوراً)؛ 'new'/'confirmed' حالات قديمة بس.
@@ -3326,8 +3567,7 @@ export default function App() {
       await createRestaurantOrder(order)
       setCart({})
       setOrderNote('')
-      setOrderApartment('')
-      setOrderFloor('')
+      // (v26) العنوان وتفاصيله بيفضلوا للطلب الجاي — مش بيتمسحوا.
       setSelectedRestaurantId(null)
       // (v6) اقفل مودال المنيو ودرج السلة بعد نجاح الطلب
       setMenuModalOpen(false)
@@ -3409,27 +3649,14 @@ export default function App() {
               {cartItems.map((i) => (
                 <p key={i.id}>{i.name} × {i.qty} — {money(i.price * i.qty)}</p>
               ))}
-              {restaurantFeeComputed ? (
-                <p>الأكل: <b>{money(cartFoodTotal)}</b> + التوصيل: {deliveryBaseFee} + {deliveryPerKm} × {restaurantDeliveryKm} كم = <b>{money(restaurantFee)}</b> — الإجمالي: <b>{money(cartFoodTotal + restaurantFee)}</b></p>
-              ) : (
-                <p>الأكل: <b>{money(cartFoodTotal)}</b> + التوصيل: <b>{money(fare)}</b> = الإجمالي: <b>{money(cartFoodTotal + fare)}</b></p>
-              )}
+              {/* (v26) تفصيلة الحساب — الأكل + التوصيل = الإجمالي */}
+              {totalsCard(cartFoodTotal, restaurantFee, restaurantFeeComputed ? `التوصيل: ${deliveryBaseFee} + ${deliveryPerKm} × ${restaurantDeliveryKm} كم` : null)}
               {selectedRestaurant && (selectedRestaurant.lat == null || selectedRestaurant.lng == null) && (
                 <p className="muted">المطعم لسه محددش موقعه على الخريطة — أجرة التوصيل الافتراضية لحد ما يحدده.</p>
               )}
-              <div>
-                <label>عنوان التوصيل — حدّده على الخريطة فوق أو دوس «موقعي الحالي»</label>
-                <div className="row">
-                  <button className="btn small" onClick={() => useMyLocation('destination')}><IconPin /> موقعي الحالي</button>
-                  <span className="muted">{destination ? destination.label : 'لسه متحددش'}</span>
-                </div>
-              </div>
+              {/* (v26) كارت عنوان التوصيل بدل السطر الباهت + حقول الشقة/الدور */}
+              {deliveryAddressCard()}
               <input placeholder="ملاحظات للمطعم (اختياري)" value={orderNote} onChange={(e) => setOrderNote(e.target.value)} />
-              {/* (v24) رقم الشقة والدور — اختياري، عشان الكابتن يوصل للباب الصح */}
-              <div className="row">
-                <input style={{ flex: 1, minWidth: 120 }} placeholder="رقم الشقة (اختياري)" value={orderApartment} onChange={(e) => setOrderApartment(e.target.value)} />
-                <input style={{ flex: 1, minWidth: 120 }} placeholder="الدور (اختياري)" value={orderFloor} onChange={(e) => setOrderFloor(e.target.value)} />
-              </div>
             </div>
           )}
         </div>
@@ -3464,29 +3691,59 @@ export default function App() {
           ))}
           {cartItems.length > 0 && (
             <div>
-              <div>
-                <label>عنوان التوصيل — حدّده على الخريطة فوق أو دوس «موقعي الحالي»</label>
-                <div className="row">
-                  <button className="btn small" onClick={() => useMyLocation('destination')}><IconPin /> موقعي الحالي</button>
-                  <span className="muted">{destination ? destination.label : 'لسه متحددش'}</span>
-                </div>
-              </div>
+              {/* (v26) كارت عنوان التوصيل + تفصيلة الحساب */}
+              {deliveryAddressCard()}
+              {totalsCard(cartFoodTotal, restaurantFee, restaurantFeeComputed ? `التوصيل: ${deliveryBaseFee} + ${deliveryPerKm} × ${restaurantDeliveryKm} كم` : null)}
               <input placeholder="ملاحظات للمطعم (اختياري)" value={orderNote} onChange={(e) => setOrderNote(e.target.value)} />
-              {/* (v24) رقم الشقة والدور — اختياري، عشان الكابتن يوصل للباب الصح */}
-              <div className="row">
-                <input style={{ flex: 1, minWidth: 120 }} placeholder="رقم الشقة (اختياري)" value={orderApartment} onChange={(e) => setOrderApartment(e.target.value)} />
-                <input style={{ flex: 1, minWidth: 120 }} placeholder="الدور (اختياري)" value={orderFloor} onChange={(e) => setOrderFloor(e.target.value)} />
-              </div>
             </div>
           )}
         </div>
         <div className="kh-sheet-foot">
-          {restaurantFeeComputed && <p className="muted" style={{ textAlign: 'center', margin: '0 0 6px' }}>التوصيل: {deliveryBaseFee} + {deliveryPerKm} × {restaurantDeliveryKm} كم = {money(restaurantFee)}</p>}
-          <div className="row" style={{ justifyContent: 'space-between' }}>
-            <span><b>الإجمالي التقديري مع التوصيل:</b></span>
-            <b style={{ fontSize: 18 }}>{money(cartFoodTotal + restaurantFee)}</b>
-          </div>
           <button className="btn big" onClick={() => void placeRestaurantOrder()} disabled={orderBusy || cartItems.length === 0}>{orderBusy ? 'بيتبعت…' : 'تأكيد وإرسال الطلب للمطعم والسائق 🛵'}</button>
+        </div>
+      </div>
+    </div>
+  ) : null
+
+  /** (v26) شيت العنوان المنظّم — زي شيت طلب المطعم (v22): مسكة من فوق
+   *  + حقول كبيرة: الشارع + العمارة + الشقة + الدور + علامة مميزة،
+   *  وزرار «حفظ العنوان ✅». بيتفتح لما العميل يحدد وجهة/عنوان توصيل
+   *  (خريطة/GPS/اقتراح) أو يدوس «تغيير» على كارت العنوان. */
+  const addressSheet = addrDraft ? (
+    <div className="kh-sheet-overlay" onClick={() => setAddrDraft(null)}>
+      <div className="kh-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="kh-sheet-head">
+          <button type="button" className="kh-sheet-close" onClick={() => setAddrDraft(null)} aria-label="إغلاق">✕</button>
+          <h3>📍 عنوان الوجهة</h3>
+          <p>اكتب العنوان بالتفصيل عشان الكابتن يوصل للباب الصح — زي طلبات</p>
+        </div>
+        <div className="kh-sheet-body">
+          <div>
+            <label>العنوان / الشارع *</label>
+            <input placeholder="مثال: الشيخ زايد، الحي ال16، المجاورة ال2" value={addrDraft.street} onChange={(e) => setAddrDraft({ ...addrDraft, street: e.target.value })} />
+          </div>
+          <div className="kh-addr-grid">
+            <div>
+              <label>رقم العمارة</label>
+              <input placeholder="مثال: 160" value={addrDraft.building} onChange={(e) => setAddrDraft({ ...addrDraft, building: e.target.value })} />
+            </div>
+            <div>
+              <label>رقم الشقة</label>
+              <input placeholder="مثال: 101" value={addrDraft.apartment} onChange={(e) => setAddrDraft({ ...addrDraft, apartment: e.target.value })} />
+            </div>
+            <div>
+              <label>الدور</label>
+              <input placeholder="مثال: الدور الأرضي" value={addrDraft.floor} onChange={(e) => setAddrDraft({ ...addrDraft, floor: e.target.value })} />
+            </div>
+            <div>
+              <label>علامة مميزة (اختياري)</label>
+              <input placeholder="جنب إيه؟ مثال: أمام مزار مول" value={addrDraft.landmark} onChange={(e) => setAddrDraft({ ...addrDraft, landmark: e.target.value })} />
+            </div>
+          </div>
+          <p className="muted">العنوان ده هيتحفظ وهيتعبى تلقائياً في طلباتك الجاية — وتقدر تغيّره في أي وقت من «تغيير».</p>
+        </div>
+        <div className="kh-sheet-foot">
+          <button className="btn big" onClick={saveAddressSheet}>حفظ العنوان ✅</button>
         </div>
       </div>
     </div>
@@ -3689,6 +3946,8 @@ export default function App() {
             <div className="kh-ord-top"><b>{r.orderNo}</b><span className="kh-ord-price">{money(r.fare)}</span></div>
             <span className={`kh-status${r.status === 'completed' ? ' green' : r.status === 'cancelled' ? ' red' : ''}`}>{r.status === 'matched' || r.status === 'driver_arrived' || r.status === 'on_trip' ? `الكابتن ${r.driverName}` : rideStatusLabel(r.status)}</span>
             <div className="muted">من: {r.pickup.label} — إلى: {r.destination.label}</div>
+            {/* (v26) تفاصيل عنوان الوجهة */}
+            {rideDestLine(r) ? <div className="muted">{rideDestLine(r)}</div> : null}
             {rideTimes(r)}
             {r.status === 'cancelled' && r.cancelReason && <p className="muted">سبب الإلغاء: {r.cancelReason}</p>}
             {r.status === 'completed' && r.passengerRatingForDriver === null && (
@@ -3902,52 +4161,64 @@ export default function App() {
               <button type="button" className={serviceKind === 'ride_motorcycle' ? 'active' : ''} onClick={() => setServiceKind('ride_motorcycle')}>🏍️ موتوسيكل (فرد)</button>
             </div>
             <p className="muted">الدفع كاش عند الاستلام 💵 — السعر بالاتفاق مع الكابتن</p>
-            <div className="grid">
-            <div>
-              <label>{serviceKind === 'delivery' ? 'هتجيب منين؟ (اسم المحل / الصيدلية)' : 'نقطة الركوب'}</label>
-              <div className="suggest-wrap">
-                <input className="field-input" placeholder={pickup && pickup.label === 'موقعي الحالي' ? 'موقعي الحالي' : 'منين؟'} value={pickupLabel} onChange={(e) => { setPickupLabel(e.target.value); if (pickup && pickup.label === 'موقعي الحالي') setPickup(null) }} onBlur={() => setPickupSugg([])} />
-                {pickupLabel !== '' && (
-                  <button type="button" className="field-clear" aria-label="مسح" onMouseDown={(e) => e.preventDefault()} onClick={() => { setPickupLabel(''); setPickupSugg([]) }}>×</button>
-                )}
-                {pickupSugg.length > 0 && (
-                  <div className="suggest-list">
-                    {pickupSugg.map((s) => (
-                      <button key={`${s.lat},${s.lng}`} type="button" className="suggest-item" onMouseDown={(e) => { e.preventDefault(); pickSuggestion('pickup', s) }}>
-                        <IconPin /> {s.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <div className="row">
-                <button className="btn small" onClick={() => useMyLocation('pickup')}><IconPin /> موقعي الحالي</button>
-                <button className={pickMode === 'pickup' ? 'btn small active' : 'btn small'} onClick={() => setPickMode('pickup')}>حدّد على الخريطة</button>
-              </div>
-            </div>
-            <div>
-              <label>{serviceKind === 'delivery' ? 'التوصيل فين؟' : 'الوجهة'}</label>
-              <div className="suggest-wrap">
-                <input className="field-input" placeholder={destination && destination.label === 'موقعي الحالي' ? 'موقعي الحالي' : 'رايح فين؟'} value={destLabel} onChange={(e) => { setDestLabel(e.target.value); if (destination && destination.label === 'موقعي الحالي') setDestination(null) }} onBlur={() => setDestSugg([])} />
-                {destLabel !== '' && (
-                  <button type="button" className="field-clear" aria-label="مسح" onMouseDown={(e) => e.preventDefault()} onClick={() => { setDestLabel(''); setDestSugg([]) }}>×</button>
-                )}
-                {destSugg.length > 0 && (
-                  <div className="suggest-list">
-                    {destSugg.map((s) => (
-                      <button key={`${s.lat},${s.lng}`} type="button" className="suggest-item" onMouseDown={(e) => { e.preventDefault(); pickSuggestion('destination', s) }}>
-                        <IconPin /> {s.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <div className="row">
-                <button className="btn small" onClick={() => useMyLocation('destination')}><IconPin /> موقعي الحالي</button>
-                <button className={pickMode === 'destination' ? 'btn small active' : 'btn small'} onClick={() => setPickMode('destination')}>حدّد على الخريطة</button>
+            {/* (v26) كروت «منين/رايح فين» بدل الخانتين الباهتتين — أيقونة
+                ملوّنة + حقل اقتراحات + زرار تبديل بينهم */}
+            <div className="kh-loc-card">
+              <span className="kh-loc-ic green"><IconPin /></span>
+              <div className="kh-loc-body">
+                <label>{serviceKind === 'delivery' ? 'هتجيب منين؟ (اسم المحل / الصيدلية)' : 'نقطة الركوب'}</label>
+                <div className="suggest-wrap">
+                  <input className="field-input" placeholder={pickup && pickup.label === 'موقعي الحالي' ? 'موقعي الحالي' : 'منين؟'} value={pickupLabel} onChange={(e) => { setPickupLabel(e.target.value); if (pickup && pickup.label === 'موقعي الحالي') setPickup(null) }} onBlur={() => setPickupSugg([])} />
+                  {pickupLabel !== '' && (
+                    <button type="button" className="field-clear" aria-label="مسح" onMouseDown={(e) => e.preventDefault()} onClick={() => { setPickupLabel(''); setPickupSugg([]) }}>×</button>
+                  )}
+                  {pickupSugg.length > 0 && (
+                    <div className="suggest-list">
+                      {pickupSugg.map((s) => (
+                        <button key={`${s.lat},${s.lng}`} type="button" className="suggest-item" onMouseDown={(e) => { e.preventDefault(); pickSuggestion('pickup', s) }}>
+                          <IconPin /> {s.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div className="row">
+                  <button className="btn small" onClick={() => useMyLocation('pickup')}><IconPin /> موقعي الحالي</button>
+                  <button className={pickMode === 'pickup' ? 'btn small active' : 'btn small'} onClick={() => setPickMode('pickup')}>حدّد على الخريطة</button>
+                </div>
               </div>
             </div>
-          </div>
+            <button type="button" className="kh-loc-swap" onClick={swapPickupDestination} aria-label="بدّل نقطة الركوب والوجهة"><IconSwap /></button>
+            <div className="kh-loc-card">
+              <span className="kh-loc-ic orange">🎯</span>
+              <div className="kh-loc-body">
+                <label>{serviceKind === 'delivery' ? 'التوصيل فين؟' : 'الوجهة'}</label>
+                <div className="suggest-wrap">
+                  <input className="field-input" placeholder={destination && destination.label === 'موقعي الحالي' ? 'موقعي الحالي' : 'رايح فين؟'} value={destLabel} onChange={(e) => onDestLabelChange(e.target.value)} onBlur={() => setDestSugg([])} />
+                  {destLabel !== '' && (
+                    <button type="button" className="field-clear" aria-label="مسح" onMouseDown={(e) => e.preventDefault()} onClick={() => { onDestLabelChange(''); setDestSugg([]) }}>×</button>
+                  )}
+                  {destSugg.length > 0 && (
+                    <div className="suggest-list">
+                      {destSugg.map((s) => (
+                        <button key={`${s.lat},${s.lng}`} type="button" className="suggest-item" onMouseDown={(e) => { e.preventDefault(); pickSuggestion('destination', s) }}>
+                          <IconPin /> {s.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div className="row">
+                  <button className="btn small" onClick={() => useMyLocation('destination')}><IconPin /> موقعي الحالي</button>
+                  <button className={pickMode === 'destination' ? 'btn small active' : 'btn small'} onClick={() => setPickMode('destination')}>حدّد على الخريطة</button>
+                  {state.passenger?.savedAddress && !destination && (
+                    <button type="button" className="btn small soft" onClick={applySavedAddress}>🏠 عنواني المحفوظ</button>
+                  )}
+                </div>
+              </div>
+            </div>
+            {/* (v26) كارت العنوان — العنوان المكوَّن + التفاصيل + تغيير */}
+            {destination ? deliveryAddressCard() : null}
 
           <p className="muted">دوس على الخريطة لتحديد {pickMode === 'pickup' ? 'نقطة الركوب' : pickMode === 'destination' ? 'الوجهة' : '—'} — أو استخدم زرار «موقعي الحالي».</p>
 
@@ -3984,50 +4255,62 @@ export default function App() {
             <div className="card kh-errand">
               <h2><span className="icon-chip">📦</span>طلب خاص (دليفري من أي مكان)</h2>
               <p className="muted">عايز حاجة من صيدلية معينة؟ سوبرماركت، مكتبة، أو محل؟ اكتبها هنا وسائق الموتوسيكل هيجيبها لحد عندك!</p>
-              <div>
-                <label>اسم المكان أو المحل:</label>
-                <div className="suggest-wrap">
-                  <input className="field-input" placeholder="مثال: صيدلية الدكتور أحمد، سوبرماركت البركة…" value={pickupLabel} onChange={(e) => { setPickupLabel(e.target.value); if (pickup && pickup.label === 'موقعي الحالي') setPickup(null) }} onBlur={() => setPickupSugg([])} />
-                  {pickupLabel !== '' && (
-                    <button type="button" className="field-clear" aria-label="مسح" onMouseDown={(e) => e.preventDefault()} onClick={() => { setPickupLabel(''); setPickupSugg([]) }}>×</button>
-                  )}
-                  {pickupSugg.length > 0 && (
-                    <div className="suggest-list">
-                      {pickupSugg.map((s) => (
-                        <button key={`${s.lat},${s.lng}`} type="button" className="suggest-item" onMouseDown={(e) => { e.preventDefault(); pickSuggestion('pickup', s) }}>
-                          <IconPin /> {s.label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                <div className="row">
-                  <button className="btn small" onClick={() => useMyLocation('pickup')}><IconPin /> موقعي الحالي</button>
-                  <button className={pickMode === 'pickup' ? 'btn small active' : 'btn small'} onClick={() => setPickMode('pickup')}>حدّد على الخريطة</button>
-                </div>
-              </div>
-              <div>
-                <label>التوصيل فين؟</label>
-                <div className="suggest-wrap">
-                  <input className="field-input" placeholder={destination && destination.label === 'موقعي الحالي' ? 'موقعي الحالي' : 'رايح فين؟'} value={destLabel} onChange={(e) => { setDestLabel(e.target.value); if (destination && destination.label === 'موقعي الحالي') setDestination(null) }} onBlur={() => setDestSugg([])} />
-                  {destLabel !== '' && (
-                    <button type="button" className="field-clear" aria-label="مسح" onMouseDown={(e) => e.preventDefault()} onClick={() => { setDestLabel(''); setDestSugg([]) }}>×</button>
-                  )}
-                  {destSugg.length > 0 && (
-                    <div className="suggest-list">
-                      {destSugg.map((s) => (
-                        <button key={`${s.lat},${s.lng}`} type="button" className="suggest-item" onMouseDown={(e) => { e.preventDefault(); pickSuggestion('destination', s) }}>
-                          <IconPin /> {s.label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                <div className="row">
-                  <button className="btn small" onClick={() => useMyLocation('destination')}><IconPin /> موقعي الحالي</button>
-                  <button className={pickMode === 'destination' ? 'btn small active' : 'btn small'} onClick={() => setPickMode('destination')}>حدّد على الخريطة</button>
+              {/* (v26) كروت «منين/التوصيل فين» زي تبويب المشوار */}
+              <div className="kh-loc-card">
+                <span className="kh-loc-ic green"><IconPin /></span>
+                <div className="kh-loc-body">
+                  <label>اسم المكان أو المحل:</label>
+                  <div className="suggest-wrap">
+                    <input className="field-input" placeholder="مثال: صيدلية الدكتور أحمد، سوبرماركت البركة…" value={pickupLabel} onChange={(e) => { setPickupLabel(e.target.value); if (pickup && pickup.label === 'موقعي الحالي') setPickup(null) }} onBlur={() => setPickupSugg([])} />
+                    {pickupLabel !== '' && (
+                      <button type="button" className="field-clear" aria-label="مسح" onMouseDown={(e) => e.preventDefault()} onClick={() => { setPickupLabel(''); setPickupSugg([]) }}>×</button>
+                    )}
+                    {pickupSugg.length > 0 && (
+                      <div className="suggest-list">
+                        {pickupSugg.map((s) => (
+                          <button key={`${s.lat},${s.lng}`} type="button" className="suggest-item" onMouseDown={(e) => { e.preventDefault(); pickSuggestion('pickup', s) }}>
+                            <IconPin /> {s.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div className="row">
+                    <button className="btn small" onClick={() => useMyLocation('pickup')}><IconPin /> موقعي الحالي</button>
+                    <button className={pickMode === 'pickup' ? 'btn small active' : 'btn small'} onClick={() => setPickMode('pickup')}>حدّد على الخريطة</button>
+                  </div>
                 </div>
               </div>
+              <div className="kh-loc-card">
+                <span className="kh-loc-ic orange">🎯</span>
+                <div className="kh-loc-body">
+                  <label>التوصيل فين؟</label>
+                  <div className="suggest-wrap">
+                    <input className="field-input" placeholder={destination && destination.label === 'موقعي الحالي' ? 'موقعي الحالي' : 'رايح فين؟'} value={destLabel} onChange={(e) => onDestLabelChange(e.target.value)} onBlur={() => setDestSugg([])} />
+                    {destLabel !== '' && (
+                      <button type="button" className="field-clear" aria-label="مسح" onMouseDown={(e) => e.preventDefault()} onClick={() => { onDestLabelChange(''); setDestSugg([]) }}>×</button>
+                    )}
+                    {destSugg.length > 0 && (
+                      <div className="suggest-list">
+                        {destSugg.map((s) => (
+                          <button key={`${s.lat},${s.lng}`} type="button" className="suggest-item" onMouseDown={(e) => { e.preventDefault(); pickSuggestion('destination', s) }}>
+                            <IconPin /> {s.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div className="row">
+                    <button className="btn small" onClick={() => useMyLocation('destination')}><IconPin /> موقعي الحالي</button>
+                    <button className={pickMode === 'destination' ? 'btn small active' : 'btn small'} onClick={() => setPickMode('destination')}>حدّد على الخريطة</button>
+                    {state.passenger?.savedAddress && !destination && (
+                      <button type="button" className="btn small soft" onClick={applySavedAddress}>🏠 عنواني المحفوظ</button>
+                    )}
+                  </div>
+                </div>
+              </div>
+              {/* (v26) كارت العنوان — العنوان المكوَّن + التفاصيل + تغيير */}
+              {destination ? deliveryAddressCard() : null}
               <div>
                 <label>الأغراض المطلوبة بالتفصيل:</label>
                 <textarea rows={3} placeholder="اكتب طلباتك هنا بدقة…" value={deliveryNote} onChange={(e) => setDeliveryNote(e.target.value)} />
@@ -4780,6 +5063,8 @@ export default function App() {
           <br />العميل: {r.passengerName} — <a className="phone-chip" href={`tel:${r.passengerPhone}`}><IconPhone /> {r.passengerPhone}</a>
           <br />الكابتن: {r.driverName || '—'} — {r.driverPhone ? <a className="phone-chip" href={`tel:${r.driverPhone}`}><IconPhone /> {r.driverPhone}</a> : '—'}
           <br />من: {r.pickup.label} → إلى: {r.destination.label}
+          {/* (v26) تفاصيل عنوان الوجهة */}
+          {rideDestLine(r) ? <><br />{rideDestLine(r)}</> : null}
           <br />الأجرة: {money(r.fare)}
           <div className="row">
             {nextStatus && <button className="btn" onClick={() => supportSetRideStatus(r.orderNo, nextStatus)}>{nextLabel[nextStatus]}</button>}
@@ -5434,6 +5719,8 @@ export default function App() {
         <div key={r.orderNo} className="ride">
           <b>{r.orderNo}</b> — {r.passengerName} ({r.passengerCode}) — {r.passengerPhone} — السواق: {r.driverName || '—'} ({r.driverCode || '—'}) — {money(r.fare)} — {rideStatusLabel(r.status)}
           <br />من: {r.pickup.label} → إلى: {r.destination.label}
+          {/* (v26) تفاصيل عنوان الوجهة */}
+          {rideDestLine(r) ? <><br />{rideDestLine(r)}</> : null}
           <br />تقييم الراكب للكابتن: {r.passengerRatingForDriver ?? '—'} — تقييم الكابتن للراكب: {r.driverRatingForPassenger ?? '—'}
         </div>
       ))}
@@ -5771,6 +6058,7 @@ export default function App() {
       {noticeModal}
       {menuModal}
       {cartDrawer}
+      {addressSheet}
       {incomingCallModal}
       {inCallModal}
       {lightboxModal}

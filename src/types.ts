@@ -63,6 +63,25 @@ export interface PassengerProfile {
   ratingCount: number
   /** تاريخ التسجيل (أول دخول موثق) — 0 لو مش معروف (مسجل قبل v30) */
   createdAt: number
+  /** آخر عنوان توصيل محفوظ (v26) — بيتعرض تلقائياً في الطلب الجاي،
+   *  وبيتحفظ في مستند العميل passengers/{phone}. null لو لسه محفظش عنوان. */
+  savedAddress: SavedAddress | null
+}
+
+/** عنوان توصيل محفوظ (v26) — الشارع + العمارة + الشقة + الدور +
+ *  علامة مميزة، مع الإحداثيات والعنوان المكوَّن للعرض. */
+export interface SavedAddress {
+  /** العنوان المكوَّن للعرض: «شارع …، عمارة 12، شقة 101، الدور الأرضي — جنب مزار مول» */
+  label: string
+  /** اسم الشارع / المنطقة */
+  street: string
+  building: string | null
+  apartment: string | null
+  floor: string | null
+  /** علامة مميزة — «جنب إيه؟» */
+  landmark: string | null
+  lat: number | null
+  lng: number | null
 }
 
 export interface DriverProfile {
@@ -136,6 +155,13 @@ export interface Ride {
   passengerRating: number
   pickup: LatLng
   destination: LatLng
+  /** تفاصيل عنوان الوجهة (v26) — من شيت العنوان: رقم العمارة والشقة
+   *  والدور وعلامة مميزة. null لو العميل مكتبهمش (طلبات قديمة أو وجهة
+   *  من غير عنوان مفصّل). */
+  destBuilding: string | null
+  destApartment: string | null
+  destFloor: string | null
+  destLandmark: string | null
   fare: number
   /** نوع الخدمة: مشوار توكتوك / مشوار موتوسيكل / دليفري / مطعم */
   serviceKind: ServiceKind
@@ -280,6 +306,10 @@ export interface RestaurantOrder {
   apartment: string | null
   /** الدور/الطابق (اختياري — v24) */
   floor: string | null
+  /** رقم العمارة (اختياري — v26) — من شيت العنوان */
+  building: string | null
+  /** علامة مميزة (اختياري — v26) — «جنب إيه؟» */
+  landmark: string | null
   /** ملاحظات العميل للمطعم */
   note: string | null
   status: RestaurantOrderStatus
