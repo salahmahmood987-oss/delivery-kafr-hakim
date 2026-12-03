@@ -138,6 +138,10 @@ label { font-weight: 700; font-size: 14px; }
 
 .ride-times { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; margin: 10px 0; font-size: 13px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 12px; }
 .ride-times span { color: #475569; }
+/* (v20) صندوق حساب الفلوس في كروت طلبات المطاعم — الكابتن يشوف هيدفع كام
+   للمطعم وأجرته كام وهيستلم كام من العميل */
+.kh-money-box { margin: 10px 0; background: #fffbeb; border: 1px solid #f59e0b; border-radius: 12px; padding: 10px 12px; font-size: 14px; line-height: 1.9; }
+.kh-money-box b { font-weight: 800; }
 /* عنوان صغير فوق أوقات الرحلة — chip أيقونة + نص */
 .ride-times-head { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 800; color: var(--muted); margin: 10px 0 2px; }
 
@@ -394,6 +398,12 @@ textarea:focus { outline: none; border-color: var(--navy); box-shadow: 0 0 0 3px
 .kh-live .dot { width: 10px; height: 10px; border-radius: 50%; background: #34d399; display: inline-block; animation: kh-pulse 1.4s ease-in-out infinite; }
 @keyframes kh-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 
+/* (v21) مؤشر «جاري البحث عن طلبات» على الرئيسية للكابتن — بيظهر بس
+   وهو متاح ومفيش شغل شغال معاه. نبض كهرماني. */
+.kh-searching { margin: 12px 0 4px; text-align: center; font-weight: 800; font-size: 15px; color: #fbbf24; animation: kh-pulse 1.2s ease-in-out infinite; }
+/* (v21) السطر الأبرز في صندوق فلوس الطلب — اللي يهم الكابتن في المرحلة دي */
+.kh-money-box .kh-money-main { font-size: 16px; }
+
 /* اللوحة الداكنة — السواق + الأدمن */
 .kh-dark { background: linear-gradient(180deg, #1e293b, var(--kh-navy)); color: #fff; border: 1px solid #334155; }
 .kh-dark h2, .kh-dark h3 { color: #fff; }
@@ -413,6 +423,7 @@ textarea:focus { outline: none; border-color: var(--navy); box-shadow: 0 0 0 3px
 .kh-dark .warn { background: #451a03; border-color: #92400e; color: #fde68a; }
 .kh-dark .ride-times { background: #0f172a; border-color: #334155; }
 .kh-dark .ride-times span { color: #cbd5e1; }
+.kh-dark .kh-money-box { background: #0f172a; border-color: #f59e0b; }
 .kh-dark .chat-msg.theirs { background: #f1f5f9; }
 .kh-dark .kh-veh { background: #0f172a; }
 .kh-dark .kh-veh button { color: #94a3b8; }

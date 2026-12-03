@@ -522,6 +522,8 @@ export default function App() {
   const [transferReasonOrder, setTransferReasonOrder] = useState<RestaurantOrder | null>(null)
   const [transferReason, setTransferReason] = useState('')
   const [transferNote, setTransferNote] = useState('')
+  // (v21) نافذة الإسناد التلقائي — بتظهر 3 ثواني وتختفي لوحدها
+  const [assignedPopup, setAssignedPopup] = useState<{ orderId: string; restaurantName: string; fee: number } | null>(null)
   const [cartOpen, setCartOpen] = useState(false)
   // وصف طلب الدليفري — "هاتلي إيه" (من أي محل/صيدلية/شخص)
   const [deliveryNote, setDeliveryNote] = useState('')
@@ -757,6 +759,11 @@ export default function App() {
   // (v19) طلبات مطاعم مسندة ليّا — عشان نعرف لو المطعم لغى واحد منها
   // وننبّه الكابتن (الحجز بيتفك).
   const myAssignedOrderIdsRef = useRef<Set<string>>(new Set())
+  // (v20) رنين صاحب المطعم عند وصول طلب جديد — طلبات شافها قبل كده +
+  // كبت أول تحميل (ولسه مطاعمي محملتش — الطلبات اللي موجودة أصلاً
+  // مترنّش).
+  const seenRestaurantOrderIdsRef = useRef<Set<string>>(new Set())
+  const firstRestaurantOrdersRef = useRef(true)
   function ring() {
     try {
       const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
@@ -1110,6 +1117,34 @@ export default function App() {
     }
     if (fresh.length > 0 && appRole === 'driver') ring()
   }, [state.rides, appRole])
+  // (v20) رنين عند وصول طلب مطعم جديد — صاحب المطعم فاتح التطبيق على
+  // تبويب «مطعمي». نفس نمط رنين الكابتن: أول تحميل مكبوت، واللي يظهر
+  // بعد كده بيرنّ + إشعار باسم العميل وتمن الأكل.
+  // (مطاعمي بتتحسب هنا من الرقم مش من myRestaurants — عشان myRestaurants
+  // متعرفة بعد التأثيرات دي في الملف، و TypeScript بيرفض استخدامها هنا.)
+  useEffect(() => {
+    // لسه قايمة المطاعم محملتش — متعتبرش ده أول تحميل، عشان الطلبات
+    // اللي موجودة أصلاً مترنّش أول ما المطاعم تتحمل.
+    if (state.restaurants.length === 0) return
+    const myPhone = toE164Phone(state.passenger?.phone ?? state.driver.phone ?? '') ?? null
+    const myIds = myPhone
+      ? new Set(state.restaurants.filter((r) => toE164Phone(r.ownerPhone) === myPhone).map((r) => r.id))
+      : new Set<string>()
+    const mine = state.restaurantOrders.filter((o) => myIds.has(o.restaurantId))
+    const prev = seenRestaurantOrderIdsRef.current
+    const fresh = mine.filter((o) => !prev.has(o.id))
+    seenRestaurantOrderIdsRef.current = new Set(mine.map((o) => o.id))
+    if (firstRestaurantOrdersRef.current) {
+      firstRestaurantOrdersRef.current = false
+      return
+    }
+    if (fresh.length === 0 || role !== 'restaurant') return
+    for (const o of fresh) {
+      showNotice(`🔔 طلب جديد 🍽️ — ${o.customerName} — ${o.restaurantName} — ${money(o.foodTotal)} (تمن الأكل)`)
+    }
+    ring()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.restaurantOrders, state.restaurants, role])
   // تنبيه لما الطرف التاني يلغي رحلة — العميل يعرف إن الكابتن لغى (والعكس) مع السبب
   useEffect(() => {
     const cancelled = state.rides.filter((r) => r.status === 'cancelled')
@@ -2287,8 +2322,10 @@ export default function App() {
       try {
         const ok = await claimOrder(target)
         if (ok) {
-          showNotice(`تم إسناد طلب مطعم ليك تلقائيًا 🍽️ — ${target.restaurantName} → ${target.address}`)
+          showNotice(`تم إسناد طلب مطعم ليك تلقائيًا 🍽️ — ${target.restaurantName} → ${target.address} — أجرتك ${money(target.deliveryFee)}`)
           ring()
+          // (v21) نافذة الإسناد — بتظهر 3 ثواني بس، والطلب بيفضل في القايمة تحت
+          setAssignedPopup({ orderId: target.id, restaurantName: target.restaurantName, fee: target.deliveryFee })
         }
         // لو فشل (اتاخد من كابتن تاني) — مفيش إعادة محاولة لنفس الطلب
       } finally {
@@ -2297,6 +2334,14 @@ export default function App() {
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appRole, state.driver.online, state.driver.workMode, state.driver.code, myCurrentRide, myActiveRestaurantOrder, state.restaurantOrders, state.restaurants, driverPos])
+
+  // (v21) نافذة الإسناد التلقائي بتختفي لوحدها بعد 3 ثواني — والضغطة
+  // عليها بتقفلها بدري. الطلب نفسه بيفضل في القايمة تحت على طول.
+  useEffect(() => {
+    if (!assignedPopup) return
+    const t = setTimeout(() => setAssignedPopup(null), 3000)
+    return () => clearTimeout(t)
+  }, [assignedPopup])
 
   // (v19) لو المطعم لغى طلب مسند ليّا — الحجز بيتفك والكابتن بيتنبّه.
   // (إلغاء المطعم بيسيب driverCode زي ما هو عمداً عشان الإلغاء يوصل
@@ -2365,8 +2410,65 @@ export default function App() {
     )
   }
 
+  /** (v20) صندوق حساب الفلوس في كروت طلبات المطاعم للكابتن — الكابتن
+   *  بيدفع للمطعم تمن الأكل بس، وأجرته هي أجرة التوصيل، وبيستلم من
+   *  العميل الأكل + التوصيل كاش.
+   *  (v21) العرض بقى على مراحل: قبل الحجز كل السطور (عشان يقرر)،
+   *  وبعد الإسناد «هتدفع للمطعم» أولاً وبوضوح، وبعد الاستلام
+   *  «هتستلم من العميل» أولاً وبوضوح. */
+  const driverOrderMoneyBox = (o: RestaurantOrder, stage: 'full' | 'assigned' | 'pickedUp' = 'full') => {
+    if (stage === 'assigned') {
+      return (
+        <div className="kh-money-box">
+          <div className="kh-money-main">💰 هتدفع للمطعم: <b>{money(o.foodTotal)}</b> (تمن الأكل)</div>
+          <div>🏍️ أجرتك (التوصيل): <b>{money(o.deliveryFee)}</b></div>
+        </div>
+      )
+    }
+    if (stage === 'pickedUp') {
+      return (
+        <div className="kh-money-box">
+          <div className="kh-money-main">💵 هتستلم من العميل: <b>{money(o.foodTotal + o.deliveryFee)}</b> (الأكل + التوصيل)</div>
+          <div>🏍️ منها أجرتك: <b>{money(o.deliveryFee)}</b></div>
+        </div>
+      )
+    }
+    return (
+      <div className="kh-money-box">
+        <div>💰 هتدفع للمطعم: <b>{money(o.foodTotal)}</b> (تمن الأكل)</div>
+        <div>🏍️ أجرتك (التوصيل): <b>{money(o.deliveryFee)}</b></div>
+        <div>💵 هتستلم من العميل: <b>{money(o.foodTotal + o.deliveryFee)}</b> (الأكل + التوصيل)</div>
+      </div>
+    )
+  }
+
   const driverView = (
     <div className="card kh-dark">
+      {/* (v21) الصفحة الرئيسية للكابتن بقت خريطة أولاً — موقعه الحي، ولو
+          فيه طلب مطعم شغال معاه بتظهر علامة المطعم (خضرا) وعنوان العميل
+          (حمرا) على نفس الخريطة. */}
+      {(() => {
+        const active = myActiveRestaurantOrder ?? null
+        const rest = active ? restaurantForOrder(active) : null
+        const pickup = active && rest && rest.lat != null && rest.lng != null
+          ? { lat: rest.lat, lng: rest.lng, label: rest.name }
+          : null
+        const destination = active && active.addressLat != null && active.addressLng != null
+          ? { lat: active.addressLat, lng: active.addressLng, label: active.address }
+          : null
+        return (
+          <div className="map-hero-full">
+            <MapView
+              height="45vh"
+              pickup={pickup}
+              destination={destination}
+              driver={driverPos ? { ...driverPos, label: 'أنت' } : null}
+              pickMode="view"
+              onPick={() => {}}
+            />
+          </div>
+        )
+      })()}
       <div className="kh-drv-head">
         <div>
           <span className="lbl">لوحة عمل السائقين 🛺</span>
@@ -2405,6 +2507,11 @@ export default function App() {
           <div className="val green">{money(driverToday.commission)}</div>
         </div>
       </div>
+      {/* (v21) مؤشر البحث — متاح ومفيش رحلة ولا طلب مطعم شغال معاه
+          دلوقتي. مؤشر بس، مش زرار. */}
+      {state.driver.online && !myCurrentRide && !myActiveRestaurantOrder && (
+        <div className="kh-searching">🔍 جاري البحث عن طلبات…</div>
+      )}
       <div className="kh-sec-head"><h3>طلبات المشاوير الواردة حالياً</h3></div>
       {state.driver.online && (state.driver.currentLat == null || state.driver.currentLng == null) && (
         <p className="warn">⚠️ موقعك مش واصل — شغّل الـ GPS عشان المسافات والطلبات تظهر صح.</p>
@@ -2424,8 +2531,9 @@ export default function App() {
               {state.restaurantOrders.filter((o) => o.status === 'ready' && !o.driverCode).length === 0 && <p className="muted">مفيش طلبات مطاعم جاهزة دلوقتي.</p>}
               {state.restaurantOrders.filter((o) => o.status === 'ready' && !o.driverCode).map((o) => (
                 <div key={o.id} className="ride">
-                  <b>{o.id}</b> — {o.restaurantName} → {o.address} — أجرة التوصيل: <b>{money(o.deliveryFee)}</b> (كاش من العميل 💵)
-                  <br />{o.items.map((i) => `${i.name} × ${i.qty}`).join('، ')}
+                  <b>{o.id}</b> — {o.restaurantName} → {o.address}
+                  {driverOrderMoneyBox(o, 'full')}
+                  {o.items.map((i) => `${i.name} × ${i.qty}`).join('، ')}
                   {driverRestaurantLoc(o)}
                   {driverCustomerLoc(o)}
                   <br /><button className="btn" onClick={() => void claimOrderClick(o)}>هوصّل الطلب ده {state.driver.vehicleType === 'tuk-tuk' ? '🛺' : '🏍️'}</button>
@@ -2438,8 +2546,9 @@ export default function App() {
               لما الطلب يبقى جاهز؛ وقايمة ⋮ فيها تحويل الطلب لكابتن تاني. */}
           {state.restaurantOrders.filter((o) => o.driverCode === state.driver.code && CLAIMABLE_RESTAURANT_STATUSES.includes(o.status)).map((o) => (
             <div key={o.id} className="ride">
-              <b>{o.id}</b> — {o.restaurantName} → {o.address} — أجرة التوصيل: <b>{money(o.deliveryFee)}</b> (كاش من العميل 💵)
-              <br />{o.items.map((i) => `${i.name} × ${i.qty}`).join('، ')}
+              <b>{o.id}</b> — {o.restaurantName} → {o.address}
+              {driverOrderMoneyBox(o, 'assigned')}
+              {o.items.map((i) => `${i.name} × ${i.qty}`).join('، ')}
               <br /><b>{o.status === 'ready' ? '✅ الطلب جاهز — روح استلمه' : '🍽️ طلب مطعم بيتجهز — اتجه للمطعم'}</b>
               {driverRestaurantLoc(o)}
               {driverCustomerLoc(o)}
@@ -2450,8 +2559,9 @@ export default function App() {
           ))}
           {state.restaurantOrders.filter((o) => o.status === 'picked_up' && o.driverCode === state.driver.code).map((o) => (
             <div key={o.id} className="ride">
-              <b>{o.id}</b> — {o.restaurantName} → {o.address} — {money(o.foodTotal + o.deliveryFee)} (كاش 💵)
-              <br />{o.customerName} — <a className="call-icon-btn" href={`tel:${o.customerPhone}`} aria-label="اتصل بالعميل"><IconPhone /></a>
+              <b>{o.id}</b> — {o.restaurantName} → {o.address}
+              {driverOrderMoneyBox(o, 'pickedUp')}
+              {o.customerName} — <a className="call-icon-btn" href={`tel:${o.customerPhone}`} aria-label="اتصل بالعميل"><IconPhone /></a>
               {driverRestaurantLoc(o)}
               {driverCustomerLoc(o)}
               <br /><button className="btn" onClick={() => void updateRestaurantOrder(o.id, { status: 'delivered' })}>تم التوصيل ✅ — استلمت الكاش</button>
@@ -2526,6 +2636,16 @@ export default function App() {
           <p className="muted request-time">وقت الطلب: {fmtTime(r.createdAt)}</p>
         </div>
       ))}
+      {/* (v21) نافذة الإسناد التلقائي — 3 ثواني وتختفي لوحدها، والضغطة
+          عليها بتقفلها بدري. بتظهر بس على الإسناد التلقائي مش اليدوي. */}
+      {assignedPopup && (
+        <div className="notice-overlay" onClick={() => setAssignedPopup(null)}>
+          <div className="notice-modal" onClick={(e) => e.stopPropagation()}>
+            <p>🍽️ طلب جديد!<br />{assignedPopup.restaurantName}<br />أجرتك: <b>{money(assignedPopup.fee)}</b></p>
+            <button className="btn" onClick={() => setAssignedPopup(null)}>تمام</button>
+          </div>
+        </div>
+      )}
     </div>
   )
 
@@ -3229,6 +3349,7 @@ export default function App() {
                   <span className="kh-status">{RESTAURANT_ORDER_LABELS[o.status]}</span>
                   <div className="muted">{o.customerName} — {o.customerPhone} — {o.address}</div>
                   <div className="muted">{o.items.map((i) => `${i.name} × ${i.qty}`).join('، ')}</div>
+                  {o.status !== 'cancelled' && <div className="muted">💰 هتستلم من الكابتن: <b>{money(o.foodTotal)}</b> (تمن الأكل)</div>}
                   {o.note ? <div className="muted">ملاحظات: {o.note}</div> : null}
                   <div className="row">
                     {/* (v19) مفيش تأكيد — الطلب بيتجهز من أول ثانية، وزرار المطعم
