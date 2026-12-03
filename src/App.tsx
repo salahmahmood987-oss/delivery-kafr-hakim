@@ -91,6 +91,19 @@ function distanceKm(a: { lat: number; lng: number }, b: { lat: number; lng: numb
   return Math.round(2 * R * Math.asin(Math.sqrt(h)) * 10) / 10
 }
 
+/** المسافة بالمتر بين نقطتين (من غير تقريب) — لبوابة «تم التوصيل»
+ *  (v24): الزرار مبيتفتحش غير لما الكابتن يبقى على بعد 200 متر أو أقل
+ *  من مكان العميل. */
+function distanceM(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const R = 6371000
+  const dLat = ((b.lat - a.lat) * Math.PI) / 180
+  const dLng = ((b.lng - a.lng) * Math.PI) / 180
+  const la1 = (a.lat * Math.PI) / 180
+  const la2 = (b.lat * Math.PI) / 180
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(la1) * Math.cos(la2) * Math.sin(dLng / 2) ** 2
+  return 2 * R * Math.asin(Math.sqrt(h))
+}
+
 function fmtTime(ts: number | null | undefined): string {
   if (!ts) return '—'
   return new Date(ts).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })
@@ -536,6 +549,9 @@ export default function App() {
   const [restaurantCategoryFilter, setRestaurantCategoryFilter] = useState<'all' | RestaurantCategory>('all')
   const [cart, setCart] = useState<Record<string, number>>({})
   const [orderNote, setOrderNote] = useState('')
+  // (v24) رقم الشقة والدور — اختياري، بيكتبه العميل عند طلب الأكل
+  const [orderApartment, setOrderApartment] = useState('')
+  const [orderFloor, setOrderFloor] = useState('')
   const [orderBusy, setOrderBusy] = useState(false)
   // إدارة المطاعم (الأدمن يضيف مطعم، وصاحب المطعم يضيف أصناف)
   const [newRestaurantName, setNewRestaurantName] = useState('')
@@ -2463,6 +2479,15 @@ export default function App() {
     return d.length >= 2 ? d.slice(-2) : d
   }
 
+  /** (v24) سطر الشقة والدور — بيعرض اللي موجود بس؛ null لو مفيش حاجة
+   *  (طلبات قديمة قبل v24)، والسطر بيختفي من العرض. */
+  const orderApartmentLine = (o: RestaurantOrder): string | null => {
+    const a = (o.apartment || '').trim()
+    const f = (o.floor || '').trim()
+    if (!a && !f) return null
+    return `🏢 ${a ? `شقة ${a}` : ''}${a && f ? ' — ' : ''}${f ? `الدور ${f}` : ''}`
+  }
+
   const driverOrderMoneyBox = (o: RestaurantOrder, stage: 'full' | 'assigned' | 'pickedUp' = 'full') => {
     if (stage === 'assigned') {
       return (
@@ -2502,6 +2527,13 @@ export default function App() {
       : o.status === 'picked_up'
         ? <span className="kh-ready-badge">تم الاستلام ✅</span>
         : <span className="kh-prep-badge">بيتجهز</span>
+    // (v24) بوابة «تم التوصيل»: المسافة الحية لمكان العميل بالمتر —
+    // الزرار مبيتفتحش غير على بعد 200 متر أو أقل. fail-open: من غير
+    // إحداثيات عميل أو من غير GPS عند الكابتن، الزرار شغال زي ما هو
+    // عشان طلب حقيقي ميتعطلش أبداً.
+    const custPos = o.addressLat != null && o.addressLng != null ? { lat: o.addressLat, lng: o.addressLng } : null
+    const distToCustomerM = custPos && driverPos ? distanceM(driverPos, custPos) : null
+    const deliveredBlocked = distToCustomerM != null && distToCustomerM > 200
     return (
       <div key={o.id} className="kh-order-sheet">
         <div className="sheet-handle" />
@@ -2531,6 +2563,7 @@ export default function App() {
         <div style={{ marginTop: 8 }}>
           {o.customerName} — <a className="call-icon-btn" href={`tel:${o.customerPhone}`} aria-label="اتصل بالعميل"><IconPhone /></a>
         </div>
+        {orderApartmentLine(o) ? <div className="muted">{orderApartmentLine(o)}</div> : null}
         <button type="button" className="kh-items-toggle" onClick={toggleItems} aria-expanded={expanded}>
           <span aria-hidden>{expanded ? '⌃' : '⌄'}</span> {o.items.length} أصناف
         </button>
@@ -2550,7 +2583,12 @@ export default function App() {
           <button className="kh-black-btn" onClick={() => void updateRestaurantOrder(o.id, { status: 'picked_up' })}>تأكيد الاستلام</button>
         )}
         {stage === 'pickedUp' && (
-          <button className="kh-black-btn" onClick={() => void updateRestaurantOrder(o.id, { status: 'delivered' })}>تم التوصيل ✅ — استلمت الكاش</button>
+          <>
+            <button className="kh-black-btn" disabled={deliveredBlocked} onClick={() => void updateRestaurantOrder(o.id, { status: 'delivered' })}>تم التوصيل ✅ — استلمت الكاش</button>
+            {deliveredBlocked && custPos && driverPos && (
+              <p className="warn">📍 لازم توصل لمكان العميل الأول — على بعد {distToCustomerM < 1000 ? `${Math.round(distToCustomerM)} متر` : `${distanceKm(driverPos, custPos)} كم`} منك</p>
+            )}
+          </>
         )}
         {stage === 'claimable' && (
           <button className="btn" onClick={() => void claimOrderClick(o)}>هوصّل الطلب ده {state.driver.vehicleType === 'tuk-tuk' ? '🛺' : '🏍️'}</button>
@@ -3140,6 +3178,9 @@ export default function App() {
       address: destination.label,
       addressLat: destination.lat,
       addressLng: destination.lng,
+      // (v24) رقم الشقة والدور — اختياري، فاضي = null والسطر بيختفي.
+      apartment: orderApartment.trim() || null,
+      floor: orderFloor.trim() || null,
       note: orderNote.trim() || null,
       // (v19) الطلب بيتجهز من أول ثانية — مفيش خطوة تأكيد (المطعم بيشتغل
       // على أي طلب يوصله فوراً)؛ 'new'/'confirmed' حالات قديمة بس.
@@ -3159,6 +3200,8 @@ export default function App() {
       await createRestaurantOrder(order)
       setCart({})
       setOrderNote('')
+      setOrderApartment('')
+      setOrderFloor('')
       setSelectedRestaurantId(null)
       // (v6) اقفل مودال المنيو ودرج السلة بعد نجاح الطلب
       setMenuModalOpen(false)
@@ -3256,6 +3299,11 @@ export default function App() {
                 </div>
               </div>
               <input placeholder="ملاحظات للمطعم (اختياري)" value={orderNote} onChange={(e) => setOrderNote(e.target.value)} />
+              {/* (v24) رقم الشقة والدور — اختياري، عشان الكابتن يوصل للباب الصح */}
+              <div className="row">
+                <input style={{ flex: 1, minWidth: 120 }} placeholder="رقم الشقة (اختياري)" value={orderApartment} onChange={(e) => setOrderApartment(e.target.value)} />
+                <input style={{ flex: 1, minWidth: 120 }} placeholder="الدور (اختياري)" value={orderFloor} onChange={(e) => setOrderFloor(e.target.value)} />
+              </div>
             </div>
           )}
         </div>
@@ -3298,6 +3346,11 @@ export default function App() {
                 </div>
               </div>
               <input placeholder="ملاحظات للمطعم (اختياري)" value={orderNote} onChange={(e) => setOrderNote(e.target.value)} />
+              {/* (v24) رقم الشقة والدور — اختياري، عشان الكابتن يوصل للباب الصح */}
+              <div className="row">
+                <input style={{ flex: 1, minWidth: 120 }} placeholder="رقم الشقة (اختياري)" value={orderApartment} onChange={(e) => setOrderApartment(e.target.value)} />
+                <input style={{ flex: 1, minWidth: 120 }} placeholder="الدور (اختياري)" value={orderFloor} onChange={(e) => setOrderFloor(e.target.value)} />
+              </div>
             </div>
           )}
         </div>
@@ -3456,6 +3509,7 @@ export default function App() {
                   <div><span className="kh-window-code">🪟 شباك {orderPickupCode(o)}</span> <span className="muted">طلب #{orderDisplayNo(o)}</span></div>
                   <span className="kh-status">{RESTAURANT_ORDER_LABELS[o.status]}</span>
                   <div className="muted">{o.customerName} — {o.customerPhone} — {o.address}</div>
+                  {orderApartmentLine(o) ? <div className="muted">{orderApartmentLine(o)}</div> : null}
                   <div className="muted">{o.items.map((i) => `${i.name} × ${i.qty}`).join('، ')}</div>
                   {o.status !== 'cancelled' && <div className="muted">💰 هتستلم من الكابتن: <b>{money(o.foodTotal)}</b> (تمن الأكل)</div>}
                   {o.note ? <div className="muted">ملاحظات: {o.note}</div> : null}
@@ -3495,6 +3549,7 @@ export default function App() {
             <div className="kh-ord-top"><b>طلب #{orderDisplayNo(o)} — {o.restaurantName}</b><span className="kh-ord-price">{money(o.foodTotal + o.deliveryFee)}</span></div>
             <span className="kh-status">{RESTAURANT_ORDER_LABELS[o.status]}</span>
             <div className="muted">{o.items.map((i) => `${i.name} × ${i.qty}`).join('، ')} — التوصيل: {o.address}</div>
+            {orderApartmentLine(o) ? <div className="muted">{orderApartmentLine(o)}</div> : null}
             {o.driverName ? <div className="muted">الكابتن: {o.driverName} — <a className="phone-chip" href={`tel:${o.driverPhone}`}><IconPhone /> {o.driverPhone}</a></div> : null}
           </div>
         </div>

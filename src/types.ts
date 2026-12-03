@@ -275,6 +275,11 @@ export interface RestaurantOrder {
   address: string
   addressLat: number | null
   addressLng: number | null
+  /** رقم الشقة (اختياري — v24) — بيكتبه العميل عند الطلب، وبيظهر
+   *  للكابتن والمطعم عشان يوصلوا للباب الصح. */
+  apartment: string | null
+  /** الدور/الطابق (اختياري — v24) */
+  floor: string | null
   /** ملاحظات العميل للمطعم */
   note: string | null
   status: RestaurantOrderStatus

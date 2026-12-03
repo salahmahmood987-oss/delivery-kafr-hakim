@@ -846,6 +846,9 @@ function normalizeRestaurantOrder(id: string, data: Record<string, unknown>): Re
     address: d.address ?? '',
     addressLat: d.addressLat ?? null,
     addressLng: d.addressLng ?? null,
+    // (v24) طلبات قديمة ملهاش شقة/دور — null والسطر بيختفي من العرض.
+    apartment: d.apartment ?? null,
+    floor: d.floor ?? null,
     note: d.note ?? null,
     status: d.status ?? 'new',
     driverCode: d.driverCode ?? null,

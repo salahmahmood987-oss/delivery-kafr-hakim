@@ -540,5 +540,7 @@ textarea:focus { outline: none; border-color: var(--navy); box-shadow: 0 0 0 3px
 .kh-order-item:last-child { border-bottom: none; }
 .kh-black-btn { width: 100%; background: #0f172a; color: #fff; border: none; border-radius: 999px; padding: 16px; font-size: 18px; font-weight: 800; margin-top: 14px; cursor: pointer; font-family: inherit; }
 .kh-black-btn:active { transform: scale(0.99); }
+/* (v24) زرار «تم التوصيل» المقفول بالبوابة الجغرافية — باهت وواضح إنه مش شغال */
+.kh-black-btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
 /* (v22) كود الشباك — آخر رقمين من رقم الطلب، الكابتن بيقوله للمطعم */
 .kh-window-code { display: inline-flex; align-items: center; gap: 4px; background: #fef3c7; color: #92400e; border-radius: 999px; padding: 6px 12px; font-weight: 900; font-size: 16px; }
