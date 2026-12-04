@@ -23,6 +23,9 @@ export interface NavRoute {
   steps: NavStep[]
   /** طول الطريق كله بالمتر (من OSRM) */
   totalM: number
+  /** (v33) مدة الطريق كلها بالثواني (من OSRM) — 0 لو مش متوفرة.
+   *  بتتستخدم للوقت المتوقع في الشيت بدل الخط المستقيم. */
+  durationS: number
 }
 
 export interface NextManeuver {
@@ -33,6 +36,9 @@ export interface NextManeuver {
   /** المسافة المتبقية بالمتر لحد الهدف */
   remainingM: number
   arrived: boolean
+  /** (v33-د) الكابتن ماشي عكس اتجاه الطريق أو المناورة الجاية وراه —
+   *  يعتبر خارج الطريق ويستدعي إعادة توجيه. */
+  offRoute: boolean
 }
 
 const OSRM_BASE = 'https://router.project-osrm.org/route/v1/driving'
@@ -104,7 +110,12 @@ export async function fetchOsrmRoute(
         endIdx,
       })
     }
-    return { points, steps, totalM: typeof route.distance === 'number' ? route.distance : 0 }
+    return {
+      points,
+      steps,
+      totalM: typeof route.distance === 'number' ? route.distance : 0,
+      durationS: typeof route.duration === 'number' ? route.duration : 0,
+    }
   } catch {
     return null
   }
@@ -172,8 +183,55 @@ function maneuverArabic(step: NavStep): { arrow: string; verb: string } {
   }
 }
 
-/** المناورة الجاية من موقع الكابتن الحي — null لو مفيش طريق/خطوات. */
-export function nextManeuver(route: NavRoute, pos: { lat: number; lng: number }): NextManeuver | null {
+/** (v33-د) اتجاه السير بالدرجات (0 = شمال) بين نقطتين. */
+export function bearingDeg(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const dLng = ((b.lng - a.lng) * Math.PI) / 180
+  const la1 = (a.lat * Math.PI) / 180
+  const la2 = (b.lat * Math.PI) / 180
+  const y = Math.sin(dLng) * Math.cos(la2)
+  const x = Math.cos(la1) * Math.sin(la2) - Math.sin(la1) * Math.cos(la2) * Math.cos(dLng)
+  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360
+}
+
+/** (v33-د) أصغر فرق زاوي بالدرجات بين اتجاهين (0-180). */
+function angleDiffDeg(a: number, b: number): number {
+  const d = Math.abs(a - b) % 360
+  return d > 180 ? 360 - d : d
+}
+
+/** (v33-د) أقرب مسافة بالمتر من نقطة للبولي لاين — مسافة عمودية للقطع
+ *  (مش للرؤوس بس) على إسقاط محلي بالمتر حوالين النقطة. */
+export function distanceToPolylineM(points: { lat: number; lng: number }[], pos: { lat: number; lng: number }): number {
+  if (points.length === 0) return Infinity
+  const kx = 111320 * Math.cos((pos.lat * Math.PI) / 180)
+  const ky = 110540
+  const toXY = (p: { lat: number; lng: number }) => ({ x: (p.lng - pos.lng) * kx, y: (p.lat - pos.lat) * ky })
+  let best = Infinity
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = toXY(points[i])
+    const b = toXY(points[i + 1])
+    const dx = b.x - a.x
+    const dy = b.y - a.y
+    const len2 = dx * dx + dy * dy
+    let t = len2 === 0 ? 0 : (-(a.x * dx) - a.y * dy) / len2
+    t = Math.max(0, Math.min(1, t))
+    const cx = a.x + t * dx
+    const cy = a.y + t * dy
+    best = Math.min(best, Math.hypot(cx, cy))
+  }
+  const last = toXY(points[points.length - 1])
+  best = Math.min(best, Math.hypot(last.x, last.y))
+  return best
+}
+
+/** المناورة الجاية من موقع الكابتن الحي — null لو مفيش طريق/خطوات.
+ *  (v33-د) headingDeg = اتجاه سير الكابتن (آخر نقطتين GPS)؛ لو موجود:
+ *  ماشي عكس اتجاه الطريق، أو المناورة الجاية وراه → offRoute: true. */
+export function nextManeuver(
+  route: NavRoute,
+  pos: { lat: number; lng: number },
+  headingDeg?: number | null,
+): NextManeuver | null {
   if (route.points.length < 2 || route.steps.length === 0) return null
   const nearIdx = nearestRouteIndex(route.points, pos)
   const remainingM = Math.max(0, route.totalM - pathLengthM(route.points, 0, nearIdx))
@@ -184,17 +242,35 @@ export function nextManeuver(route: NavRoute, pos: { lat: number; lng: number })
   })
   const curStep = route.steps[cur]
   const nextStep = route.steps[cur + 1] ?? null
+  // (v33-د) خارج الطريق حسب اتجاه السير — بس برّه منطقة الوصول (80 متر)،
+  // وبحارس 20 متر لنقطة المناورة (الاتجاه ليها من قريب مش دقيق).
+  let offRoute = false
+  if (headingDeg != null && remainingM > 80) {
+    const aheadIdx = Math.min(nearIdx + 3, route.points.length - 1)
+    const behindIdx = Math.max(nearIdx - 3, 0)
+    if (aheadIdx !== behindIdx) {
+      const routeBearing = bearingDeg(route.points[behindIdx], route.points[aheadIdx])
+      if (angleDiffDeg(headingDeg, routeBearing) > 90) offRoute = true
+    }
+    if (!offRoute && nextStep) {
+      const manPoint = route.points[nextStep.startIdx]
+      if (haversineM(pos, manPoint) > 20) {
+        const toMan = bearingDeg(pos, manPoint)
+        if (angleDiffDeg(headingDeg, toMan) > 90) offRoute = true
+      }
+    }
+  }
   // قرب الوصول: مفيش خطوة بعد الحالية، أو الخطوة الجاية هي الوصول
   if (!nextStep || nextStep.type === 'arrive') {
     if (remainingM <= 80) {
-      return { arrow: '🏁', text: 'وصلت لوجهتك', distM: remainingM, remainingM, arrived: true }
+      return { arrow: '🏁', text: 'وصلت لوجهتك', distM: remainingM, remainingM, arrived: true, offRoute: false }
     }
-    return { arrow: '⬆️', text: 'كمّل على طول', distM: remainingM, remainingM, arrived: false }
+    return { arrow: '⬆️', text: 'كمّل على طول', distM: remainingM, remainingM, arrived: false, offRoute }
   }
   const distToEnd = pathLengthM(route.points, nearIdx, curStep.endIdx)
   const m = maneuverArabic(nextStep)
   const text = nextStep.name ? `${m.verb} — ${nextStep.name}` : m.verb
-  return { arrow: m.arrow, text, distM: distToEnd, remainingM, arrived: false }
+  return { arrow: m.arrow, text, distM: distToEnd, remainingM, arrived: false, offRoute }
 }
 
 /** تنسيق مسافة للافتة: أقل من 15 متر «الآن»، أقل من كيلو بالمتر، غير كده بالكيلو.

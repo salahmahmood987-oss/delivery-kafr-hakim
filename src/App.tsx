@@ -5,7 +5,7 @@ import { Directory, Filesystem } from '@capacitor/filesystem'
 import { FileOpener } from '@capacitor-community/file-opener'
 import MapView from './MapView'
 import type { MapMode } from './MapView'
-import { fetchOsrmRoute, formatNavDistance, nextManeuver } from './nav'
+import { bearingDeg, distanceToPolylineM, fetchOsrmRoute, formatNavDistance, nextManeuver } from './nav'
 import type { NavRoute } from './nav'
 import { IconBack, IconBell, IconChat, IconCheck, IconDriver, IconEdit, IconHistory, IconList, IconMic, IconMicOff, IconNav, IconPhone, IconPhoneOff, IconPin, IconSettings, IconShield, IconSwap, IconTrash, IconUser, IconVolume, IconWallet } from './icons'
 import logoUrl from './assets/icon-1024.png'
@@ -512,6 +512,14 @@ function RestaurantLocationEditor(props: {
   )
 }
 
+/** (v33) رقم طلب للعرض من رقم/معرّف — نفس بديل الشيت للطلبات القديمة
+ *  (آخر 4 أرقام، زي 7551). على مستوى الموديول عشان يتنده من أي حتة
+ *  من غير TDZ — البلاغات بتتبعت من هندلرات قبل تعريف orderDisplayNo. */
+function displayNoFor(orderNo: string | null | undefined, id: string): string {
+  const d = (orderNo || '').replace(/\D/g, '') || (id || '').replace(/\D/g, '')
+  return d.length > 4 ? d.slice(-4) : d || id
+}
+
 export default function App() {
   const [state, setState] = useState<AppState>(() => loadState())
   const [role, setRole] = useState<Role>(() => {
@@ -660,6 +668,11 @@ export default function App() {
   const [navRoute, setNavRoute] = useState<NavRoute | null>(null)
   const [navLoading, setNavLoading] = useState(false)
   const [navOffFor, setNavOffFor] = useState<string | null>(null)
+  // (v33-د) إعادة التوجيه: navRerouting = بنجلب طريق جديد بعد خروج عن الطريق؛
+  // navHeading = اتجاه سير الكابتن (آخر نقطتين GPS) للمناورة حسب الاتجاه.
+  const [navRerouting, setNavRerouting] = useState(false)
+  const [navHeading, setNavHeading] = useState<number | null>(null)
+  const navPrevPosRef = useRef<{ lat: number; lng: number } | null>(null)
   const [navNonce, setNavNonce] = useState(0)
   const navFetchedKeyRef = useRef<string | null>(null)
   const navLastFetchPosRef = useRef<{ lat: number; lng: number } | null>(null)
@@ -686,6 +699,11 @@ export default function App() {
   // (v26) مسودة شيت العنوان — null = الشيت مقفول. بتتعبى عند الفتح
   // (من العنوان الحالي أو من النقطة الجديدة)، وبتتثبت عند الحفظ.
   const [addrDraft, setAddrDraft] = useState<{ street: string; building: string; apartment: string; floor: string; landmark: string } | null>(null)
+  // (v33) خطوة عنوان التوصيل في شيك-أوت المطعم — بتتفتح لما يدوس «اطلب»:
+  // عنوان محفوظ متعلم عليه، أو عنوان جديد (دبوس على الخريطة + يدوي).
+  const [foodAddrOpen, setFoodAddrOpen] = useState(false)
+  const [foodAddrChoice, setFoodAddrChoice] = useState<'saved' | 'new'>('saved')
+  const [foodAddrPin, setFoodAddrPin] = useState<{ lat: number; lng: number } | null>(null)
   // (v26) العنوان المحفوظ اتطبق مرة واحدة في الجلسة دي؟ — عشان ميرجعش
   // يكتب فوق عنوان اختاره العميل بنفسه بعد ما يفتح التطبيق.
   const savedAddrAppliedRef = useRef(false)
@@ -2619,14 +2637,14 @@ export default function App() {
         reporterName: mySupportName,
         kind: 'order',
         orderId: o.id,
-        orderNo: o.orderNo,
+        orderNo: displayNoFor(o.orderNo, o.id),
         orderKind: 'restaurant',
         stage: fromSupport.stage,
         problemKey: reason,
         problemLabel: reason,
       })
       if (id) {
-        await sendSupportMessage({ phone: mySupportPhone, role: 'driver', name: mySupportName, sender: 'customer', text: `🎧 بلاغ جديد: ${reason} — طلب #${o.orderNo}` })
+        await sendSupportMessage({ phone: mySupportPhone, role: 'driver', name: mySupportName, sender: 'customer', text: `🎧 بلاغ جديد: ${reason} — طلب #${displayNoFor(o.orderNo, o.id)}` })
       }
       showNotice('تم تحويل الطلب ✅')
       setSupportMenu({ view: 'current' })
@@ -2674,14 +2692,14 @@ export default function App() {
           reporterName: mySupportName,
           kind: 'order',
           orderId: o.id,
-          orderNo: o.orderNo,
+          orderNo: displayNoFor(o.orderNo, o.id),
           orderKind: 'restaurant',
           stage,
           problemKey: reason,
           problemLabel: reason,
         })
         if (id) {
-          await sendSupportMessage({ phone: mySupportPhone, role: 'driver', name: mySupportName, sender: 'customer', text: `🎧 بلاغ جديد: ${reason} — طلب #${o.orderNo}` })
+          await sendSupportMessage({ phone: mySupportPhone, role: 'driver', name: mySupportName, sender: 'customer', text: `🎧 بلاغ جديد: ${reason} — طلب #${displayNoFor(o.orderNo, o.id)}` })
         }
       }
       showNotice('تم تحويل الطلب ✅')
@@ -2798,7 +2816,14 @@ export default function App() {
     if (rest.lat == null || rest.lng == null) {
       return <div className="muted">📍 {rest.address} — موقع المطعم لسه متحددش على الخريطة.</div>
     }
-    const dist = driverPos ? distanceKm(driverPos, { lat: rest.lat, lng: rest.lng }) : null
+    // (v33) الملاحة شغالة على نفس الطلب ولسه قبل الاستلام؟ المسافة من الطريق
+    // المتبقي مش الخط المستقيم (نفس الهدف اللي اللافتة بتعرضه).
+    const roadM = o.status !== 'picked_up' ? navRemainingMFor(o) : null
+    const dist = roadM != null
+      ? Math.round((roadM / 1000) * 10) / 10
+      : driverPos
+        ? distanceKm(driverPos, { lat: rest.lat, lng: rest.lng })
+        : null
     return (
       <div>
         <div className="muted">📍 {rest.name} — {rest.address}{dist != null ? ` — على بعد ${dist} كم منك` : ''}</div>
@@ -2815,7 +2840,13 @@ export default function App() {
     if (o.addressLat == null || o.addressLng == null) {
       return <div className="muted">📍 عنوان العميل: {o.address} — من غير إحداثيات على الخريطة.</div>
     }
-    const dist = driverPos ? distanceKm(driverPos, { lat: o.addressLat, lng: o.addressLng }) : null
+    // (v33) الملاحة شغالة على نفس الطلب بعد الاستلام؟ المسافة من الطريق المتبقي.
+    const roadM = o.status === 'picked_up' ? navRemainingMFor(o) : null
+    const dist = roadM != null
+      ? Math.round((roadM / 1000) * 10) / 10
+      : driverPos
+        ? distanceKm(driverPos, { lat: o.addressLat, lng: o.addressLng })
+        : null
     return (
       <div>
         <div className="muted">📍 عنوان العميل: {o.address}{dist != null ? ` — على بعد ${dist} كم منك` : ''}</div>
@@ -2846,14 +2877,32 @@ export default function App() {
 
   /** (v22) وقت الوصول المتوقع بالدقايق — من مكان الكابتن الحي للمحطة
    *  الجاية: المطعم قبل الاستلام، وعنوان العميل بعد الاستلام. سرعة
-   *  المدينة ~25 كم/س، وبحد أدنى دقيقة واحدة. null لو مفيش إحداثيات. */
+   *  المدينة ~25 كم/س، وبحد أدنى دقيقة واحدة. null لو مفيش إحداثيات.
+   *  (v33) لما الملاحة شغالة على نفس الطلب: الوقت من الطريق الحقيقي
+   *  مش الخط المستقيم — مدة OSRM متناسبة مع المتبقي، وإلا المتبقي على
+   *  سرعة 25 كم/س. من غير طريق نشط، الحساب القديم زي ما هو. */
   const orderEtaMinutes = (o: RestaurantOrder): number | null => {
+    const roadM = navRemainingMFor(o)
+    if (roadM != null) {
+      if (navRoute && navRoute.durationS > 0 && navRoute.totalM > 0) {
+        return Math.max(1, Math.round(((navRoute.durationS * roadM) / navRoute.totalM) / 60))
+      }
+      return Math.max(1, Math.round((roadM / 1000 / 25) * 60))
+    }
     const rest = restaurantForOrder(o)
     const target = o.status === 'picked_up'
       ? (o.addressLat != null && o.addressLng != null ? { lat: o.addressLat, lng: o.addressLng } : null)
       : (rest && rest.lat != null && rest.lng != null ? { lat: rest.lat, lng: rest.lng } : null)
     if (!driverPos || !target) return null
     return Math.max(1, Math.round((distanceKm(driverPos, target) / 25) * 60))
+  }
+
+  /** (v33) صياغة الوقت بالعربي الصح: 1 «دقيقة»، 2 «دقيقتين»، غير كده «N دقيقة». */
+  const etaLabel = (eta: number | null): string | null => {
+    if (eta == null) return null
+    if (eta === 1) return 'الوصول بعد دقيقة'
+    if (eta === 2) return 'الوصول بعد دقيقتين'
+    return `الوصول بعد ${eta} دقيقة`
   }
 
   /** (v32) هدف الملاحة للكابتن — من الطلب النشط (مسند أو مستلم) لما
@@ -2912,6 +2961,8 @@ export default function App() {
       void fetchOsrmRoute(from, target.to).then((route) => {
         if (navReqIdRef.current !== reqId) return
         setNavLoading(false)
+        // (v33-د) أي نتيجة جلب — نجاح أو فشل — بتنهي حالة إعادة التوجيه.
+        setNavRerouting(false)
         if (route) {
           navFetchedKeyRef.current = target.key
           navLastFetchPosRef.current = from
@@ -2927,11 +2978,50 @@ export default function App() {
   }, [navTarget, driverPos?.lat, driverPos?.lng, navOffFor, navNonce])
 
   /** (v32) المناورة الجاية من موقع الكابتن الحي — بتتحسب من جديد مع
-   *  كل تحديث GPS وكل طريق جديد. */
+   *  كل تحديث GPS وكل طريق جديد. (v33-د) باتجاه السير عشان المناورة
+   *  تبقى اللي قدّامه مش اللي وراه. */
   const navNext = useMemo(
-    () => (navRoute && driverPos ? nextManeuver(navRoute, driverPos) : null),
-    [navRoute, driverPos?.lat, driverPos?.lng],
+    () => (navRoute && driverPos ? nextManeuver(navRoute, driverPos, navHeading) : null),
+    [navRoute, driverPos?.lat, driverPos?.lng, navHeading],
   )
+
+  /** (v33-د) اتجاه سير الكابتن — من آخر نقطتين GPS: لو اتحرك أكتر من
+   *  10 متر بين تحديثين، الاتجاه بيتحدّث؛ ولو واقف أو الاهتزاز أقل من
+   *  كده، الاتجاه القديم بيفضل (مش بيتحسب من نقطة شبه ثابتة). */
+  useEffect(() => {
+    if (!driverPos) return
+    const prev = navPrevPosRef.current
+    if (prev) {
+      const movedM = distanceM(prev, driverPos)
+      if (movedM > 10) {
+        setNavHeading(bearingDeg(prev, driverPos))
+      }
+    }
+    navPrevPosRef.current = { lat: driverPos.lat, lng: driverPos.lng }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [driverPos?.lat, driverPos?.lng])
+
+  /** (v33-د) كشف الخروج عن الطريق — إعادة توجيه فورية زي جوجل:
+   *  لو الكابتن بعد أكتر من ~50 متر عن البولي لاين، أو المناورة الجاية
+   *  بقت ورا اتجاه سيره (navNext.offRoute)، بنجلب طريق جديد فوراً من
+   *  مكانه الحالي — تجاوز قاعدة الـ 150 متر ومهلة الفشل (دي مش فشل
+   *  خدمة، دي إعادة توجيه) — وبتظهر «جارٍ إعادة توجيه الطريق…» مكان
+   *  اللافتة لحد ما الطريق الجديد ييجي. قاعدة الـ 150 متر بتفضل
+   *  كاحتياطي في effect الجلب نفسه. */
+  useEffect(() => {
+    if (!navTarget || !navRoute || !driverPos) return
+    if (navLoading || navRerouting) return
+    if (navOffFor === navTarget.key) return
+    const offDist = distanceToPolylineM(navRoute.points, driverPos) > 50
+    const offHead = !!navNext?.offRoute
+    if (!offDist && !offHead) return
+    setNavRoute(null)
+    navFetchedKeyRef.current = null
+    navLastFailAtRef.current = 0
+    setNavRerouting(true)
+    setNavNonce((n) => n + 1)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [driverPos?.lat, driverPos?.lng, navRoute, navTarget, navNext, navLoading, navRerouting, navOffFor])
 
   /** (v32) تشغيل الملاحة يدوياً من زرار «🧭 شغّل الملاحة» — بيلغي
    *  «مغادرة» وبيلغي مهلة الفشل وبيجلب الطريق فوراً. */
@@ -2942,6 +3032,61 @@ export default function App() {
     setNavNonce((n) => n + 1)
   }
 
+  /** (v33) زرار «🧭 شغّل الملاحة» الظاهر دايماً — بيمشّي الكابتن خطوة بخطوة:
+   *  مش متاح → تنبيه واضح (من غير ما يغيّر حالته)؛ طلب قابل للحجز → يحجزه
+   *  وبعدها الملاحة تشتغل لوحدها من الـ effect؛ نشط ومتاح → startNav؛
+   *  نشط من غير هدف بإحداثيات / من غير GPS → تنبيه بالسبب بالظبط.
+   *  الدوسة عمرها ما تبقى ميتة من غير رد. */
+  const handleNavStartClick = () => {
+    if (!state.driver.online) {
+      showNotice('لازم تبقى متاح الأول — دوس على شارة الحالة 👆')
+      return
+    }
+    if (!driverPos) {
+      showNotice('موقعك لسه موصلش — شغّل الـ GPS واستنى ثواني وحاول تاني.')
+      return
+    }
+    const active = myActiveRestaurantOrder
+    if (active) {
+      const hasTarget = active.status === 'picked_up'
+        ? active.addressLat != null && active.addressLng != null
+        : (() => {
+            const r = restaurantForOrder(active)
+            return !!r && r.lat != null && r.lng != null
+          })()
+      if (!hasTarget) {
+        showNotice(
+          active.status === 'picked_up'
+            ? 'عنوان العميل مفيهوش إحداثيات — استخدم زرار «اتجه للعميل» من خرائط جوجل.'
+            : 'المطعم لسه محددش موقعه على الخريطة — استخدم زرار «اتجه للمطعم».',
+        )
+        return
+      }
+      startNav()
+      return
+    }
+    const claimable =
+      (state.driver.workMode || 'both') !== 'rides'
+        ? state.restaurantOrders.find((o) => o.status === 'ready' && !o.driverCode)
+        : undefined
+    if (claimable) {
+      void claimOrderClick(claimable)
+      return
+    }
+    showNotice('مفيش طلب مطعم ظاهر دلوقتي.')
+  }
+
+  /** (v33) المسافة المتبقية على الطريق لنفس الطلب — لما الملاحة شغالة عليه
+   *  فعلاً (الطريق المرسوم هو طريق الهدف الحالي: مفتاح آخر جلب بيساوي
+   *  مفتاح الهدف). null في أي حالة تانية — والوقت/المسافة بيرجعوا للخط
+   *  المستقيم. بيتنده بس من ريندر الشيت، بعد ما كل الـ state اتهيأ. */
+  const navRemainingMFor = (o: RestaurantOrder): number | null => {
+    if (!navTarget || !navRoute || !navNext) return null
+    if (myActiveRestaurantOrder?.id !== o.id) return null
+    if (navFetchedKeyRef.current !== navTarget.key) return null
+    return navNext.remainingM
+  }
+
   /** (v22) أرقام الطلب للعرض — الرقم المتسلسل لو موجود، وإلا آخر أرقام
    *  المعرّف (طلبات قديمة قبل v22). كود الشباك = آخر رقمين. */
   const orderDigits = (o: RestaurantOrder): string => {
@@ -2949,11 +3094,7 @@ export default function App() {
     if (fromNo.length > 0) return fromNo
     return (o.id || '').replace(/\D/g, '')
   }
-  const orderDisplayNo = (o: RestaurantOrder): string => {
-    const d = orderDigits(o)
-    if (d.length > 4) return d.slice(-4)
-    return d || o.id
-  }
+  const orderDisplayNo = (o: RestaurantOrder): string => displayNoFor(o.orderNo, o.id)
   const orderPickupCode = (o: RestaurantOrder): string => {
     const d = orderDigits(o)
     return d.length >= 2 ? d.slice(-2) : d
@@ -3220,7 +3361,7 @@ export default function App() {
         <div className="kh-order-head">
           <div>
             <b style={{ fontSize: 18 }}>{o.restaurantName}</b>
-            <div className="muted">{eta != null ? `الوصول بعد ${eta} من الدقائق • 1 طلب` : '1 طلب'}</div>
+            <div className="muted">{eta != null ? `${etaLabel(eta)} • 1 طلب` : '1 طلب'}</div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span className="kh-order-ic">🍽️</span>
@@ -3276,7 +3417,7 @@ export default function App() {
               <p className="warn">📍 لازم توصل لمكان العميل الأول — على بعد {distToCustomerM < 1000 ? `${Math.round(distToCustomerM)} متر` : `${distanceKm(driverPos, custPos)} كم`} منك</p>
             )}
             {/* (v28) العميل مش بيرد — بلاغ للدعم مربوط بالطلب، مرة واحدة بس */}
-            <button type="button" className="btn soft" style={{ width: '100%', marginTop: 10 }} onClick={() => void reportCustomerUnreachable({ kind: 'restaurant', orderId: o.id, orderNo: o.orderNo || o.id })}>📵 لا أستطيع الاتصال بالعميل</button>
+            <button type="button" className="btn soft" style={{ width: '100%', marginTop: 10 }} onClick={() => void reportCustomerUnreachable({ kind: 'restaurant', orderId: o.id, orderNo: orderDisplayNo(o) })}>📵 لا أستطيع الاتصال بالعميل</button>
           </>
         )}
         {stage === 'claimable' && (
@@ -3306,7 +3447,7 @@ export default function App() {
               height="45vh"
               pickup={pickup}
               destination={destination}
-              driver={driverPos ? { ...driverPos, label: 'أنت' } : null}
+              driver={driverPos ? { ...driverPos, label: 'أنت', vehicleType: state.driver.vehicleType || 'tuk-tuk' } : null}
               pickMode="view"
               onPick={() => {}}
               route={navRoute ? navRoute.points : null}
@@ -3344,13 +3485,19 @@ export default function App() {
                 </button>
               </div>
             )}
-            {/* (v32) تشغيل الملاحة يدوياً — بيظهر لما يكون فيه هدف
-                نشط بس مفيش طريق مرسوم (مطفي من «مغادرة» أو فشل الجلب).
-                ولو الجلب شغال بيظهر «جارٍ تحميل الطريق…» بدل الزرار. */}
-            {navTarget && !navRoute && !navLoading && (
-              <button type="button" className="kh-nav-start" onClick={startNav}>🧭 شغّل الملاحة</button>
+            {/* (v32) تشغيل الملاحة يدوياً — بيظهر لما يكون فيه طريق مرسوم (مطفي من «مغادرة» أو فشل الجلب).
+                ولو الجلب شغال بيظهر «جارٍ تحميل الطريق…» بدل الزرار.
+                (v33) الزرار بقى ظاهر دايماً لما يكون فيه طلب مطعم ظاهر للكابتن
+                (مسند/مستلم أو جاهز قابل للحجز) — والدوسة عليه بتمشّي خطوة
+                بخطوة (handleNavStartClick): متاح؟ نشط؟ قابل للحجز؟ */}
+            {hasVisibleRestaurantOrder && !navRoute && !navLoading && (
+              <button type="button" className="kh-nav-start" onClick={handleNavStartClick}>🧭 شغّل الملاحة</button>
             )}
-            {navTarget && !navRoute && navLoading && (
+            {/* (v33-د) إعادة توجيه جارية — مكان اللافتة لحد ما الطريق الجديد ييجي. */}
+            {navTarget && navRerouting && !navRoute && (
+              <div className="kh-nav-start" aria-live="polite">جارٍ إعادة توجيه الطريق… 🧭</div>
+            )}
+            {navTarget && !navRoute && navLoading && !navRerouting && (
               <div className="kh-nav-start" aria-live="polite">جارٍ تحميل الطريق…</div>
             )}
           </div>
@@ -3447,7 +3594,7 @@ export default function App() {
               height={180}
               pickup={r.pickup}
               destination={r.destination}
-              driver={state.driver.currentLat && state.driver.currentLng ? { lat: state.driver.currentLat, lng: state.driver.currentLng, label: 'أنت' } : null}
+              driver={state.driver.currentLat && state.driver.currentLng ? { lat: state.driver.currentLat, lng: state.driver.currentLng, label: 'أنت', vehicleType: state.driver.vehicleType || 'tuk-tuk' } : null}
               pickMode="view"
               onPick={() => {}}
             />
@@ -3531,7 +3678,7 @@ export default function App() {
               height={340}
               pickup={myCurrentRide.pickup}
               destination={driverArrived ? myCurrentRide.destination : null}
-              driver={state.driver.currentLat && state.driver.currentLng ? { lat: state.driver.currentLat, lng: state.driver.currentLng, label: 'أنت' } : null}
+              driver={state.driver.currentLat && state.driver.currentLng ? { lat: state.driver.currentLat, lng: state.driver.currentLng, label: 'أنت', vehicleType: state.driver.vehicleType || 'tuk-tuk' } : null}
               pickMode="view"
               onPick={() => {}}
             />
@@ -3778,7 +3925,7 @@ export default function App() {
     () =>
       state.drivers
         .filter((d) => d.online && d.currentLat != null && d.currentLng != null)
-        .map((d) => ({ lat: d.currentLat as number, lng: d.currentLng as number, label: d.name })),
+        .map((d) => ({ lat: d.currentLat as number, lng: d.currentLng as number, label: d.name, vehicleType: d.vehicleType })),
     [state.drivers],
   )
   // (v19) الكباتن المتاحين لخرايط المشاوير بس — اللي وضع شغلهم «أوردرات بس»
@@ -3787,7 +3934,7 @@ export default function App() {
     () =>
       state.drivers
         .filter((d) => d.online && d.currentLat != null && d.currentLng != null && (d.workMode || 'both') !== 'orders')
-        .map((d) => ({ lat: d.currentLat as number, lng: d.currentLng as number, label: d.name })),
+        .map((d) => ({ lat: d.currentLat as number, lng: d.currentLng as number, label: d.name, vehicleType: d.vehicleType })),
     [state.drivers],
   )
   // عروض السواقين مرتبة بالأقرب للعميل أولاً (اللي من غير موقع في الآخر)
@@ -3898,12 +4045,222 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [firebaseEnabled, isAdmin, isSupport, appRole, passengerPhone, myRestaurants.map((r) => r.id).join(',')])
 
+  /** (v33) فلو العنوان الجديد لطلبات المطاعم — العميل بيضيف الأصناف الأول
+   *  من غير ما يتسأل عن العنوان، ولما يدوس «اطلب» بيروح لصفحة عنوان
+   *  مستقلة (خطوة لوحدها قبل الإرسال): عنوان محفوظ متعلم عليه، أو عنوان
+   *  جديد (دبوس على الخريطة — الأساس — + حقول يدوية). المشاوير والطلب
+   *  الخاص زي ما هما. */
+  function openFoodAddressStep() {
+    if (!state.passenger || !selectedRestaurant || cartItems.length === 0) return
+    const saved = state.passenger.savedAddress ?? null
+    const hasSaved = !!saved && saved.lat != null && saved.lng != null
+    const nearSaved = saved && saved.lat != null && saved.lng != null && destination
+      ? distanceKm(destination, { lat: saved.lat, lng: saved.lng }) < 0.2
+      : false
+    setFoodAddrChoice(hasSaved && (!destination || nearSaved) ? 'saved' : 'new')
+    setFoodAddrPin(
+      destination
+        ? { lat: destination.lat, lng: destination.lng }
+        : customerLoc
+          ? { lat: customerLoc.lat, lng: customerLoc.lng }
+          : null,
+    )
+    // الحقول اليدوية: من المحفوظ لو قريب، وإلا من الحقول الحالية.
+    setAddrDraft({
+      street: nearSaved ? (saved?.street ?? '') : addrStreet,
+      building: nearSaved ? (saved?.building ?? '') : addrBuilding,
+      apartment: nearSaved ? (saved?.apartment ?? '') : addrApartment,
+      floor: nearSaved ? (saved?.floor ?? '') : addrFloor,
+      landmark: nearSaved ? (saved?.landmark ?? '') : addrLandmark,
+    })
+    setFoodAddrOpen(true)
+  }
+
+  /** (v33) زرار «اطلب» في المنيو والسلة — بيفتح خطوة العنوان بدل ما يبعت
+   *  الطلب على طول. الإرسال نفسه بيتم من «تأكيد العنوان وإرسال الطلب». */
+  function requestRestaurantOrder() {
+    if (orderBusy || cartItems.length === 0) return
+    if (!state.passenger) {
+      showNotice('سجل برقم تليفونك الأول.')
+      return
+    }
+    if (!selectedRestaurant) {
+      showNotice('اختار مطعم الأول.')
+      return
+    }
+    openFoodAddressStep()
+  }
+
+  /** (v33) تأكيد خطوة العنوان وإرسال الطلب:
+   *  - «محفوظ»: العنوان المحفوظ زي ما هو (دبوس + تفاصيل).
+   *  - «جديد»: الدبوس إجباري + الشارع إجباري (العرض محتاجه)؛ باقي الحقول
+   *    اختيارية. العنوان الجديد بيتحفظ كعنوانه المحفوظ.
+   *  الإحداثيات بتتبعت صراحةً لـ placeRestaurantOrder عشان setState
+   *  غير المتزامن ميوصلش عنوان قديم. */
+  async function confirmFoodAddress() {
+    if (orderBusy) return
+    if (foodAddrChoice === 'saved') {
+      const saved = state.passenger?.savedAddress
+      if (!saved || saved.lat == null || saved.lng == null) {
+        showNotice('مفيش عنوان محفوظ — اختار «عنوان جديد».')
+        return
+      }
+      setDestination({ lat: saved.lat, lng: saved.lng, label: saved.label })
+      setDestLabel(saved.label)
+      setAddrStreet(saved.street)
+      setAddrBuilding(saved.building ?? '')
+      setAddrApartment(saved.apartment ?? '')
+      setAddrFloor(saved.floor ?? '')
+      setAddrLandmark(saved.landmark ?? '')
+      setFoodAddrOpen(false)
+      await placeRestaurantOrder(saved)
+      return
+    }
+    if (!foodAddrPin) {
+      showNotice('حدد مكانك على الخريطة الأول — الدبوس إجباري 📍')
+      return
+    }
+    const draft = addrDraft
+    const street = draft?.street.trim() ?? ''
+    if (!street) {
+      showNotice('اكتب اسم الشارع أو المنطقة الأول.')
+      return
+    }
+    const composed = composeAddress(street, draft?.building ?? '', draft?.apartment ?? '', draft?.floor ?? '', draft?.landmark ?? '')
+    const saved: SavedAddress = {
+      label: composed,
+      street,
+      building: draft?.building.trim() || null,
+      apartment: draft?.apartment.trim() || null,
+      floor: draft?.floor.trim() || null,
+      landmark: draft?.landmark.trim() || null,
+      lat: foodAddrPin.lat,
+      lng: foodAddrPin.lng,
+    }
+    setDestination({ lat: foodAddrPin.lat, lng: foodAddrPin.lng, label: composed })
+    setDestLabel(composed)
+    setAddrStreet(street)
+    setAddrBuilding(draft?.building ?? '')
+    setAddrApartment(draft?.apartment ?? '')
+    setAddrFloor(draft?.floor ?? '')
+    setAddrLandmark(draft?.landmark ?? '')
+    setAddrDraft(null)
+    if (state.passenger) {
+      update({ passenger: { ...state.passenger, savedAddress: saved } })
+      void saveDoc('passengers', state.passenger.phone, { savedAddress: saved })
+    }
+    setFoodAddrOpen(false)
+    await placeRestaurantOrder(saved)
+  }
+
+  /** (v33) شيت خطوة العنوان في شيك-أوت المطعم — عنوان محفوظ أو جديد
+   *  (دبوس على الخريطة + حقول يدوية)، والدبوس إجباري. */
+  const foodAddressSheet = foodAddrOpen && selectedRestaurant ? (
+    <div className="kh-sheet-overlay" onClick={() => setFoodAddrOpen(false)}>
+      <div className="kh-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="kh-sheet-head">
+          <button type="button" className="kh-sheet-close" onClick={() => setFoodAddrOpen(false)} aria-label="إغلاق">✕</button>
+          <h3>📍 عنوان التوصيل</h3>
+          <p>{selectedRestaurant.name} — الإجمالي {money(cartFoodTotal + restaurantFee)} (كاش 💵)</p>
+        </div>
+        <div className="kh-sheet-body">
+          {state.passenger?.savedAddress && state.passenger.savedAddress.lat != null && state.passenger.savedAddress.lng != null && (
+            <button
+              type="button"
+              className={`kh-addr-card${foodAddrChoice === 'saved' ? ' selected' : ''}`}
+              onClick={() => setFoodAddrChoice('saved')}
+            >
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <b>🏠 عنواني المحفوظ {foodAddrChoice === 'saved' ? '✅' : ''}</b>
+                <div>{state.passenger.savedAddress.label}</div>
+                {addressDetailsLine({ building: state.passenger.savedAddress.building, apartment: state.passenger.savedAddress.apartment, floor: state.passenger.savedAddress.floor, landmark: state.passenger.savedAddress.landmark }) ? (
+                  <div className="muted">{addressDetailsLine({ building: state.passenger.savedAddress.building, apartment: state.passenger.savedAddress.apartment, floor: state.passenger.savedAddress.floor, landmark: state.passenger.savedAddress.landmark })}</div>
+                ) : null}
+              </div>
+            </button>
+          )}
+          <button
+            type="button"
+            className={`kh-addr-card${foodAddrChoice === 'new' ? ' selected' : ''}`}
+            onClick={() => setFoodAddrChoice('new')}
+          >
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <b>➕ عنوان جديد {foodAddrChoice === 'new' ? '✅' : ''}</b>
+              <div className="muted">حدد الدبوس على الخريطة واكتب العنوان بالتفصيل</div>
+            </div>
+          </button>
+          {foodAddrChoice === 'new' && (
+            <>
+              <p className="muted">📍 الدبوس هو الأساس — الكابتن هيمشي عليه. دوس على الخريطة أو «موقعي الحالي».</p>
+              <MapView
+                height="30vh"
+                pickup={customerLoc ? { ...customerLoc, label: 'أنت' } : null}
+                destination={foodAddrPin ? { ...foodAddrPin, label: 'عنوان التوصيل' } : null}
+                driver={null}
+                pickMode="destination"
+                onPick={(lat, lng) => setFoodAddrPin({ lat, lng })}
+              />
+              <div className="row">
+                <button
+                  type="button"
+                  className="btn small"
+                  onClick={() => {
+                    navigator.geolocation?.getCurrentPosition(
+                      (pos) => setFoodAddrPin({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+                      () => showNotice('مش قادر أوصل للـ GPS — حدد الدبوس على الخريطة.'),
+                      { enableHighAccuracy: true },
+                    )
+                  }}
+                >
+                  <IconPin /> موقعي الحالي
+                </button>
+                {foodAddrPin ? <span className="muted">✅ الدبوس متحدد</span> : <span className="warn">⚠️ لازم تحدد الدبوس على الخريطة الأول</span>}
+              </div>
+              {addrDraft && (
+                <>
+                  <div>
+                    <label>العنوان / الشارع *</label>
+                    <input placeholder="مثال: الشيخ زايد، الحي ال16، المجاورة ال2" value={addrDraft.street} onChange={(e) => setAddrDraft({ ...addrDraft, street: e.target.value })} />
+                  </div>
+                  <div className="kh-addr-grid">
+                    <div>
+                      <label>رقم العمارة</label>
+                      <input placeholder="مثال: 160" value={addrDraft.building} onChange={(e) => setAddrDraft({ ...addrDraft, building: e.target.value })} />
+                    </div>
+                    <div>
+                      <label>رقم الشقة</label>
+                      <input placeholder="مثال: 101" value={addrDraft.apartment} onChange={(e) => setAddrDraft({ ...addrDraft, apartment: e.target.value })} />
+                    </div>
+                    <div>
+                      <label>الدور</label>
+                      <input placeholder="مثال: الدور الأرضي" value={addrDraft.floor} onChange={(e) => setAddrDraft({ ...addrDraft, floor: e.target.value })} />
+                    </div>
+                    <div>
+                      <label>علامة مميزة (اختياري)</label>
+                      <input placeholder="جنب إيه؟ مثال: أمام مزار مول" value={addrDraft.landmark} onChange={(e) => setAddrDraft({ ...addrDraft, landmark: e.target.value })} />
+                    </div>
+                  </div>
+                </>
+              )}
+            </>
+          )}
+        </div>
+        <div className="kh-sheet-foot">
+          <button className="btn big" onClick={() => void confirmFoodAddress()} disabled={orderBusy || (foodAddrChoice === 'new' && (!foodAddrPin || !addrDraft?.street.trim()))}>
+            {orderBusy ? 'بيتبعت…' : 'تأكيد العنوان وإرسال الطلب 🛵'}
+          </button>
+          <button className="btn big soft" onClick={() => setFoodAddrOpen(false)}>رجوع</button>
+        </div>
+      </div>
+    </div>
+  ) : null
+
   /** العميل يطلب من مطعم — الأكل + أجرة التوصيل، والدفع كاش عند الاستلام */
   /** (v29) طلب مطعم — نفس إصلاح requestRide: busy من أول لحظة + حارس
    *  orderInFlightRef ضد الدوسات المتوازية + قراءة إطلاق مفرّقة بين
    *  «مش شغالة» و«القراءة فشلت» + تنبيه عربي على أي فشل. كمان الرجوع
    *  الصامت `if (!selectedRestaurant) return` بقى بتنبيه واضح. */
-  async function placeRestaurantOrder() {
+  async function placeRestaurantOrder(addr?: SavedAddress) {
     if (orderInFlightRef.current) return
     orderInFlightRef.current = true
     setOrderBusy(true)
@@ -3921,7 +4278,12 @@ export default function App() {
         showNotice('اختار أصناف من المنيو الأول.')
         return
       }
-      if (!destination) {
+      // (v33) العنوان ممكن ييجي صراحةً من خطوة العنوان (عشان setState غير
+      // المتزامن ميوصلش عنوان قديم)، وإلا من الوجهة الحالية.
+      const dest = addr && addr.lat != null && addr.lng != null
+        ? { lat: addr.lat, lng: addr.lng, label: addr.label }
+        : destination
+      if (!dest) {
         showNotice('حدد عنوان التوصيل الأول — دوس «موقعي الحالي» أو حدّده على الخريطة.')
         return
       }
@@ -3951,14 +4313,15 @@ export default function App() {
         foodTotal,
         deliveryFee: restaurantFee,
         commission: restaurantCommissionFor(foodTotal, selectedRestaurant.commissionRate),
-        address: destination.label,
-        addressLat: destination.lat,
-        addressLng: destination.lng,
+        address: dest.label,
+        addressLat: dest.lat,
+        addressLng: dest.lng,
         // (v26) تفاصيل العنوان من شيت العنوان — اختياري، فاضي = null.
-        building: addrBuilding.trim() || null,
-        apartment: addrApartment.trim() || null,
-        floor: addrFloor.trim() || null,
-        landmark: addrLandmark.trim() || null,
+        // (v33) لو العنوان جاي من خطوة العنوان، تفاصيله هي اللي بتتحط زي ما هي.
+        building: addr ? addr.building : (addrBuilding.trim() || null),
+        apartment: addr ? addr.apartment : (addrApartment.trim() || null),
+        floor: addr ? addr.floor : (addrFloor.trim() || null),
+        landmark: addr ? addr.landmark : (addrLandmark.trim() || null),
         note: orderNote.trim() || null,
         // (v19) الطلب بيتجهز من أول ثانية — مفيش خطوة تأكيد (المطعم بيشتغل
         // على أي طلب يوصله فوراً)؛ 'new'/'confirmed' حالات قديمة بس.
@@ -4073,7 +4436,7 @@ export default function App() {
           )}
         </div>
         <div className="kh-sheet-foot">
-          <button className="btn big" onClick={() => void placeRestaurantOrder()} disabled={orderBusy || cartItems.length === 0}>{orderBusy ? 'بيتبعت…' : <>اطلب — {money(cartFoodTotal + restaurantFee)} (كاش 💵)</>}</button>
+          <button className="btn big" onClick={() => requestRestaurantOrder()} disabled={orderBusy || cartItems.length === 0}>{orderBusy ? 'بيتبعت…' : <>اطلب — {money(cartFoodTotal + restaurantFee)} (كاش 💵)</>}</button>
           <button className="btn big soft" onClick={() => setMenuModalOpen(false)}>إغلاق</button>
         </div>
       </div>
@@ -4111,7 +4474,7 @@ export default function App() {
           )}
         </div>
         <div className="kh-sheet-foot">
-          <button className="btn big" onClick={() => void placeRestaurantOrder()} disabled={orderBusy || cartItems.length === 0}>{orderBusy ? 'بيتبعت…' : 'تأكيد وإرسال الطلب للمطعم والسائق 🛵'}</button>
+          <button className="btn big" onClick={() => requestRestaurantOrder()} disabled={orderBusy || cartItems.length === 0}>{orderBusy ? 'بيتبعت…' : 'تأكيد وإرسال الطلب للمطعم والسائق 🛵'}</button>
         </div>
       </div>
     </div>
@@ -4437,7 +4800,7 @@ export default function App() {
               height="46vh"
               pickup={activeRide.pickup}
               destination={activeRide.destination}
-              driver={activeRide.driverLat && activeRide.driverLng ? { lat: activeRide.driverLat, lng: activeRide.driverLng, label: activeRide.driverName || 'الكابتن' } : null}
+              driver={activeRide.driverLat && activeRide.driverLng ? { lat: activeRide.driverLat, lng: activeRide.driverLng, label: activeRide.driverName || 'الكابتن', vehicleType: activeRide.vehicleType } : null}
               drivers={onlineRideDrivers}
               pickMode="view"
               onPick={() => {}}
@@ -5285,7 +5648,7 @@ export default function App() {
       reporterName: mySupportName,
       kind: input.kind,
       orderId: input.order?.id ?? null,
-      orderNo: input.order?.orderNo ?? null,
+      orderNo: input.order ? displayNoFor(input.order.orderNo, input.order.id) : null,
       orderKind: input.order?.kind ?? null,
       stage: input.stage,
       problemKey: input.problem,
@@ -5295,7 +5658,7 @@ export default function App() {
       showNotice('مقدرناش نبعت البلاغ — اتأكد من النت وحاول تاني.')
       return
     }
-    await sendSupportMessage({ phone: mySupportPhone, role: appRole, name: mySupportName, sender: 'customer', text: `🎧 بلاغ جديد: ${input.problem}${input.order ? ` — طلب #${input.order.orderNo}` : ''}` })
+    await sendSupportMessage({ phone: mySupportPhone, role: appRole, name: mySupportName, sender: 'customer', text: `🎧 بلاغ جديد: ${input.problem}${input.order ? ` — طلب #${displayNoFor(input.order.orderNo, input.order.id)}` : ''}` })
     if (hasCurrentOrder) {
       setSupportMenu({ view: 'chat' })
     } else {
@@ -6644,6 +7007,7 @@ export default function App() {
       {menuModal}
       {cartDrawer}
       {addressSheet}
+      {foodAddressSheet}
       {incomingCallModal}
       {inCallModal}
       {orderChatModal}

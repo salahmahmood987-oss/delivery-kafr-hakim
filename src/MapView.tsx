@@ -1,17 +1,21 @@
 import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import type { LatLng } from './types'
+import type { LatLng, VehicleType } from './types'
 import { DEFAULT_CENTER } from './geo'
 
 export type MapMode = 'pickup' | 'destination' | 'view'
 
+/** (v33-هـ) نقطة كابتن على الخريطة — LatLng + نوع المركبة اختياري
+ *  (من غيره العلامة بتكون التوكتوك الافتراضي). */
+export type MapDriverPoint = LatLng & { vehicleType?: VehicleType }
+
 interface MapViewProps {
   pickup: LatLng | null
   destination: LatLng | null
-  driver: LatLng | null
+  driver: MapDriverPoint | null
   /** كباتن تانيين على الخريطة (العميل يشوف الكباتن المتاحين حواليه) */
-  drivers?: LatLng[]
+  drivers?: MapDriverPoint[]
   /** أي نقطة يتم تحديدها بالضغط على الخريطة */
   pickMode: MapMode
   onPick: (lat: number, lng: number) => void
@@ -32,12 +36,20 @@ function pinIcon(color: string): L.DivIcon {
   })
 }
 
-// علامة الكابتن على الخريطة: اللوجو الجديد — توكتوك جانبي حقيقي (نفس شعار التطبيق)
-function toktokIcon(): L.Icon {
-  return L.icon({
-    iconUrl: '/tuktuk-marker.png',
-    iconSize: [56, 56],
-    iconAnchor: [28, 28],
+// (v33-هـ) علامة الكابتن على الخريطة حسب نوع المركبة — شارة دائرية
+// كحلية بنفس ستايل الشارة القديمة، والرمز جواها inline-SVG (مش ملف
+// صورة — عشان مفيش حاجة تعتمد على asset ممكن يضيع في البناء):
+// توكتوك (3 عجلات) أو موتوسيكل (عجلتين). الدبوس الأخضر/الأحمر زي ما هو.
+function vehicleIcon(vehicleType?: VehicleType): L.DivIcon {
+  const isMoto = vehicleType === 'motorcycle'
+  const glyph = isMoto
+    ? '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="17" r="3"/><circle cx="18.5" cy="17" r="3"/><path d="M5.5 17 9 9h5l4.5 8"/><path d="M14 9 12 6h3"/><path d="M9 9 7 6.5"/></svg>'
+    : '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16V9a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v7"/><path d="M14 9h3l3 3v4"/><path d="M3 16h18"/><circle cx="7" cy="18" r="1.8"/><circle cx="12" cy="18" r="1.8"/><circle cx="17" cy="18" r="1.8"/></svg>'
+  return L.divIcon({
+    className: 'toktok-pin',
+    html: `<div style="width:52px;height:52px;border-radius:50%;background:#0f172a;border:3px solid #fff;box-shadow:0 4px 12px rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;">${glyph}</div>`,
+    iconSize: [52, 52],
+    iconAnchor: [26, 26],
   })
 }
 
@@ -105,7 +117,7 @@ export default function MapView({
     }
     if (driver) {
       markersRef.current.push(
-        L.marker([driver.lat, driver.lng], { icon: toktokIcon() })
+        L.marker([driver.lat, driver.lng], { icon: vehicleIcon(driver.vehicleType) })
           .addTo(map)
           .bindPopup(`الكابتن: ${driver.label}`),
       )
@@ -113,7 +125,7 @@ export default function MapView({
     }
     drivers.forEach((d) => {
       markersRef.current.push(
-        L.marker([d.lat, d.lng], { icon: toktokIcon() })
+        L.marker([d.lat, d.lng], { icon: vehicleIcon(d.vehicleType) })
           .addTo(map)
           .bindPopup(`الكابتن: ${d.label}`),
       )
