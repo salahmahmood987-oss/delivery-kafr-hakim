@@ -10,7 +10,7 @@ import type { NavRoute } from './nav'
 import { IconBack, IconBell, IconChat, IconCheck, IconDriver, IconEdit, IconHistory, IconList, IconMic, IconMicOff, IconNav, IconPhone, IconPhoneOff, IconPin, IconSettings, IconShield, IconSwap, IconTrash, IconUser, IconVolume, IconWallet } from './icons'
 import logoUrl from './assets/icon-1024.png'
 import { APP_VERSION, VERSION_URL } from './version'
-import { calcDeliveryFee, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, displayDriverName, displayNoFor, driverTitle, pickupCodeFor } from './pricing'
+import { calcDeliveryFee, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, displayDriverName, displayNoFor, driverTitle, monthKeyOf, monthLabelAr, pickupCodeFor, restaurantMonthTotals } from './pricing'
 import { approvePaymentTx, applyCommissionTx, applyRatingTx, claimRestaurantOrderTx, createRestaurantOrder, createSupportTicket, deleteDocById, firebaseEnabled, loadAdminSettings, loadDoc, loadDocChecked, loadLaunch, loadLaunchChecked, markOrderChatRead, nextOrderNumber, nextRestaurantOrderNumber, normalizeSavedAddress, orderChatThreadId, saveAdminSettings, saveMenuItem, saveRestaurant, saveSupportPhones, sendOrderChatMessage, sendSupportMessage, setFirestoreErrorHandler, subscribeCall, subscribeDrivers, subscribeLaunchWaitlist, subscribeMenuItems, subscribeMySupportTickets, subscribeOrderChat, subscribePassengers, subscribePayments, subscribeRestaurantOrders, subscribeRestaurants, subscribeRides, subscribeSupportChat, subscribeSupportChats, subscribeSupportPhones, subscribeSupportTickets, subscribeWaitlist, transferRestaurantOrderTx, updateCallDoc, updateRestaurantOrder, updateSupportTicket, uploadImageAsDataUrl, saveDoc } from './firebaseDb'
 import { VoiceCall } from './voiceCall'
 import type { VoiceCallEvent } from './voiceCall'
@@ -749,9 +749,12 @@ export default function App() {
   }, [])
   const supportStatusPill = <span className="kh-pill">{browserOnline ? 'متصل' : 'غير متصل'}</span>
   // (v6) تبويبات لوحة الإدارة الفرعية على شبه الديمو
-  const [adminTab, setAdminTab] = useState<'stats' | 'add-store' | 'pricing' | 'stores' | 'more'>('stats')
+  const [adminTab, setAdminTab] = useState<'stats' | 'accounts' | 'add-store' | 'pricing' | 'stores' | 'more'>('stats')
   // (v23) فترة لوحة إحصائيات الأدمن: اليوم / آخر 7 أيام / آخر 30 يوم / الكل
   const [statsPeriod, setStatsPeriod] = useState<'today' | '7d' | '30d' | 'all'>('today')
+  // (v37) صفحة حسابات المطاعم الشهرية: الشهر المختار + المطعم اللي كشفه مفتوح.
+  const [accountsMonth, setAccountsMonth] = useState(() => monthKeyOf(Date.now()))
+  const [accountsRestaurantId, setAccountsRestaurantId] = useState<string | null>(null)
   // (v6) مودال منيو المطعم + درج السلة (بدل العرض المضمّن جوّه الصفحة)
   const [menuModalOpen, setMenuModalOpen] = useState(false)
   // (v19) قايمة اختيار وضع الشغل — بتتفتح من زرار «متاح» أو من «تغيير» وهو متاح
@@ -5911,6 +5914,38 @@ export default function App() {
     .filter((e) => e.at > 0)
     .sort((a, b) => b.at - a.at)
     .slice(0, 10)
+  // (v37) حسابات المطاعم الشهرية — من الأوردرات الموجودة في الـ state، من
+  // غير سكيما جديدة. الشهور من تواريخ إنشاء الأوردرات (الأحدث أولاً) +
+  // الشهر الحالي دايماً موجود حتى لو لسه مفيش أوردرات فيه. الصفوف مرتبة
+  // بالأكبر عمولة أولاً (أكبر مستحق أولاً — عشان التحصيل).
+  const accountsMonths = useMemo(() => {
+    const keys = new Set<string>()
+    for (const o of state.restaurantOrders) if (o.createdAt) keys.add(monthKeyOf(o.createdAt))
+    keys.add(monthKeyOf(Date.now()))
+    return [...keys].sort().reverse()
+  }, [state.restaurantOrders])
+  const accountsMonthOrders = useMemo(
+    () => state.restaurantOrders.filter((o) => o.createdAt && monthKeyOf(o.createdAt) === accountsMonth),
+    [state.restaurantOrders, accountsMonth],
+  )
+  const accountsRows = useMemo(() => {
+    const byId = new Map<string, { id: string; name: string; orders: RestaurantOrder[] }>()
+    for (const o of accountsMonthOrders) {
+      const rest = state.restaurants.find((r) => r.id === o.restaurantId)
+      const entry = byId.get(o.restaurantId) ?? { id: o.restaurantId, name: rest?.name ?? o.restaurantName ?? 'مطعم', orders: [] as RestaurantOrder[] }
+      entry.orders.push(o)
+      byId.set(o.restaurantId, entry)
+    }
+    return [...byId.values()]
+      .map((e) => ({ ...e, totals: restaurantMonthTotals(e.orders, state.restaurants.find((r) => r.id === e.id)?.commissionRate ?? 0.1) }))
+      .sort((a, b) => b.totals.commission - a.totals.commission || a.name.localeCompare(b.name, 'ar'))
+  }, [accountsMonthOrders, state.restaurants])
+  // المطعم اللي كشفه مفتوح — null = قايمة المطاعم.
+  const accountsSelected = accountsRestaurantId ? accountsRows.find((r) => r.id === accountsRestaurantId) ?? null : null
+  const accountsSelectedOrders = useMemo(
+    () => (accountsSelected ? [...accountsSelected.orders].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)) : []),
+    [accountsSelected],
+  )
   // (v2) شارة "جديد" على زر الإدارة — بطاقات مستنية + مطاعم غير معتمدة + دعم محتاج تدخلك
   const pendingAdminCount =
     pendingIdCards.length +
@@ -6926,6 +6961,7 @@ export default function App() {
       </div>
       <div className="kh-admin-tabs">
         <button type="button" className={adminTab === 'stats' ? 'active' : ''} onClick={() => setAdminTab('stats')}>البيانات والحركة</button>
+        <button type="button" className={adminTab === 'accounts' ? 'active' : ''} onClick={() => { setAdminTab('accounts'); setAccountsRestaurantId(null) }}>💰 الحسابات</button>
         <button type="button" className={adminTab === 'add-store' ? 'active' : ''} onClick={() => setAdminTab('add-store')}>إضافة محل جديد</button>
         <button type="button" className={adminTab === 'pricing' ? 'active' : ''} onClick={() => setAdminTab('pricing')}>أسعار التسعير والعمولات</button>
         <button type="button" className={adminTab === 'stores' ? 'active' : ''} onClick={() => setAdminTab('stores')}>إدارة المحلات</button>
@@ -7023,6 +7059,48 @@ export default function App() {
       {adminActivity.map((e, i) => (
         <div key={`${e.at}-${i}`} className="ride">• {e.text}<br /><span className="muted">{fmtDate(e.at)} {fmtTime(e.at)}</span></div>
       ))}
+      </>)}
+      {adminTab === 'accounts' && (<>
+      <h3><span className="icon-chip sm">💰</span>حسابات المطاعم — {monthLabelAr(accountsMonth)}</h3>
+      <p className="muted">حساب كل مطعم في الشهر — العمولة 10% من تمن الأكل للأوردرات اللي اتوصلت بس.</p>
+      <div className="kh-admin-tabs">
+        {accountsMonths.map((m) => (
+          <button key={m} type="button" className={accountsMonth === m ? 'active' : ''} onClick={() => { setAccountsMonth(m); setAccountsRestaurantId(null) }}>{monthLabelAr(m)}</button>
+        ))}
+      </div>
+      {accountsSelected ? (<>
+        <div className="row">
+          <button className="btn small" onClick={() => setAccountsRestaurantId(null)}>← كل المطاعم</button>
+        </div>
+        <h3>🍽️ {accountsSelected.name} — {monthLabelAr(accountsMonth)}</h3>
+        <div className="kh-stat-grid">
+          <div className="kh-stat"><div className="lbl">أوردرات الشهر</div><div className="val amber">{accountsSelected.totals.total}</div></div>
+          <div className="kh-stat"><div className="lbl">اتوصلت ✅</div><div className="val green">{accountsSelected.totals.delivered}</div></div>
+          <div className="kh-stat"><div className="lbl">ملغاة</div><div className="val red">{accountsSelected.totals.cancelled}</div></div>
+          <div className="kh-stat"><div className="lbl">تمن الأكل (اللي اتوصل)</div><div className="val green">{money(accountsSelected.totals.foodDelivered)}</div></div>
+          <div className="kh-stat"><div className="lbl">أجرة التوصيل (للكباتن)</div><div className="val">{money(accountsSelected.totals.deliveryFees)}</div></div>
+          <div className="kh-stat"><div className="lbl">قيمة الملغي</div><div className="val red">{money(accountsSelected.totals.foodCancelled)}</div></div>
+          <div className="kh-stat"><div className="lbl">المستحق من المطعم (عمولة 10%)</div><div className="val purple">{money(accountsSelected.totals.commission)}</div></div>
+        </div>
+        <p className="muted" style={{ marginTop: 8 }}>العمولة 10% من تمن الأكل للأوردرات اللي اتوصلت بس — الملغي من غير عمولة، وأجرة التوصيل بتاعة الكابتن مش داخلة في حساب المطعم.</p>
+        {accountsSelectedOrders.length === 0 && <p className="muted">مفيش أوردرات للمطعم ده في الشهر ده.</p>}
+        {accountsSelectedOrders.map((o) => (
+          <div key={o.id} className="ride" style={o.status === 'cancelled' ? { background: 'rgba(239,68,68,.08)' } : undefined}>
+            <b>طلب #{displayNoFor(o.orderNo, o.id)}</b> — {fmtDateTime(o.createdAt)} — {o.status === 'cancelled' ? <span style={{ color: '#ef4444' }}>ملغى</span> : RESTAURANT_ORDER_LABELS[o.status]}
+            <br /><span className="muted">{o.items.map((i) => `${i.name} × ${i.qty}`).join('، ')} — الأكل: {money(o.foodTotal)} • التوصيل: {money(o.deliveryFee)}{o.status === 'cancelled' ? ' — من غير عمولة' : ''}</span>
+            <br /><span className="muted">العميل: {o.customerName} — {o.customerPhone}</span>
+          </div>
+        ))}
+      </>) : (<>
+        {accountsRows.length === 0 && <p className="muted">مفيش أوردرات في الشهر ده.</p>}
+        {accountsRows.map((r) => (
+          <div key={r.id} className="ride" role="button" onClick={() => setAccountsRestaurantId(r.id)} style={{ cursor: 'pointer' }}>
+            <b>🍽️ {r.name}</b> — {r.totals.total} أوردر ({r.totals.delivered} اتوصل • {r.totals.cancelled} ملغى)
+            <br />تمن الأكل: {money(r.totals.foodDelivered)} • العمولة المستحقة: {money(r.totals.commission)}
+            <br /><span className="muted">دوس لعرض كشف الشهر ←</span>
+          </div>
+        ))}
+      </>)}
       </>)}
       {adminTab === 'pricing' && (<>
       {!state.admin.walletNumber && (

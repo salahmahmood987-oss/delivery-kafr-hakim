@@ -1,7 +1,7 @@
-// Node logic test for src/pricing.ts (v36) — run with:
+// Node logic test for src/pricing.ts (v37) — run with:
 //   node --experimental-strip-types src/pricing.test.ts   (from the app dir)
 // or: node src/pricing.test.ts  (Node 24 strips types by default)
-import { calcDeliveryFee, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, displayDriverName, displayNoFor, driverTitle, pickupCodeFor } from './pricing.ts'
+import { calcDeliveryFee, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, displayDriverName, displayNoFor, driverTitle, monthKeyOf, monthLabelAr, pickupCodeFor, restaurantMonthTotals } from './pricing.ts'
 
 let failures = 0
 function check(name: string, actual: unknown, expected: unknown) {
@@ -103,6 +103,29 @@ check('different streets kept', dedupeSuggestions([
 // (v36) transfer untracked — total 2, known reasons 1 -> 1 old transfer without a recorded reason
 const reasonEntries7551 = dashTransferred.flatMap((o) => (o.transferReasons && o.transferReasons.length > 0 ? o.transferReasons : (o.transferCount || 0) > 0 ? [o.transferReason] : []))
 check('7551 untracked transfers = 1', dashTransferred.reduce((s, o) => s + (o.transferCount || 0), 0) - reasonEntries7551.length, 1)
+
+// (v37) month keys + labels for the accounts page (midday UTC so the
+// local month is the same in any timezone)
+check('monthKeyOf Dec 2026', monthKeyOf(Date.UTC(2026, 11, 15, 12)), '2026-12')
+check('monthKeyOf Jan 2027', monthKeyOf(Date.UTC(2027, 0, 15, 12)), '2027-01')
+check('monthLabelAr 2026-12', monthLabelAr('2026-12'), 'ديسمبر 2026')
+check('monthLabelAr 2026-11', monthLabelAr('2026-11'), 'نوفمبر 2026')
+check('monthLabelAr bad key passes through', monthLabelAr('xxx'), 'xxx')
+
+// (v37) restaurantMonthTotals — commission on delivered only, cancelled zero
+const t37 = restaurantMonthTotals([
+  { createdAt: 1, status: 'delivered', foodTotal: 100, deliveryFee: 60, commission: 10 },
+  { createdAt: 2, status: 'delivered', foodTotal: 65, deliveryFee: 55, commission: 6.5 },
+  { createdAt: 3, status: 'cancelled', foodTotal: 25, deliveryFee: 15, commission: 2.5 },
+  { createdAt: 4, status: 'preparing', foodTotal: 50, deliveryFee: 20, commission: 5 },
+], 0.1)
+check('totals counts [total, delivered, cancelled]', [t37.total, t37.delivered, t37.cancelled], [4, 2, 1])
+check('totals foodDelivered 165', t37.foodDelivered, 165)
+check('totals foodCancelled 25', t37.foodCancelled, 25)
+check('totals commission delivered-only 16.5', t37.commission, 16.5)
+check('totals deliveryFees delivered-only 115', t37.deliveryFees, 115)
+check('totals fallback commission when missing', restaurantMonthTotals([{ createdAt: 1, status: 'delivered', foodTotal: 100, deliveryFee: 60 }], 0.1).commission, 10)
+check('totals empty list', restaurantMonthTotals([], 0.1), { total: 0, delivered: 0, cancelled: 0, foodDelivered: 0, foodCancelled: 0, commission: 0, deliveryFees: 0 })
 
 if (failures > 0) {
   throw new Error(`${failures} test(s) FAILED`)

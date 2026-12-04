@@ -95,6 +95,76 @@ export function dedupeSuggestions<T extends { label: string }>(list: T[]): T[] {
   return out
 }
 
+/** (v37) أسماء الشهور بالعربي — لمنتقي شهر صفحة حسابات المطاعم. */
+export const AR_MONTH_NAMES = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر']
+
+/** (v37) مفتاح الشهر المحلي «YYYY-MM» من timestamp — فلترة الحسابات
+ *  بتاريخ الإنشاء بالتقويم المحلي (زي فلترة الإحصائيات). */
+export function monthKeyOf(ts: number): string {
+  const d = new Date(ts)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+}
+
+/** (v37) اسم الشهر بالعربي من مفتاحه — «2026-12» ← «ديسمبر 2026». */
+export function monthLabelAr(key: string): string {
+  const m = key.match(/^(\d{4})-(\d{2})$/)
+  if (!m) return key
+  const month = AR_MONTH_NAMES[Number(m[2]) - 1]
+  if (!month) return key
+  return `${month} ${m[1]}`
+}
+
+export interface AccountOrderLike {
+  createdAt: number
+  status: string
+  foodTotal: number
+  deliveryFee: number
+  /** العمولة المخزّنة على الطلب وقت إنشائه (نفس اللي لوحة الإحصائيات
+   *  بتجمعها) — لو مش موجودة بتتحسب من rate. */
+  commission?: number | null
+}
+
+export interface RestaurantMonthTotals {
+  /** كل أوردرات الشهر (بما فيها اللي لسه بيتجهز) */
+  total: number
+  delivered: number
+  cancelled: number
+  /** تمن الأكل للأوردرات اللي اتوصلت بس — دي اللي العمولة بتتحسب عليها */
+  foodDelivered: number
+  /** تمن الأكل للأوردرات الملغاة — معلومة بس، من غير عمولة */
+  foodCancelled: number
+  /** العمولة = مجموع commission المخزّنة للأوردرات اللي اتوصلت بس */
+  commission: number
+  /** أجرة التوصيل للأوردرات اللي اتوصلت — بتاعة الكباتن، معلومة بس */
+  deliveryFees: number
+}
+
+/** (v37) مجاميع حساب مطعم في شهر — من الأوردرات نفسها، من غير سكيما
+ *  جديدة. الملغي بيتعدّ في العدد والقيمة بس بعمولة صفر، والطلبات اللي
+ *  لسه شغالة (بيتجهز/جاهز/استلمها الكابتن) بتتعدّ في الإجمالي بس من
+ *  غير فلوس لحد ما تتوصل أو تتلغي. */
+export function restaurantMonthTotals(orders: AccountOrderLike[], rate: number): RestaurantMonthTotals {
+  const t: RestaurantMonthTotals = { total: 0, delivered: 0, cancelled: 0, foodDelivered: 0, foodCancelled: 0, commission: 0, deliveryFees: 0 }
+  for (const o of orders) {
+    t.total++
+    if (o.status === 'cancelled') {
+      t.cancelled++
+      t.foodCancelled += o.foodTotal || 0
+      continue
+    }
+    if (o.status === 'delivered') {
+      t.delivered++
+      t.foodDelivered += o.foodTotal || 0
+      t.deliveryFees += o.deliveryFee || 0
+      // نفس تقريب restaurantCommissionFor (store.ts): قرشين.
+      const stored = typeof o.commission === 'number' && Number.isFinite(o.commission) ? o.commission : null
+      t.commission += stored ?? Math.round((o.foodTotal || 0) * rate * 100) / 100
+    }
+  }
+  t.commission = Math.round(t.commission * 100) / 100
+  return t
+}
+
 export interface SupportMessageTicketRef {
   problemLabel: string
   orderNo: string | null
