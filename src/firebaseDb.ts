@@ -44,6 +44,7 @@ import type { Firestore, QueryConstraint } from 'firebase/firestore'
 import { isFirebaseConfigured } from './firebaseConfig'
 import { getFirebaseApp } from './firebaseApp'
 import { preparePhotoForFirestore } from './imageUpload'
+import { cleanAddressLabel, cleanFloorValue } from './pricing'
 import type { AdminSettings, DriverProfile, LaunchWaitlistEntry, MenuItem, OrderChat, OrderChatMessage, PassengerProfile, PaymentRequest, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, SavedAddress, SupportChat, SupportMessage, SupportTicket, VehicleType, WaitlistEntry, WorkMode } from './types'
 import { COMMISSION_RATE, RESTAURANT_COMMISSION_RATE } from './types'
 
@@ -220,7 +221,10 @@ export async function uploadImageAsDataUrl(file: File): Promise<string> {
 }
 
 /** يحوّل قيمة خام (من مستند Firestore أو من التخزين المحلي) لعنوان
- *  محفوظ كامل — null لو مفيش عنوان أو القيمة مش صالحة. (v26) */
+ *  محفوظ كامل — null لو مفيش عنوان أو القيمة مش صالحة. (v26)
+ *  (v36) العنوان المخزّن نفسه بيتنضّف هنا: label فيه «الدور الدور»
+ *  من قبل v35 بيتفكّ تكراره، وقيمة الدور بتتشال منها بادئة «الدور»
+ *  المكررة — فأي قراءة للعنوان المحفوظ بتطلع نضيفة من المصدر. */
 export function normalizeSavedAddress(raw: unknown): SavedAddress | null {
   if (!raw || typeof raw !== 'object') return null
   const d = raw as Partial<SavedAddress>
@@ -228,11 +232,11 @@ export function normalizeSavedAddress(raw: unknown): SavedAddress | null {
   const numOrNull = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
   const strOrNull = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null)
   return {
-    label: d.label.trim(),
-    street: typeof d.street === 'string' ? d.street.trim() : d.label.trim(),
+    label: cleanAddressLabel(d.label.trim()),
+    street: typeof d.street === 'string' ? d.street.trim() : cleanAddressLabel(d.label.trim()),
     building: strOrNull(d.building),
     apartment: strOrNull(d.apartment),
-    floor: strOrNull(d.floor),
+    floor: strOrNull(d.floor) != null ? cleanFloorValue(d.floor as string) : null,
     landmark: strOrNull(d.landmark),
     lat: numOrNull(d.lat),
     lng: numOrNull(d.lng),

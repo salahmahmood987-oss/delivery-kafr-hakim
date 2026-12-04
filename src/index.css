@@ -24,7 +24,7 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; }
-.app { max-width: 760px; margin: 0 auto; padding: 16px 14px 120px; }
+.app { max-width: 760px; margin: 0 auto; padding: 16px 14px 220px; }
 
 /* الشعار والعنوان */
 .header { text-align: center; padding-top: 6px; }
@@ -327,7 +327,11 @@ textarea:focus { outline: none; border-color: var(--navy); box-shadow: 0 0 0 3px
 .kh-support-as-customer { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; border-radius: 12px; padding: 8px 12px; margin: 8px 0; font-size: 13px; font-weight: 700; }
 
 /* شريط التبويبات السفلي — ثابت تحت (sticky) */
-.kh-bottomnav { position: sticky; bottom: 0; z-index: 40; display: flex; background: #fff; border-top: 1px solid #e2e8f0; margin: 16px -14px 0; padding: 6px 4px calc(8px + env(safe-area-inset-bottom)); box-shadow: 0 -8px 20px rgba(15, 23, 42, 0.08); }
+/* (v36) شريط سفلي مثبّت فعلاً — قبل كده كان sticky فبيغطي آخر سطر/زرار
+ *  في الصفحات القصيرة (المحفظة، الملف، الإدارة) لأن مفيش محتوى كفاية
+ *  تحته يخلي الزرار يطلع فوقه. مع التثبيت، الـ padding السفلي الكبير
+ *  بتاع .app (220px) بيضمن إن أي زرار في آخر أي تبويب يتسكرول فوق الشريط. */
+.kh-bottomnav { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 760px; z-index: 40; display: flex; background: #fff; border-top: 1px solid #e2e8f0; padding: 6px 4px calc(8px + env(safe-area-inset-bottom)); box-shadow: 0 -8px 20px rgba(15, 23, 42, 0.08); }
 .kh-bottomnav button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; background: none; border: none; cursor: pointer; font-family: inherit; font-size: 11px; font-weight: 700; color: #64748b; padding: 4px 2px; }
 .kh-bottomnav button .kh-nav-ic { font-size: 19px; line-height: 1; }
 .kh-bottomnav button.active { color: var(--kh-amber-deep); font-weight: 800; }
@@ -532,8 +536,11 @@ textarea:focus { outline: none; border-color: var(--navy); box-shadow: 0 0 0 3px
 .kh-map-pill b { font-size: 15px; line-height: 1.2; }
 /* (v22) الأزرار الدائرية العائمة فوق الخريطة — سماعة الدعم وتحديث الموقع */
 .kh-map-fab { position: absolute; top: 12px; z-index: 5; width: 48px; height: 48px; border-radius: 50%; background: #fff; color: #0f172a; border: none; box-shadow: 0 4px 16px rgba(15, 23, 42, 0.3); font-size: 22px; line-height: 1; display: flex; align-items: center; justify-content: center; cursor: pointer; }
-.kh-map-fab.left { left: 12px; top: auto; bottom: 12px; }
-.kh-map-fab.right { right: 12px; }
+/* (v36) زرار الدعم العائم جوّه الخريطة بمسافة أمان أكبر من الحواف —
+ *  الخريطة full-bleed (margin سالب) فالزرار كان لازق في طرف إطار
+ *  التطبيق وبيبان نصه برّه على الشاشات الضيقة. */
+.kh-map-fab.left { left: 18px; top: auto; bottom: 18px; }
+.kh-map-fab.right { right: 18px; }
 /* (v32) لافتة الملاحة السوداء فوق خريطة الكابتن — المناورة الجاية +
    المسافة لحدها + المتبقي للهدف + زرار «مغادرة». تحت شارة الحالة
    والأزرار العائمة (top: 68px) عشان متغطيش عليهم. */

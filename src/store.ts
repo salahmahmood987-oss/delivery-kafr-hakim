@@ -132,6 +132,22 @@ export function loadState(): AppState {
       ...parsed,
       driver: { ...defaultState().driver, ...(parsed.driver ?? {}) },
       admin: { ...defaultState().admin, ...(parsed.admin ?? {}) },
+      // (v36) القوائم المتزامنة من السيرفر متترجعش من التخزين المحلي:
+      // نسخة قديمة محفوظة (طلب بأجرة 55) كانت بتظهر لحظة وبعدين تتبدل
+      // بالنسخة الحية (60) — والكارت بيعرض الرقم المخزن بس، فالمصدر
+      // نفسه لازم يكون حي. الملفات (راكب/سواق) والإعدادات بس اللي
+      // بتترجع من الجهاز؛ القوائم بتيجي من الاشتراكات الحية.
+      rides: [],
+      payments: [],
+      drivers: [],
+      passengers: [],
+      waitlist: [],
+      launchWaitlist: [],
+      supportChats: [],
+      supportTickets: [],
+      restaurants: [],
+      menuItems: [],
+      restaurantOrders: [],
     }
   } catch {
     return defaultState()

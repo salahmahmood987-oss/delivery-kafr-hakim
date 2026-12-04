@@ -38,8 +38,14 @@ export function displayDriverName(d: {
   phone?: string | null
   code?: string
 }): string {
-  const n = (d.name ?? '').trim()
-  if (n && n !== 'كابتن') return n
+  // (v36) الأسماء العامة («الكابتن»، «عميل»…) مش اسم حقيقي — طلب
+  // RO-1795437067551 مخزّن فيه driverName = 'الكابتن' حرفياً، فكان
+  // بيظهر «الكابتن: الكابتن—». أي اسم عام أو بادئة «الكابتن » بيتشالوا
+  // وبنرجع لـ «كابتن-XXXX» من آخر 4 أرقام.
+  const GENERIC_NAMES = new Set(['كابتن', 'الكابتن', 'عميل', 'العميل'])
+  const raw = (d.name ?? '').trim()
+  const n = raw.replace(/^الكابتن\s+/, '')
+  if (n && !GENERIC_NAMES.has(n)) return n
   const digits = (d.phone ?? '').replace(/\D/g, '')
   if (digits.length >= 4) return `كابتن-${digits.slice(-4)}`
   if (d.code) return d.code
@@ -60,9 +66,33 @@ export function driverTitle(d: {
 
 /** (v35) قيمة الدور من غير بادئة «الدور» — المستخدم بيكتب «الدور الأرضي»
  *  أحياناً (الـ placeholder بيقول كده) والبادئة بتتضاف وقت العرض،
- *  فكانت بتتكرر «الدور الدور الأرضي». */
+ *  فكانت بتتكرر «الدور الدور الأرضي». (v36) بتتشال كل التكرارات
+ *  («الدور الدور الأرضي» → «الأرضي») مش أول واحدة بس — القيم القديمة
+ *  المخزنة فيها التكرار أصلاً. */
 export function cleanFloorValue(floor: string): string {
-  return floor.trim().replace(/^الدور\s*/, '')
+  return floor.trim().replace(/^(الدور\s+)+/, '')
+}
+
+/** (v36) تنظيف عنوان مخزّن قديم وقت العرض — العناوين اللي اتحفظت قبل
+ *  v35 فيها «الدور الدور الأرضي» جوه الـ label نفسه (من قبل ما
+ *  cleanFloorValue يتوجد)، فأي عرض لعنوان مخزّن يعدّي من هنا. */
+export function cleanAddressLabel(label: string): string {
+  return label.replace(/الدور(\s+الدور)+/g, 'الدور').trim()
+}
+
+/** (v36) إزالة تكرار الاقتراحات — Nominatim بيرجّع نفس الشارع مرتين
+ *  (سجلين مختلفين لنفس الاسم)، فالصفين بيبانوا متطابقين والعميل
+ *  مبيعرفش يفرّق بينهم. نفس الاسم بعد التطبيع = اقتراح واحد. */
+export function dedupeSuggestions<T extends { label: string }>(list: T[]): T[] {
+  const seen = new Set<string>()
+  const out: T[] = []
+  for (const s of list) {
+    const key = s.label.trim().replace(/\s+/g, ' ')
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(s)
+  }
+  return out
 }
 
 export interface SupportMessageTicketRef {

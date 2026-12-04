@@ -259,7 +259,7 @@ export interface MenuItem {
 
 /** حالة طلب المطعم (v19): الطلب بيتجهز من أول ثانية — مفيش خطوة تأكيد
  *  (المطعم بيشتغل على أي طلب يوصله فوراً). الدورة: بيتجهز → جاهز للتوصيل →
- *  الكابتن استلمه → اتوصل → ملغي. 'new' و'confirmed' حالات قديمة من قبل
+ *  الكابتن استلمه → اتوصل → ملغى. 'new' و'confirmed' حالات قديمة من قبل
  *  إلغاء خطوة التأكيد — بتتعامل زي 'preparing' بالظبط في كل حتة. */
 export type RestaurantOrderStatus =
   | 'new'
@@ -277,7 +277,7 @@ export const RESTAURANT_ORDER_LABELS: Record<RestaurantOrderStatus, string> = {
   ready: 'جاهز للتوصيل',
   picked_up: 'الكابتن استلمه 📦',
   delivered: 'اتوصل ✅',
-  cancelled: 'ملغي',
+  cancelled: 'ملغى',
 }
 
 /** طلب أكل من مطعم — بيتوصل بكابتن موتوسيكل أو توكتوك (v14)، والدفع كاش عند الاستلام */

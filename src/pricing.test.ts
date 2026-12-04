@@ -1,7 +1,7 @@
-// Node logic test for src/pricing.ts (v35) — run with:
+// Node logic test for src/pricing.ts (v36) — run with:
 //   node --experimental-strip-types src/pricing.test.ts   (from the app dir)
 // or: node src/pricing.test.ts  (Node 24 strips types by default)
-import { calcDeliveryFee, cleanFloorValue, cleanSupportMessageText, displayDriverName, displayNoFor, driverTitle, pickupCodeFor } from './pricing.ts'
+import { calcDeliveryFee, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, displayDriverName, displayNoFor, driverTitle, pickupCodeFor } from './pricing.ts'
 
 let failures = 0
 function check(name: string, actual: unknown, expected: unknown) {
@@ -72,6 +72,37 @@ const dashTransferred = transferredOrders.filter((o) => (o.transferCount || 0) >
 check('7551 (created Dec 3, transferred Dec 4) counts in اليوم', dashTransferred.length, 1)
 check('transfer total counts transferCount (2)', dashTransferred.reduce((s, o) => s + (o.transferCount || 0), 0), 2)
 check('old order contributes latest reason once', dashTransferred.flatMap((o) => (o.transferReasons && o.transferReasons.length > 0 ? o.transferReasons : (o.transferCount || 0) > 0 ? [o.transferReason] : [])), ['المطعم بعيد عني 📍'])
+
+// (v36) displayDriverName — stored literal 'الكابتن' is NOT a real name (RO-1795437067551)
+check("'الكابتن' name -> كابتن-4683", displayDriverName({ name: 'الكابتن', phone: '+201550364683' }), 'كابتن-4683')
+check("'الكابتن أحمد' -> أحمد", displayDriverName({ name: 'الكابتن أحمد', phone: '+201550364683' }), 'أحمد')
+check("title with 'الكابتن' (no double)", driverTitle({ name: 'الكابتن', phone: '+201550364683' }), 'كابتن-4683')
+check("title with 'الكابتن أحمد'", driverTitle({ name: 'الكابتن أحمد', phone: '+201550364683' }), 'الكابتن أحمد')
+
+// (v36) cleanFloorValue strips ALL repeated «الدور» prefixes
+check('الدور الدور الأرضي -> الأرضي', cleanFloorValue('الدور الدور الأرضي'), 'الأرضي')
+check('الدور الدور 3 -> 3', cleanFloorValue('الدور الدور 3'), '3')
+check('الدور الدور الأرضي renders once', `الدور ${cleanFloorValue('الدور الدور الأرضي')}`, 'الدور الأرضي')
+
+// (v36) cleanAddressLabel — collapse «الدور الدور» inside stored labels
+check('stored label الدور الدور -> once', cleanAddressLabel('عمارة 160، شقة 101، الدور الدور الأرضي'), 'عمارة 160، شقة 101، الدور الأرضي')
+check('triple الدور -> once', cleanAddressLabel('الدور الدور الدور الأرضي'), 'الدور الأرضي')
+check('clean label untouched', cleanAddressLabel('عمارة 160، شقة 101، الدور الأرضي'), 'عمارة 160، شقة 101، الدور الأرضي')
+
+// (v36) dedupeSuggestions — same street twice -> one
+check('duplicate street deduped', dedupeSuggestions([
+  { label: 'شارع كفر حكيم', lat: 30.1, lng: 31.2 },
+  { label: 'شارع كفر حكيم', lat: 30.1004, lng: 31.2003 },
+  { label: 'شارع الجيزة', lat: 30.0, lng: 31.1 },
+]).length, 2)
+check('different streets kept', dedupeSuggestions([
+  { label: 'شارع كفر حكيم', lat: 30.1, lng: 31.2 },
+  { label: 'شارع الجيزة', lat: 30.0, lng: 31.1 },
+]).length, 2)
+
+// (v36) transfer untracked — total 2, known reasons 1 -> 1 old transfer without a recorded reason
+const reasonEntries7551 = dashTransferred.flatMap((o) => (o.transferReasons && o.transferReasons.length > 0 ? o.transferReasons : (o.transferCount || 0) > 0 ? [o.transferReason] : []))
+check('7551 untracked transfers = 1', dashTransferred.reduce((s, o) => s + (o.transferCount || 0), 0) - reasonEntries7551.length, 1)
 
 if (failures > 0) {
   throw new Error(`${failures} test(s) FAILED`)
