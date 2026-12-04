@@ -2682,6 +2682,13 @@ export default function App() {
   // استلمته فعلاً وبوصّله. طول ما فيه واحد شغال مفيش إسناد تلقائي جديد.
   const myActiveRestaurantOrder = state.restaurantOrders.find((o) => o.driverCode === state.driver.code && [...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(o.status))
 
+  // (v31) فيه طلب مطعم ظاهر للكابتن دلوقتي؟ مسند/مستلم ليّا، أو جاهز
+  // قابل للحجز (القايمة التانية مخفية لو وضع الشغل «مشاوير بس»).
+  // بيتحكم في إخفاء سطر «مفيش طلبات دلوقتي.» لما يكون فيه طلب مطعم.
+  const hasVisibleRestaurantOrder =
+    state.restaurantOrders.some((o) => o.driverCode === state.driver.code && [...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(o.status)) ||
+    ((state.driver.workMode || 'both') !== 'rides' && state.restaurantOrders.some((o) => o.status === 'ready' && !o.driverCode))
+
   // (v19) الإسناد التلقائي لطلبات المطاعم — أول ما طلب جديد يتخلق (المطعم
   // بيشتغل عليه فوراً من غير تأكيد) بيتحمّل على كابتن متاح بوضع أوردرات
   // (أو الاتنين)، من غير ما يختار: بيتحرك للمطعم والأكل بيتجهز، ويستلمه
@@ -2883,6 +2890,23 @@ export default function App() {
    *  بيختفي من العرض. */
   const orderApartmentLine = (o: RestaurantOrder): string | null =>
     addressDetailsLine({ building: o.building, apartment: o.apartment, floor: o.floor, landmark: o.landmark })
+
+  /** (v31) اسم العميل للعرض على الكابتن — لو الاسم هو الافتراضي 'عميل'
+   *  أو فاضي (ملف الراكب من غير اسم)، اعرض يوزر نيم تلقائي مولّد من
+   *  آخر 4 أرقام من التليفون: «عميل-4683». الاشتقاق وقت العرض بس —
+   *  من غير حقل جديد في الداتا — فبيشتغل كمان على الطلبات القديمة
+   *  اللي اسمها «عميل» أصلاً. إصلاح عرض بس — فلو التسجيل زي ما هو. */
+  const displayCustomerName = (o: RestaurantOrder): string => {
+    const n = o.customerName?.trim() || ''
+    if (n !== '' && n !== 'عميل') return n
+    const digits = (o.customerPhone || '').replace(/\D/g, '')
+    return digits.length >= 4 ? `عميل-${digits.slice(-4)}` : 'عميل'
+  }
+
+  /** (v31) تسمية عدد الأصناف بالعربي الصح: 1 «صنف واحد»، 2 «صنفان»،
+   *  3-10 «N أصناف»، 11+ «N صنف». */
+  const itemsLabel = (n: number): string =>
+    n === 1 ? 'صنف واحد' : n === 2 ? 'صنفان' : n <= 10 ? `${n} أصناف` : `${n} صنف`
 
   /** (v26) سطر تفاصيل وجهة المشوار/الدليفري — نفس تركيب سطر المطعم. */
   const rideDestLine = (r: Ride): string | null =>
@@ -3118,7 +3142,7 @@ export default function App() {
           <span className="kh-window-code">🪟 شباك {orderPickupCode(o)}</span>
         </div>
         <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span>{o.customerName} — </span>
+          <span>{displayCustomerName(o)} — </span>
           <a className="call-icon-btn" href={`tel:${o.customerPhone}`} aria-label="اتصل بالعميل"><IconPhone /></a>
           {stage !== 'claimable' && (
             <span className="kh-icon-wrap">
@@ -3129,7 +3153,7 @@ export default function App() {
         </div>
         {orderApartmentLine(o) ? <div className="muted">{orderApartmentLine(o)}</div> : null}
         <button type="button" className="kh-items-toggle" onClick={toggleItems} aria-expanded={expanded}>
-          <span aria-hidden>{expanded ? '⌃' : '⌄'}</span> {o.items.length} أصناف
+          <span aria-hidden>{expanded ? '⌃' : '⌄'}</span> {itemsLabel(o.items.length)}
         </button>
         {expanded && (
           <div className="kh-order-items">
@@ -3274,7 +3298,7 @@ export default function App() {
               (تحت خريطة الكابتن مباشرة) — مش هنا. */}
         </div>
       )}
-      {availableRides.length === 0 && <p>مفيش طلبات دلوقتي.</p>}
+      {availableRides.length === 0 && !hasVisibleRestaurantOrder && <p>مفيش طلبات دلوقتي.</p>}
       {availableRides.map((r) => (
         <div key={r.orderNo} className="request-card">
           <div className="request-head">
@@ -5039,9 +5063,9 @@ export default function App() {
     setOrderChatOpen({
       threadId: orderChatThreadId('restaurant', o.id),
       kind: 'restaurant', orderId: o.id, orderNo: o.orderNo || o.id,
-      customerPhone: o.customerPhone, customerName: o.customerName,
+      customerPhone: o.customerPhone, customerName: displayCustomerName(o),
       driverCode: o.driverCode ?? '', driverName: o.driverName ?? '',
-      title: appRole === 'driver' ? o.customerName : `الكابتن ${o.driverName ?? ''}`,
+      title: appRole === 'driver' ? displayCustomerName(o) : `الكابتن ${o.driverName ?? ''}`,
     })
     setOrderChatDraft('')
   }

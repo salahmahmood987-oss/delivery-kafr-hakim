@@ -428,7 +428,11 @@ textarea:focus { outline: none; border-color: var(--navy); box-shadow: 0 0 0 3px
 .kh-dark .warn { background: #451a03; border-color: #92400e; color: #fde68a; }
 .kh-dark .ride-times { background: #0f172a; border-color: #334155; }
 .kh-dark .ride-times span { color: #cbd5e1; }
-.kh-dark .kh-money-box { background: #0f172a; border-color: #f59e0b; }
+/* (v31) لون الكلام جوه صندوق الفلوس في الوضع الغامق — من غيره النص
+   الغامق بتاع الشيت بيختفي على الخلفية الكحلي، والكابتن مبيشوفش
+   الفلوس (نفس نمط .request-fare: القيم بالكهرماني). */
+.kh-dark .kh-money-box { background: #0f172a; border-color: #f59e0b; color: #fff; }
+.kh-dark .kh-money-box b { color: #fbbf24; }
 .kh-dark .chat-msg.theirs { background: #f1f5f9; }
 .kh-dark .kh-veh { background: #0f172a; }
 .kh-dark .kh-veh button { color: #94a3b8; }
