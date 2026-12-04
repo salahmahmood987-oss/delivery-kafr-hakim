@@ -133,6 +133,14 @@ const PASSENGER_PERSONAL_PROBLEMS = [
   'مشكلة تانية',
 ]
 
+// (v19) حالات طلب المطعم اللي لسه ممكن يتحجز فيها كابتن — قبل الاستلام.
+// 'new' و'confirmed' حالات قديمة من قبل إلغاء خطوة التأكيد — بتتعامل
+// زي 'preparing' بالظبط في كل حتة (الحجز/التحويل/فك الحجز/الإسناد).
+// (v30) كانت معرّفة جوه App() تحت أول استخدام ليها (useMemo بتاع خيوط
+// الشات في سطر ~1180) فكانت TDZ وبتوقّع التطبيق عند الكابتن — دلوقتي
+// على مستوى الموديول فمستحيل تتقري قبل تعريفها.
+const CLAIMABLE_RESTAURANT_STATUSES: RestaurantOrderStatus[] = ['new', 'confirmed', 'preparing', 'ready']
+
 /** طلب واحد في قوايم الدعم — مشوار أو أوردر مطعم، بالسطر الظاهر في القايمة. */
 interface SupportOrderItem {
   kind: 'ride' | 'restaurant'
@@ -2417,10 +2425,6 @@ export default function App() {
       .includes(q)
   })
 
-  // (v19) حالات طلب المطعم اللي لسه ممكن يتحجز فيها كابتن — قبل الاستلام.
-  // 'new' و'confirmed' حالات قديمة من قبل إلغاء خطوة التأكيد — بتتعامل
-  // زي 'preparing' بالظبط في كل حتة (الحجز/التحويل/فك الحجز/الإسناد).
-  const CLAIMABLE_RESTAURANT_STATUSES: RestaurantOrderStatus[] = ['new', 'confirmed', 'preparing', 'ready']
   /** (v19) أسباب تحويل طلب مطعم لكابتن تاني — الكابتن لازم يختار واحد */
   const TRANSFER_REASONS = [
     'المركبة عطلت 🛠️',
