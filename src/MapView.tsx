@@ -17,6 +17,8 @@ interface MapViewProps {
   onPick: (lat: number, lng: number) => void
   /** ارتفاع الخريطة (بكسل أو vh) — الخرائط الرئيسية (hero) بتكون أطول */
   height?: number | string
+  /** (v32) خط سير الملاحة — بولي لاين أزرق؛ null يعني مفيش ملاحة */
+  route?: { lat: number; lng: number }[] | null
 }
 
 
@@ -47,10 +49,12 @@ export default function MapView({
   pickMode,
   onPick,
   height = 300,
+  route = null,
 }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
   const markersRef = useRef<L.Marker[]>([])
+  const routeLayerRef = useRef<L.Polyline | null>(null)
   const onPickRef = useRef(onPick)
   onPickRef.current = onPick
   const pickModeRef = useRef(pickMode)
@@ -115,9 +119,29 @@ export default function MapView({
       )
       points.push([d.lat, d.lng])
     })
+    // (v32) خط السير بيدخل في حدود الخريطة عشان الطريق كله يبقى باين
+    if (route && route.length > 1) {
+      route.forEach((p) => points.push([p.lat, p.lng]))
+    }
     if (points.length > 1) map.fitBounds(L.latLngBounds(points).pad(0.25))
     else if (points.length === 1) map.setView(points[0], 15)
-  }, [pickup, destination, driver, drivers])
+  }, [pickup, destination, driver, drivers, route])
+
+  // (v32) خط سير الملاحة — بولي لاين أزرق بيتشال لما الملاحة تقف
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    if (routeLayerRef.current) {
+      routeLayerRef.current.remove()
+      routeLayerRef.current = null
+    }
+    if (route && route.length > 1) {
+      routeLayerRef.current = L.polyline(
+        route.map((p) => [p.lat, p.lng] as L.LatLngExpression),
+        { color: '#2563eb', weight: 5, opacity: 0.9 },
+      ).addTo(map)
+    }
+  }, [route])
 
   return (
     <div

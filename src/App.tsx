@@ -5,6 +5,8 @@ import { Directory, Filesystem } from '@capacitor/filesystem'
 import { FileOpener } from '@capacitor-community/file-opener'
 import MapView from './MapView'
 import type { MapMode } from './MapView'
+import { fetchOsrmRoute, formatNavDistance, nextManeuver } from './nav'
+import type { NavRoute } from './nav'
 import { IconBack, IconBell, IconChat, IconCheck, IconDriver, IconEdit, IconHistory, IconList, IconMic, IconMicOff, IconNav, IconPhone, IconPhoneOff, IconPin, IconSettings, IconShield, IconSwap, IconTrash, IconUser, IconVolume, IconWallet } from './icons'
 import logoUrl from './assets/icon-1024.png'
 import { APP_VERSION, VERSION_URL } from './version'
@@ -652,6 +654,17 @@ export default function App() {
   const [supportTransferBusy, setSupportTransferBusy] = useState(false)
   // (v21) نافذة الإسناد التلقائي — بتظهر 3 ثواني وتختفي لوحدها
   const [assignedPopup, setAssignedPopup] = useState<{ orderId: string; restaurantName: string; fee: number } | null>(null)
+  // (v32) الملاحة جوه التطبيق للكابتن — خط السير + لافتة المناورة الجاية.
+  // navOffFor = مفتاح الهدف اللي الكابتن داس «مغادرة» عليه (الملاحة بتفضل
+  // مطفية للهدف ده بس، وبترجع لوحدها لما الهدف يتغير — مطعم ← عميل).
+  const [navRoute, setNavRoute] = useState<NavRoute | null>(null)
+  const [navLoading, setNavLoading] = useState(false)
+  const [navOffFor, setNavOffFor] = useState<string | null>(null)
+  const [navNonce, setNavNonce] = useState(0)
+  const navFetchedKeyRef = useRef<string | null>(null)
+  const navLastFetchPosRef = useRef<{ lat: number; lng: number } | null>(null)
+  const navLastFailAtRef = useRef(0)
+  const navReqIdRef = useRef(0)
   // (v22) الأصناف المفتوحة في شيت طلب المطعم — طلب واحد في المرة
   const [expandedItemsOrderId, setExpandedItemsOrderId] = useState<string | null>(null)
   const [cartOpen, setCartOpen] = useState(false)
@@ -2843,6 +2856,92 @@ export default function App() {
     return Math.max(1, Math.round((distanceKm(driverPos, target) / 25) * 60))
   }
 
+  /** (v32) هدف الملاحة للكابتن — من الطلب النشط (مسند أو مستلم) لما
+   *  يكون متاح: المطعم قبل الاستلام، وعنوان العميل بعد الاستلام.
+   *  null لو مفيش طلب نشط، أو مش متاح، أو الهدف من غير إحداثيات
+   *  (fail-open: مفيش خط للعميل من غير إحداثيات، وزراري جوجل هما الطريق).
+   *  المفتاح بيتغير مع الطلب/الحالة/الهدف فالملاحة بتتجلب من جديد. */
+  const navTarget = useMemo(() => {
+    if (!state.driver.online || !myActiveRestaurantOrder) return null
+    const o = myActiveRestaurantOrder
+    const target = o.status === 'picked_up'
+      ? (o.addressLat != null && o.addressLng != null ? { lat: o.addressLat, lng: o.addressLng } : null)
+      : (() => {
+          const r = restaurantForOrder(o)
+          return r && r.lat != null && r.lng != null ? { lat: r.lat, lng: r.lng } : null
+        })()
+    if (!target) return null
+    return {
+      key: `${o.id}:${o.status}:${target.lat},${target.lng}`,
+      to: target,
+      label: o.status === 'picked_up' ? 'العميل' : 'المطعم',
+    }
+  }, [state.driver.online, myActiveRestaurantOrder, state.restaurants])
+
+  /** (v32) جلب/إعادة جلب خط السير (OSRM):
+   *  - الهدف اتغير (طلب جديد، أو قلب من المطعم للعميل بعد الاستلام):
+   *    جلب فوري.
+   *  - الكابتن اتحرك أكتر من 150 متر من آخر نقطة اتجلب عندها: إعادة
+   *    جلب بـ debounce ثانية وربع.
+   *  - أي فشل: بصمت تماماً (مفيش مودال ولا تنبيه) + مهلة 60 ثانية قبل
+   *    أي محاولة تانية، وزراري خرائط جوجل بيفضلوا هما الطريق.
+   *  - «مغادرة» بتطفي الملاحة للهدف ده بس (navOffFor === key).
+   *  - لو مفيش هدف/موقع: الخط بيتشال ومفتاح آخر جلب بيتصفّر عشان
+   *    الجلب يرجع فوري لما الهدف يظهر تاني. */
+  useEffect(() => {
+    const target = navTarget
+    if (!target || !driverPos) {
+      if (navRoute) setNavRoute(null)
+      navFetchedKeyRef.current = null
+      return
+    }
+    if (navOffFor === target.key) {
+      if (navRoute) setNavRoute(null)
+      navFetchedKeyRef.current = null
+      return
+    }
+    const lastPos = navLastFetchPosRef.current
+    const movedM = lastPos ? distanceM(driverPos, lastPos) : Infinity
+    const keyChanged = navFetchedKeyRef.current !== target.key
+    if (!keyChanged && movedM < 150) return
+    if (!keyChanged && !navRoute && Date.now() - navLastFailAtRef.current < 60000) return
+    const timer = setTimeout(() => {
+      const reqId = ++navReqIdRef.current
+      const from = { ...driverPos }
+      setNavLoading(true)
+      void fetchOsrmRoute(from, target.to).then((route) => {
+        if (navReqIdRef.current !== reqId) return
+        setNavLoading(false)
+        if (route) {
+          navFetchedKeyRef.current = target.key
+          navLastFetchPosRef.current = from
+          setNavRoute(route)
+        } else {
+          navLastFailAtRef.current = Date.now()
+          setNavRoute(null)
+        }
+      })
+    }, keyChanged ? 0 : 1200)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navTarget, driverPos?.lat, driverPos?.lng, navOffFor, navNonce])
+
+  /** (v32) المناورة الجاية من موقع الكابتن الحي — بتتحسب من جديد مع
+   *  كل تحديث GPS وكل طريق جديد. */
+  const navNext = useMemo(
+    () => (navRoute && driverPos ? nextManeuver(navRoute, driverPos) : null),
+    [navRoute, driverPos?.lat, driverPos?.lng],
+  )
+
+  /** (v32) تشغيل الملاحة يدوياً من زرار «🧭 شغّل الملاحة» — بيلغي
+   *  «مغادرة» وبيلغي مهلة الفشل وبيجلب الطريق فوراً. */
+  const startNav = () => {
+    setNavOffFor(null)
+    navLastFailAtRef.current = 0
+    navFetchedKeyRef.current = null
+    setNavNonce((n) => n + 1)
+  }
+
   /** (v22) أرقام الطلب للعرض — الرقم المتسلسل لو موجود، وإلا آخر أرقام
    *  المعرّف (طلبات قديمة قبل v22). كود الشباك = آخر رقمين. */
   const orderDigits = (o: RestaurantOrder): string => {
@@ -3210,6 +3309,7 @@ export default function App() {
               driver={driverPos ? { ...driverPos, label: 'أنت' } : null}
               pickMode="view"
               onPick={() => {}}
+              route={navRoute ? navRoute.points : null}
             />
             {/* (v22) شارة الحالة فوق الخريطة زي طلبات — الضغطة عليها
                 بتبدّل «متاح/مش متاح» زي زرار التبديل بالظبط. */}
@@ -3220,6 +3320,39 @@ export default function App() {
             {/* (v22) زرار سماعة الدعم + زرار تحديث الموقع فوق الخريطة */}
             <button type="button" className="kh-map-fab left" onClick={() => setRole('support')} aria-label="الدعم">🎧</button>
             <button type="button" className="kh-map-fab right" onClick={() => void refreshDriverLocation()} aria-label="حدّث موقعي على الخريطة">↻</button>
+            {/* (v32) لافتة الملاحة السوداء — المناورة الجاية + المسافة
+                لحدها + المتبقي للهدف + زرار «مغادرة». بتظهر بس لما
+                يكون فيه طريق مرسوم وموقع حي. */}
+            {navTarget && navRoute && navNext && (
+              <div className="kh-nav-banner" dir="rtl">
+                <span className="kh-nav-arrow" aria-hidden>{navNext.arrow}</span>
+                <div className="kh-nav-text">
+                  <b>{navNext.text}</b>
+                  <span>إلى {navTarget.label} • باقي {formatNavDistance(navNext.remainingM)}</span>
+                </div>
+                <span className="kh-nav-dist">{navNext.distM < 15 ? 'الآن' : `بعد ${formatNavDistance(navNext.distM)}`}</span>
+                <button
+                  type="button"
+                  className="kh-nav-exit"
+                  onClick={() => {
+                    setNavOffFor(navTarget.key)
+                    setNavRoute(null)
+                  }}
+                  aria-label="مغادرة الملاحة"
+                >
+                  مغادرة ✕
+                </button>
+              </div>
+            )}
+            {/* (v32) تشغيل الملاحة يدوياً — بيظهر لما يكون فيه هدف
+                نشط بس مفيش طريق مرسوم (مطفي من «مغادرة» أو فشل الجلب).
+                ولو الجلب شغال بيظهر «جارٍ تحميل الطريق…» بدل الزرار. */}
+            {navTarget && !navRoute && !navLoading && (
+              <button type="button" className="kh-nav-start" onClick={startNav}>🧭 شغّل الملاحة</button>
+            )}
+            {navTarget && !navRoute && navLoading && (
+              <div className="kh-nav-start" aria-live="polite">جارٍ تحميل الطريق…</div>
+            )}
           </div>
         )
       })()}
