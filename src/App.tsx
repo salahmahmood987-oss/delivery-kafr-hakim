@@ -10,7 +10,7 @@ import type { NavRoute } from './nav'
 import { IconBack, IconBell, IconChat, IconCheck, IconDriver, IconEdit, IconHistory, IconList, IconMic, IconMicOff, IconNav, IconPhone, IconPhoneOff, IconPin, IconSettings, IconShield, IconSwap, IconTrash, IconUser, IconVolume, IconWallet } from './icons'
 import logoUrl from './assets/icon-1024.png'
 import { APP_VERSION, VERSION_URL } from './version'
-import { calcDeliveryFee, displayNoFor, pickupCodeFor } from './pricing'
+import { calcDeliveryFee, cleanFloorValue, cleanSupportMessageText, displayDriverName, displayNoFor, driverTitle, pickupCodeFor } from './pricing'
 import { approvePaymentTx, applyCommissionTx, applyRatingTx, claimRestaurantOrderTx, createRestaurantOrder, createSupportTicket, deleteDocById, firebaseEnabled, loadAdminSettings, loadDoc, loadDocChecked, loadLaunch, loadLaunchChecked, markOrderChatRead, nextOrderNumber, nextRestaurantOrderNumber, normalizeSavedAddress, orderChatThreadId, saveAdminSettings, saveMenuItem, saveRestaurant, saveSupportPhones, sendOrderChatMessage, sendSupportMessage, setFirestoreErrorHandler, subscribeCall, subscribeDrivers, subscribeLaunchWaitlist, subscribeMenuItems, subscribeMySupportTickets, subscribeOrderChat, subscribePassengers, subscribePayments, subscribeRestaurantOrders, subscribeRestaurants, subscribeRides, subscribeSupportChat, subscribeSupportChats, subscribeSupportPhones, subscribeSupportTickets, subscribeWaitlist, transferRestaurantOrderTx, updateCallDoc, updateRestaurantOrder, updateSupportTicket, uploadImageAsDataUrl, saveDoc } from './firebaseDb'
 import { VoiceCall } from './voiceCall'
 import type { VoiceCallEvent } from './voiceCall'
@@ -179,6 +179,7 @@ type SupportMenuState =
   | { view: 'past' }
   | { view: 'pastOrder'; order: SupportOrderItem }
   | { view: 'personal' }
+  | { view: 'myTickets' }
   | { view: 'chat' }
 /** المسافة بالكيلومتر بين نقطتين (صيغة هافرساين) — رقم واحد بعد العلامة. */
 function distanceKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
@@ -213,6 +214,13 @@ function fmtTime(ts: number | null | undefined): string {
 function fmtDate(ts: number | null | undefined): string {
   if (!ts) return '—'
   return new Date(ts).toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' })
+}
+
+/** (v35) تاريخ + وقت — للخط الزمني للرحلة: الوقت لوحده كان بيخلي طلب
+ *  من 23 نوفمبر يبان كأنه النهارده الساعة 7 مساءً. */
+function fmtDateTime(ts: number | null | undefined): string {
+  if (!ts) return '—'
+  return `${fmtDate(ts)} — ${fmtTime(ts)}`
 }
 
 /**
@@ -251,16 +259,17 @@ function avatar(url: string | null | undefined, name: string) {
   )
 }
 
-// خط زمني للرحلة: وقت الطلب والقبول والوصول والنهاية
+// خط زمني للرحلة: وقت الطلب والقبول والوصول والنهاية — بالتاريخ والوقت
+// (v35: الوقت لوحده كان بيخلي طلب قديم يبان كأنه النهارده)
 function rideTimes(r: Ride) {
   return (
     <>
       <div className="ride-times-head"><span className="icon-chip sm"><IconHistory /></span>أوقات الرحلة</div>
       <div className="ride-times">
-        <span>وقت الطلب: {fmtTime(r.createdAt)}</span>
-        <span>وقت القبول: {fmtTime(r.acceptedAt)}</span>
-        <span>وصول الكابتن: {fmtTime(r.arrivedAt)}</span>
-        <span>نهاية الرحلة: {fmtTime(r.completedAt)}</span>
+        <span>وقت الطلب: {fmtDateTime(r.createdAt)}</span>
+        <span>وقت القبول: {fmtDateTime(r.acceptedAt)}</span>
+        <span>وصول الكابتن: {fmtDateTime(r.arrivedAt)}</span>
+        <span>نهاية الرحلة: {fmtDateTime(r.completedAt)}</span>
       </div>
     </>
   )
@@ -653,7 +662,25 @@ export default function App() {
   // اقتراحات العناوين أثناء الكتابة (نقطة الركوب / الوجهة)
   const [pickupSugg, setPickupSugg] = useState<PlaceSuggestion[]>([])
   const [destSugg, setDestSugg] = useState<PlaceSuggestion[]>([])
-  const suggAbortRef = useRef<AbortController | null>(null)
+  // (v35) كل حقل ليه كنترولر إلغاء وحالة تحميل/فراغ لوحده — الكنترولر
+  // المشترك كان بيخلي كتابة الوجهة تلغي بحث الركوب (والعكس)، فمكنش
+  // بيظهر أي اقتراح أبداً.
+  const pickupAbortRef = useRef<AbortController | null>(null)
+  const destAbortRef = useRef<AbortController | null>(null)
+  const [pickupSuggLoading, setPickupSuggLoading] = useState(false)
+  const [destSuggLoading, setDestSuggLoading] = useState(false)
+  const [pickupSuggEmpty, setPickupSuggEmpty] = useState(false)
+  const [destSuggEmpty, setDestSuggEmpty] = useState(false)
+  function resetPickupSugg() {
+    setPickupSugg([])
+    setPickupSuggLoading(false)
+    setPickupSuggEmpty(false)
+  }
+  function resetDestSugg() {
+    setDestSugg([])
+    setDestSuggLoading(false)
+    setDestSuggEmpty(false)
+  }
   const [pickMode, setPickMode] = useState<MapMode>('pickup')
   const [fareText, setFareText] = useState('25')
   // نوع الخدمة اللي العميل بيطلبها (الأربع خدمات)
@@ -863,6 +890,14 @@ export default function App() {
   const supportMenuPresetRef = useRef(false)
   // (v25) كونسول موظف الدعم — تبويبات التذاكر/المحادثات/الطلبات + العناصر المفتوحة
   const [supportTab, setSupportTab] = useState<'tickets' | 'chats' | 'orders'>('tickets')
+  // (v35) موظف الدعم بيتصفح كعميل — علامة جلسة بس (مش متخزنة): الكونسول
+  // بيتشال مؤقتاً وبيظهر عرض العميل العادي، مع شريط «ارجع للكونسول».
+  const [supportAsCustomer, setSupportAsCustomer] = useState(false)
+  // (v35) مفاتيح إعادة القراءة عند تبديل التبويب — الاشتراك الحي بيتأخر
+  // أحياناً على اتصال بطيء، فدخول مطعمي/الإدارة/لوحة الكابتن بيعيد
+  // الاشتراك/التحميل (لقطة جديدة من السيرفر) بدل العرض القديم.
+  const [ordersRefreshKey, setOrdersRefreshKey] = useState(0)
+  const [driverRefreshKey, setDriverRefreshKey] = useState(0)
   const [supportTicketId, setSupportTicketId] = useState<string | null>(null)
   const [supportChatPhone, setSupportChatPhone] = useState<string | null>(null)
   const [supportReplyDraft, setSupportReplyDraft] = useState('')
@@ -983,7 +1018,7 @@ export default function App() {
   const lastRide = myPassengerRides[0] ?? myPastRides[0] ?? undefined
   // (v50) شات الدعم: رقمي E.164 هو مفتاح محادثتي، واسمي من ملفي
   const mySupportPhone = toE164Phone(appRole === 'passenger' ? (state.passenger?.phone ?? '') : (state.driver.phone ?? '')) ?? ''
-  const mySupportName = appRole === 'passenger' ? (state.passenger?.name ?? 'عميل') : (state.driver.name || 'كابتن')
+  const mySupportName = appRole === 'passenger' ? (state.passenger?.name ?? 'عميل') : displayDriverName(state.driver)
   // فيه رد جديد من الدعم مستنيني أشوفه؟ (آخر رد أحدث من آخر رسالة بعتها)
   const hasSupportReply = !!mySupportChat?.lastReplyAt && (!mySupportChat.lastCustomerAt || mySupportChat.lastReplyAt > mySupportChat.lastCustomerAt)
   // المحادثة المفتوحة عند الأدمن — من القايمة المتزامنة حياً (مش اشتراك تاني)
@@ -1686,7 +1721,7 @@ export default function App() {
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.driver.code])
+  }, [state.driver.code, driverRefreshKey])
 
   // مشاركة موقع السواق إجبارية وهو متاح — من غير موقع حقيقي مفيش طلبات ولا مسافات
   // (v48) الموقع بيوصل للسيرفر فعلاً: كل 10 ثواني لمستند الرحلة الحالية
@@ -1943,7 +1978,7 @@ export default function App() {
     }
     update({ rides: state.rides.map((r) => (r.orderNo === ride.orderNo ? updated : r)) })
     void saveDoc('rides', ride.orderNo, updated as unknown as Record<string, unknown>)
-    showNotice(`الكابتن ${offer.driverName} في الطريق إليك.`)
+    showNotice(`${driverTitle({ name: offer.driverName, phone: offer.driverPhone })} في الطريق إليك.`)
   }
 
   /** السواق يبعت عرض بسعره (مفاوضة) — السعر اللي يكتبه هو عرضه للعميل. */
@@ -1970,7 +2005,7 @@ export default function App() {
       id: `${ride.orderNo}-${state.driver.code}`,
       rideId: ride.orderNo,
       driverCode: state.driver.code,
-      driverName: state.driver.name || 'الكابتن',
+      driverName: displayDriverName(state.driver),
       driverPhone: state.driver.phone,
       driverRating: state.driver.ratingAvg,
       driverPhotoUrl: state.driver.photoUrl ?? null,
@@ -2035,7 +2070,7 @@ export default function App() {
   async function startVoiceCall(ride: Ride, myRole: 'passenger' | 'driver') {
     if (callUi || voiceCallRef.current) return // مكالمة شغالة أصلاً
     const peerName = myRole === 'passenger' ? (ride.driverName || 'الكابتن') : ride.passengerName
-    const myName = myRole === 'passenger' ? (state.passenger?.name ?? 'عميل') : (state.driver.name || 'كابتن')
+    const myName = myRole === 'passenger' ? (state.passenger?.name ?? 'عميل') : displayDriverName(state.driver)
     const vc = new VoiceCall(ride.orderNo, myRole, { onEvent: handleCallEvent })
     voiceCallRef.current = vc
     callRideRef.current = ride.orderNo
@@ -2451,7 +2486,7 @@ export default function App() {
       const payment = {
         id: `PAY-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
         driverCode: state.driver.code,
-        driverName: state.driver.name || 'الكابتن',
+        driverName: displayDriverName(state.driver),
         amount,
         screenshotUrl: url,
         status: 'pending' as const,
@@ -2679,13 +2714,13 @@ export default function App() {
    *  المزامنة توصل — من غيره ممكن يسند طلب تاني في نفس اللحظة. */
   async function claimOrder(o: RestaurantOrder): Promise<boolean> {
     if (firebaseEnabled) {
-      const res = await claimRestaurantOrderTx(o.id, state.driver.code, state.driver.name || 'الكابتن', state.driver.phone)
+      const res = await claimRestaurantOrderTx(o.id, state.driver.code, displayDriverName(state.driver), state.driver.phone)
       if (res.ok) {
         setState((s) => ({
           ...s,
           restaurantOrders: s.restaurantOrders.map((x) =>
             x.id === o.id
-              ? { ...x, driverCode: state.driver.code, driverName: state.driver.name || 'الكابتن', driverPhone: state.driver.phone }
+              ? { ...x, driverCode: state.driver.code, driverName: displayDriverName(state.driver), driverPhone: state.driver.phone }
               : x,
           ),
         }))
@@ -2697,7 +2732,7 @@ export default function App() {
       ...s,
       restaurantOrders: s.restaurantOrders.map((x) =>
         x.id === o.id
-          ? { ...x, driverCode: state.driver.code, driverName: state.driver.name || 'الكابتن', driverPhone: state.driver.phone }
+          ? { ...x, driverCode: state.driver.code, driverName: displayDriverName(state.driver), driverPhone: state.driver.phone }
           : x,
       ),
     }))
@@ -3238,7 +3273,7 @@ export default function App() {
     const parts = [street.trim()]
     if (building.trim()) parts.push(`عمارة ${building.trim()}`)
     if (apartment.trim()) parts.push(`شقة ${apartment.trim()}`)
-    if (floor.trim()) parts.push(`الدور ${floor.trim()}`)
+    if (floor.trim()) parts.push(`الدور ${cleanFloorValue(floor)}`)
     const base = parts.filter(Boolean).join('، ')
     return landmark.trim() ? `${base} — جنب ${landmark.trim()}` : base
   }
@@ -3249,7 +3284,7 @@ export default function App() {
     const bits = [
       parts.building?.trim() ? `عمارة ${parts.building.trim()}` : '',
       parts.apartment?.trim() ? `شقة ${parts.apartment.trim()}` : '',
-      parts.floor?.trim() ? `الدور ${parts.floor.trim()}` : '',
+      parts.floor?.trim() ? `الدور ${cleanFloorValue(parts.floor)}` : '',
     ].filter(Boolean)
     const lm = parts.landmark?.trim() || ''
     if (bits.length === 0 && !lm) return null
@@ -3272,17 +3307,6 @@ export default function App() {
     if (n !== '' && n !== 'عميل') return n
     const digits = (o.customerPhone || '').replace(/\D/g, '')
     return digits.length >= 4 ? `عميل-${digits.slice(-4)}` : 'عميل'
-  }
-
-  /** (v34) اسم الكابتن للعرض — نفس قاعدة العميل (v31): الاسم الحقيقي
-   *  لو موجود، وإلا يوزر نيم تلقائي «كابتن-XXXX» من آخر 4 أرقام من
-   *  التليفون. اشتقاق وقت العرض بس — من غير حقل جديد في الداتا — فبيشتغل
-   *  كمان على الكباتن اللي ملفهم من غير اسم (زي ملف صلاح نفسه). */
-  const displayDriverName = (d: { name?: string | null; phone?: string | null; code?: string }): string => {
-    const n = d.name?.trim() || ''
-    if (n !== '' && n !== 'كابتن') return n
-    const digits = (d.phone || '').replace(/\D/g, '')
-    return digits.length >= 4 ? `كابتن-${digits.slice(-4)}` : 'كابتن'
   }
 
   /** (v31) تسمية عدد الأصناف بالعربي الصح: 1 «صنف واحد»، 2 «صنفان»،
@@ -3559,6 +3583,7 @@ export default function App() {
               للمطعم وهو بيستلم («اديني اوردر شباك 22»). */}
           <span className="kh-window-code">🪟 شباك {orderPickupCode(o)} — طلب #{orderDisplayNo(o)}</span>
         </div>
+        <div className="muted" style={{ fontSize: 12 }}>— آخر رقمين من رقم الطلب، بتقوله للمطعم عند الاستلام</div>
         <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 8 }}>
           <span>{displayCustomerName(o)}</span>
           <a className="call-icon-btn" href={`tel:${o.customerPhone}`} aria-label="اتصل بالعميل"><IconPhone /></a>
@@ -3692,7 +3717,7 @@ export default function App() {
       <div className="kh-drv-head">
         <div>
           <span className="lbl">لوحة عمل السائقين {state.driver.vehicleType === 'motorcycle' ? '🏍️' : '🛺'}</span>
-          <b>الكابتن {state.driver.name || '—'} ({VEHICLE_LABELS[state.driver.vehicleType || 'tuk-tuk']})</b>
+          <b>{driverTitle(state.driver)} ({VEHICLE_LABELS[state.driver.vehicleType || 'tuk-tuk']})</b>
         </div>
       </div>
       {/* (v34) زرار التبديل المكرر اتشال — زرار الحالة فوق الخريطة هو
@@ -3976,7 +4001,7 @@ export default function App() {
         <>
           <div className="grid">
             <input placeholder="الاسم" value={state.driver.name} onChange={(e) => update({ driver: { ...state.driver, name: e.target.value } })} />
-            <input placeholder="رقم التليفون" value={state.driver.phone} readOnly={!!verifiedPhones.driver} onChange={(e) => update({ driver: { ...state.driver, phone: e.target.value } })} />
+            <input dir="ltr" placeholder="رقم التليفون" value={state.driver.phone} readOnly={!!verifiedPhones.driver} onChange={(e) => update({ driver: { ...state.driver, phone: e.target.value } })} />
             {verifiedPhones.driver && (
               <p className="muted">رقمك موثق ✓ <button className="btn small soft" onClick={clearDriverVerification}><IconEdit /> تغيير الرقم</button></p>
             )}
@@ -4031,25 +4056,49 @@ export default function App() {
   )
 
   // اقتراحات العناوين أثناء الكتابة — بعد 500ms من آخر حرف (من غير ما نضرب السيرفر مع كل حرف)
+  // (v35) كل حقل ليه كنترولر إلغاء وحالة تحميل/فراغ لوحده — الكنترولر
+  // المشترك كان بيخلي كتابة الوجهة تلغي بحث الركوب (والعكس)، فمكنش
+  // بيظهر أي اقتراح أبداً. وحالة «مفيش نتائج» بتظهر صراحةً بدل قايمة
+  // فاضية ساكتة (Nominatim بيرجّع [] لأسماء زي «كوبري سنية»).
   useEffect(() => {
     const q = pickupLabel.trim()
-    if (q.length < 3 || (pickup && pickup.label === q)) { setPickupSugg([]); return }
+    if (q.length < 3 || (pickup && pickup.label === q)) { resetPickupSugg(); return }
     const t = setTimeout(() => {
-      suggAbortRef.current?.abort()
+      pickupAbortRef.current?.abort()
       const ctrl = new AbortController()
-      suggAbortRef.current = ctrl
-      void searchPlaces(q, ctrl.signal).then((res) => setPickupSugg(res))
+      pickupAbortRef.current = ctrl
+      setPickupSuggLoading(true)
+      setPickupSuggEmpty(false)
+      void searchPlaces(q, ctrl.signal).then((res) => {
+        if (ctrl.signal.aborted) return
+        setPickupSugg(res)
+        setPickupSuggLoading(false)
+        setPickupSuggEmpty(res.length === 0)
+      }).catch(() => {
+        if (ctrl.signal.aborted) return
+        setPickupSuggLoading(false)
+      })
     }, 500)
     return () => clearTimeout(t)
   }, [pickupLabel])
   useEffect(() => {
     const q = destLabel.trim()
-    if (q.length < 3 || (destination && destination.label === q)) { setDestSugg([]); return }
+    if (q.length < 3 || (destination && destination.label === q)) { resetDestSugg(); return }
     const t = setTimeout(() => {
-      suggAbortRef.current?.abort()
+      destAbortRef.current?.abort()
       const ctrl = new AbortController()
-      suggAbortRef.current = ctrl
-      void searchPlaces(q, ctrl.signal).then((res) => setDestSugg(res))
+      destAbortRef.current = ctrl
+      setDestSuggLoading(true)
+      setDestSuggEmpty(false)
+      void searchPlaces(q, ctrl.signal).then((res) => {
+        if (ctrl.signal.aborted) return
+        setDestSugg(res)
+        setDestSuggLoading(false)
+        setDestSuggEmpty(res.length === 0)
+      }).catch(() => {
+        if (ctrl.signal.aborted) return
+        setDestSuggLoading(false)
+      })
     }, 500)
     return () => clearTimeout(t)
   }, [destLabel])
@@ -4081,15 +4130,41 @@ export default function App() {
     if (which === 'pickup') {
       setPickup(ll)
       setPickupLabel(s.label)
-      setPickupSugg([])
+      resetPickupSugg()
     } else {
       setDestination(ll)
       setDestLabel(s.label)
-      setDestSugg([])
+      resetDestSugg()
       // (v26) اختيار الوجهة من الاقتراحات بيفتح شيت العنوان عشان
       // يكمل العمارة والشقة والدور.
       openAddressSheet('new', s.label, ll)
     }
+  }
+
+  /** (v35) قايمة اقتراحات واحدة للحقلين (ركوب/وجهة) — بتظهر حالة التحميل
+   *  و«مفيش نتائج» صراحةً، مش قايمة فاضية ساكتة. */
+  const suggestDropdown = (which: 'pickup' | 'destination') => {
+    const label = which === 'pickup' ? pickupLabel : destLabel
+    if (label.trim().length < 3) return null
+    const list = which === 'pickup' ? pickupSugg : destSugg
+    const loading = which === 'pickup' ? pickupSuggLoading : destSuggLoading
+    const empty = which === 'pickup' ? pickupSuggEmpty : destSuggEmpty
+    if (loading) return (
+      <div className="suggest-list"><div className="suggest-item">🔍 جارٍ البحث…</div></div>
+    )
+    if (list.length > 0) return (
+      <div className="suggest-list">
+        {list.map((s) => (
+          <button key={`${s.lat},${s.lng}`} type="button" className="suggest-item" onMouseDown={(e) => { e.preventDefault(); pickSuggestion(which, s) }}>
+            <IconPin /> {s.label}
+          </button>
+        ))}
+      </div>
+    )
+    if (empty) return (
+      <div className="suggest-list"><div className="suggest-item">مفيش نتائج مطابقة — جرّب اسم أوضح أو حدّد على الخريطة 📍</div></div>
+    )
+    return null
   }
 
 
@@ -4216,7 +4291,19 @@ export default function App() {
     }
     return () => unsubs.forEach((u) => u())
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [firebaseEnabled, isAdmin, isSupport, appRole, passengerPhone, myRestaurants.map((r) => r.id).join(',')])
+  }, [firebaseEnabled, isAdmin, isSupport, appRole, passengerPhone, myRestaurants.map((r) => r.id).join(','), ordersRefreshKey])
+
+  // (v35) إعادة قراءة فورية عند دخول تبويب بيعتمد على بيانات بتتغير من
+  // طرف تاني — الاشتراك الحي بيتأخر أحياناً على اتصال بطيء، فدخول
+  // مطعمي/الإدارة كان بيوري لقطة قديمة (طلب اتلغى باين «بيتجهز»)،
+  // وتغيير المركبة من الأدمن كان بيوصل للكابتن بعد دقيقة. التبديل
+  // بيعيد الاشتراك (لقطة جديدة من السيرفر) وتحميل ملف السواق.
+  useEffect(() => {
+    if (!firebaseEnabled) return
+    if (role === 'restaurant' || role === 'admin') setOrdersRefreshKey((k) => k + 1)
+    if (role === 'driver' || role === 'trips' || role === 'wallet' || role === 'profile') setDriverRefreshKey((k) => k + 1)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [role])
 
   /** (v33) فلو العنوان الجديد لطلبات المطاعم — العميل بيضيف الأصناف الأول
    *  من غير ما يتسأل عن العنوان، ولما يدوس «اطلب» بيروح لصفحة عنوان
@@ -4505,7 +4592,10 @@ export default function App() {
         showNotice('حدد عنوان التوصيل الأول — دوس «موقعي الحالي» أو حدّده على الخريطة.')
         return
       }
-      const checked = await loadLaunchChecked()
+      // (v35) فحص الإطلاق وعدّاد الطلبات قرايتين مستقلتين — بالتوازي
+      // بدل التتابع. لو الخدمة مقفولة بنرجع قبل بناء الطلب (الرقم
+      // ممكن يتخطى مرة — فجوة تجميلية في الترقيم مش أكتر).
+      const [checked, orderNo] = await Promise.all([loadLaunchChecked(), nextRestaurantOrderNumber()])
       if (checked.readOk) {
         setLaunch((l) => ({ ...l, launched: checked.launched }))
         if (!checked.launched) {
@@ -4526,7 +4616,6 @@ export default function App() {
       const deliveryFee = feeInfo ? feeInfo.fee : fare
       // (v22) رقم طلب متسلسل من عدّاد مستقل — أول طلب 1001. المعرّف
       // (RO-...) بيفضل زي ما هو (مستند Firestore).
-      const orderNo = await nextRestaurantOrderNumber()
       const order: RestaurantOrder = {
         id: `RO-${Date.now()}`,
         orderNo,
@@ -4561,7 +4650,10 @@ export default function App() {
         createdAt: Date.now(),
       }
       update({ restaurantOrders: [...state.restaurantOrders, order] })
-      await createRestaurantOrder(order)
+      // (v35) إرسال متفائل: ودّي العميل لـ «طلباتي» فوراً وافتح تفاصيل
+      // الطلب الجديد (فيه كود الشباك) — الكتابة على السيرفر بتكمل في
+      // الخلفية. قبل كده الزرار كان بيفضل «بيتبعت…» أكتر من 15 ثانية
+      // على اتصال بطيء. لو الكتابة فشلت بنرجّع الطلب محلياً وبننبّهه.
       setCart({})
       setOrderNote('')
       // (v26) العنوان وتفاصيله بيفضلوا للطلب الجاي — مش بيتمسحوا.
@@ -4575,6 +4667,12 @@ export default function App() {
       setExpandedCustomerOrderId(order.id)
       setRole('myRequests')
       showNotice(`طلبك من ${selectedRestaurant.name} اتبعت — الإجمالي ${money(foodTotal + deliveryFee)} (الأكل ${money(foodTotal)} + التوصيل ${money(deliveryFee)}) — الدفع كاش عند الاستلام 💵`)
+      try {
+        await createRestaurantOrder(order)
+      } catch {
+        setState((s) => ({ ...s, restaurantOrders: s.restaurantOrders.filter((x) => x.id !== order.id) }))
+        showNotice('حصلت مشكلة أثناء إرسال الطلب — اتأكد من النت وحاول تاني.')
+      }
     } catch {
       showNotice('حصلت مشكلة أثناء إرسال الطلب — اتأكد من النت وحاول تاني.')
     } finally {
@@ -5001,7 +5099,7 @@ export default function App() {
           <span className="kh-ord-ic">{r.serviceKind === 'delivery' ? '📦' : r.serviceKind === 'ride_motorcycle' ? '🏍️' : '🛺'}</span>
           <div className="kh-ord-info">
             <div className="kh-ord-top"><b>{r.orderNo}</b><span className="kh-ord-price">{money(r.fare)}</span></div>
-            <span className={`kh-status${r.status === 'completed' ? ' green' : r.status === 'cancelled' ? ' red' : ''}`}>{r.status === 'matched' || r.status === 'driver_arrived' || r.status === 'on_trip' ? `الكابتن ${r.driverName}` : rideStatusLabel(r.status)}</span>
+            <span className={`kh-status${r.status === 'completed' ? ' green' : r.status === 'cancelled' ? ' red' : ''}`}>{r.status === 'matched' || r.status === 'driver_arrived' || r.status === 'on_trip' ? driverTitle({ name: r.driverName, phone: r.driverPhone }) : rideStatusLabel(r.status)}</span>
             {/* (v28) شات الطلب مع الكابتن — بيظهر بس والرحلة شغالة وليها كابتن */}
             {r.driverCode && ['matched', 'driver_arrived', 'on_trip'].includes(r.status) && (
               <button type="button" className="btn small" style={{ position: 'relative', marginTop: 6 }} onClick={() => openOrderChatForRide(r)}>💬 كلم الكابتن{orderChatBadge(orderChatThreadId('ride', r.orderNo), 'customer')}</button>
@@ -5102,7 +5200,7 @@ export default function App() {
                 {activeRide.offers.length === 0 && <p className="muted">لسه مفيش عروض — السواقين هيبعتوا أسعارهم هنا.</p>}
                 {offersByDistance(activeRide).map((o) => (
                   <div key={o.id} className="offer">
-                    {avatar(o.driverPhotoUrl, o.driverName)} <b>{o.driverName}</b> — {o.driverRating} ★ — {o.model} {o.color} ({o.plate}) — يوصل في {o.etaMinutes} دقيقة
+                    {avatar(o.driverPhotoUrl, o.driverName)} <b>{driverTitle({ name: o.driverName, phone: o.driverPhone })}</b> — {o.driverRating} ★ — {o.model} {o.color} ({o.plate}) — يوصل في {o.etaMinutes} دقيقة
                     {o.driverLat != null && o.driverLng != null && (
                       <> — على بعد {distanceKm(activeRide.pickup, { lat: o.driverLat, lng: o.driverLng })} كم منك</>
                     )}
@@ -5118,7 +5216,7 @@ export default function App() {
                 <div className="profile-box">
                   {avatar(activeRide.driverPhotoUrl, activeRide.driverName || 'الكابتن')}
                   <div>
-                    <b>الكابتن {activeRide.driverName}</b> في الطريق إليك
+                    <b>{driverTitle({ name: activeRide.driverName, phone: activeRide.driverPhone })}</b> في الطريق إليك
                     {activeRide.driverLat && activeRide.driverLng && (
                       <p className="muted">على بعد {distanceKm({ lat: activeRide.driverLat, lng: activeRide.driverLng }, activeRide.pickup)} كم منك — موقعه مباشر على الخريطة 🛺</p>
                     )}
@@ -5232,19 +5330,11 @@ export default function App() {
               <div className="kh-loc-body">
                 <label>{serviceKind === 'delivery' ? 'هتجيب منين؟ (اسم المحل / الصيدلية)' : 'نقطة الركوب'}</label>
                 <div className="suggest-wrap">
-                  <input className="field-input" placeholder={pickup && pickup.label === 'موقعي الحالي' ? 'موقعي الحالي' : 'منين؟'} value={pickupLabel} onChange={(e) => { setPickupLabel(e.target.value); if (pickup && pickup.label === 'موقعي الحالي') setPickup(null) }} onBlur={() => setPickupSugg([])} />
+                  <input className="field-input" placeholder={pickup && pickup.label === 'موقعي الحالي' ? 'موقعي الحالي' : 'منين؟'} value={pickupLabel} onChange={(e) => { setPickupLabel(e.target.value); if (pickup && pickup.label === 'موقعي الحالي') setPickup(null) }} onBlur={resetPickupSugg} />
                   {pickupLabel !== '' && (
                     <button type="button" className="field-clear" aria-label="مسح" onMouseDown={(e) => e.preventDefault()} onClick={() => { setPickupLabel(''); setPickupSugg([]) }}>×</button>
                   )}
-                  {pickupSugg.length > 0 && (
-                    <div className="suggest-list">
-                      {pickupSugg.map((s) => (
-                        <button key={`${s.lat},${s.lng}`} type="button" className="suggest-item" onMouseDown={(e) => { e.preventDefault(); pickSuggestion('pickup', s) }}>
-                          <IconPin /> {s.label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  {suggestDropdown('pickup')}
                 </div>
                 <div className="row">
                   <button className="btn small" onClick={() => useMyLocation('pickup')}><IconPin /> موقعي الحالي</button>
@@ -5258,19 +5348,11 @@ export default function App() {
               <div className="kh-loc-body">
                 <label>{serviceKind === 'delivery' ? 'التوصيل فين؟' : 'الوجهة'}</label>
                 <div className="suggest-wrap">
-                  <input className="field-input" placeholder={destination && destination.label === 'موقعي الحالي' ? 'موقعي الحالي' : 'رايح فين؟'} value={destLabel} onChange={(e) => onDestLabelChange(e.target.value)} onBlur={() => setDestSugg([])} />
+                  <input className="field-input" placeholder={destination && destination.label === 'موقعي الحالي' ? 'موقعي الحالي' : 'رايح فين؟'} value={destLabel} onChange={(e) => onDestLabelChange(e.target.value)} onBlur={resetDestSugg} />
                   {destLabel !== '' && (
                     <button type="button" className="field-clear" aria-label="مسح" onMouseDown={(e) => e.preventDefault()} onClick={() => { onDestLabelChange(''); setDestSugg([]) }}>×</button>
                   )}
-                  {destSugg.length > 0 && (
-                    <div className="suggest-list">
-                      {destSugg.map((s) => (
-                        <button key={`${s.lat},${s.lng}`} type="button" className="suggest-item" onMouseDown={(e) => { e.preventDefault(); pickSuggestion('destination', s) }}>
-                          <IconPin /> {s.label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  {suggestDropdown('destination')}
                 </div>
                 <div className="row">
                   <button className="btn small" onClick={() => useMyLocation('destination')}><IconPin /> موقعي الحالي</button>
@@ -5328,19 +5410,11 @@ export default function App() {
                 <div className="kh-loc-body">
                   <label>اسم المكان أو المحل:</label>
                   <div className="suggest-wrap">
-                    <input className="field-input" placeholder="مثال: صيدلية الدكتور أحمد، سوبرماركت البركة…" value={pickupLabel} onChange={(e) => { setPickupLabel(e.target.value); if (pickup && pickup.label === 'موقعي الحالي') setPickup(null) }} onBlur={() => setPickupSugg([])} />
+                    <input className="field-input" placeholder="مثال: صيدلية الدكتور أحمد، سوبرماركت البركة…" value={pickupLabel} onChange={(e) => { setPickupLabel(e.target.value); if (pickup && pickup.label === 'موقعي الحالي') setPickup(null) }} onBlur={resetPickupSugg} />
                     {pickupLabel !== '' && (
                       <button type="button" className="field-clear" aria-label="مسح" onMouseDown={(e) => e.preventDefault()} onClick={() => { setPickupLabel(''); setPickupSugg([]) }}>×</button>
                     )}
-                    {pickupSugg.length > 0 && (
-                      <div className="suggest-list">
-                        {pickupSugg.map((s) => (
-                          <button key={`${s.lat},${s.lng}`} type="button" className="suggest-item" onMouseDown={(e) => { e.preventDefault(); pickSuggestion('pickup', s) }}>
-                            <IconPin /> {s.label}
-                          </button>
-                        ))}
-                      </div>
-                    )}
+                    {suggestDropdown('pickup')}
                   </div>
                   <div className="row">
                     <button className="btn small" onClick={() => useMyLocation('pickup')}><IconPin /> موقعي الحالي</button>
@@ -5353,19 +5427,11 @@ export default function App() {
                 <div className="kh-loc-body">
                   <label>التوصيل فين؟</label>
                   <div className="suggest-wrap">
-                    <input className="field-input" placeholder={destination && destination.label === 'موقعي الحالي' ? 'موقعي الحالي' : 'رايح فين؟'} value={destLabel} onChange={(e) => onDestLabelChange(e.target.value)} onBlur={() => setDestSugg([])} />
+                    <input className="field-input" placeholder={destination && destination.label === 'موقعي الحالي' ? 'موقعي الحالي' : 'رايح فين؟'} value={destLabel} onChange={(e) => onDestLabelChange(e.target.value)} onBlur={resetDestSugg} />
                     {destLabel !== '' && (
                       <button type="button" className="field-clear" aria-label="مسح" onMouseDown={(e) => e.preventDefault()} onClick={() => { onDestLabelChange(''); setDestSugg([]) }}>×</button>
                     )}
-                    {destSugg.length > 0 && (
-                      <div className="suggest-list">
-                        {destSugg.map((s) => (
-                          <button key={`${s.lat},${s.lng}`} type="button" className="suggest-item" onMouseDown={(e) => { e.preventDefault(); pickSuggestion('destination', s) }}>
-                            <IconPin /> {s.label}
-                          </button>
-                        ))}
-                      </div>
-                    )}
+                    {suggestDropdown('destination')}
                   </div>
                   <div className="row">
                     <button className="btn small" onClick={() => useMyLocation('destination')}><IconPin /> موقعي الحالي</button>
@@ -5613,6 +5679,11 @@ export default function App() {
   const dashRidesCancelled = state.rides.filter((r) => r.status === 'cancelled' && inStatsPeriod(r.cancelledAt ?? r.createdAt))
   const dashOrders = state.restaurantOrders.filter((o) => inStatsPeriod(o.createdAt))
   const dashOrdersLive = dashOrders.filter((o) => o.status !== 'cancelled')
+  // (v35) التحويلات بتتعدّ بتاريخ التحويل مش تاريخ إنشاء الطلب — طلب
+  // اتحوّل النهاردة (7551 اتحوّل مرتين 4 ديسمبر) كان بيختفي من فلتر
+  // «اليوم» عشان اتخلق قبل كده. والطلبات القديمة محتفظة بآخر سبب
+  // بس، فالإجمالي بيعدّ transferCount والرسم بيعدّ الأسباب الموجودة.
+  const dashTransferredOrders = state.restaurantOrders.filter((o) => (o.transferCount || 0) > 0 && inStatsPeriod(o.transferredAt ?? o.createdAt))
   const dashTopDrivers = (() => {
     const byCode = new Map<string, { count: number; fares: number }>()
     for (const r of dashRidesCompleted) {
@@ -5652,8 +5723,8 @@ export default function App() {
     ordersDeliveryFees: dashOrdersLive.reduce((s, o) => s + o.deliveryFee, 0),
     ordersCommission: dashOrdersLive.reduce((s, o) => s + o.commission, 0),
     ordersAvg: dashOrdersLive.length ? Math.round(dashOrdersLive.reduce((s, o) => s + o.foodTotal, 0) / dashOrdersLive.length) : 0,
-    transfersCount: dashOrders.reduce((s, o) => s + (o.transferCount || 0), 0),
-    transferReasons: topReasons(dashOrders.flatMap((o) => (o.transferReasons && o.transferReasons.length > 0 ? o.transferReasons : (o.transferCount || 0) > 0 ? [o.transferReason] : []))),
+    transfersCount: dashTransferredOrders.reduce((s, o) => s + (o.transferCount || 0), 0),
+    transferReasons: topReasons(dashTransferredOrders.flatMap((o) => (o.transferReasons && o.transferReasons.length > 0 ? o.transferReasons : (o.transferCount || 0) > 0 ? [o.transferReason] : []))),
     // الكباتن (لقطة لحظية ما عدا الأفضل ففي الفترة)
     driversTotal: state.drivers.length,
     driversOnline: state.drivers.filter((d) => d.online).length,
@@ -5685,7 +5756,7 @@ export default function App() {
   }
   const adminActivity = [
     ...state.rides.map((r) => ({ at: r.createdAt, text: `مشوار ${r.orderNo} — ${r.pickup.label} → ${r.destination.label} — ${money(r.fare)}` })),
-    ...state.restaurantOrders.map((o) => ({ at: o.createdAt, text: `طلب مطعم من ${o.restaurantName} — ${money(o.foodTotal + o.deliveryFee)} — ${RESTAURANT_ORDER_LABELS[o.status]}` })),
+    ...state.restaurantOrders.map((o) => ({ at: o.createdAt, text: `طلب مطعم #${displayNoFor(o.orderNo, o.id)} من ${o.restaurantName} — ${money(o.foodTotal + o.deliveryFee)} — ${RESTAURANT_ORDER_LABELS[o.status]}` })),
     ...state.payments.map((p) => ({ at: p.createdAt, text: `تحويل من ${p.driverName} — ${money(p.amount)} — ${paymentStatusLabel(p.status)}` })),
     ...state.drivers.map((d) => ({ at: d.createdAt || 0, text: `سواق جديد سجّل: ${d.name} (${d.code})` })),
   ]
@@ -5852,7 +5923,7 @@ export default function App() {
       kind: 'restaurant', orderId: o.id, orderNo: displayNoFor(o.orderNo, o.id),
       customerPhone: o.customerPhone, customerName: displayCustomerName(o),
       driverCode: o.driverCode ?? '', driverName: o.driverName ?? '',
-      title: appRole === 'driver' ? displayCustomerName(o) : `الكابتن ${displayDriverName({ name: o.driverName, phone: o.driverPhone })}`,
+      title: appRole === 'driver' ? displayCustomerName(o) : driverTitle({ name: o.driverName, phone: o.driverPhone }),
     })
     setOrderChatDraft('')
   }
@@ -5865,7 +5936,7 @@ export default function App() {
       kind: 'ride', orderId: r.orderNo, orderNo: r.orderNo.replace(/^#/, ''),
       customerPhone: r.passengerPhone, customerName: r.passengerName,
       driverCode: r.driverCode ?? '', driverName: r.driverName ?? '',
-      title: appRole === 'driver' ? r.passengerName : `الكابتن ${displayDriverName({ name: r.driverName, phone: r.driverPhone })}`,
+      title: appRole === 'driver' ? r.passengerName : driverTitle({ name: r.driverName, phone: r.driverPhone }),
     })
     setOrderChatDraft('')
   }
@@ -6017,6 +6088,13 @@ export default function App() {
   /** موظف الدعم يعلّم بلاغ إنه اتحلّ — بيتسجل مين حلّه وامتى. */
   async function resolveSupportTicket(id: string) {
     await updateSupportTicket(id, { status: 'resolved', resolvedAt: new Date().toISOString(), resolvedBy: mySupportEmployeePhone })
+    // (v35) حلّ البلاغ هو اللي بيصفّر تصعيد «محتاجة تدخل الأدمن» على
+    // محادثة المُبلِّغ — مش مجرد فتح الشات (فتحه كان بيصفّر التصعيد
+    // بالغلط، فتذكرة TK-1796390600307 اتفكت من عند الأدمن من غير ما
+    // تتحل). لو فيه بلاغات تانية مفتوحة على نفس المحادثة، الكرون
+    // بيعيد التصعيد لو احتاج.
+    const t = state.supportTickets.find((x) => x.id === id)
+    if (t?.reporterPhone) void saveDoc('supportChats', t.reporterPhone, { needsAdmin: false })
     showNotice('البلاغ اتحلّ ✅')
   }
 
@@ -6093,7 +6171,7 @@ export default function App() {
         {(mySupportChat?.messages ?? []).map((m, i) => (
           <div key={`${m.createdAt}-${i}`} className={`chat-msg ${m.sender === 'customer' ? 'mine' : 'theirs'}`}>
             <div className="chat-sender">{m.sender === 'customer' ? 'أنت' : m.sender === 'admin' ? 'الإدارة' : 'الدعم'}</div>
-            <div>{m.text}</div>
+            <div>{cleanSupportMessageText(m.text, myTickets)}</div>
             {m.createdAt && <div className="chat-time">{fmtTime(Date.parse(m.createdAt))}</div>}
           </div>
         ))}
@@ -6209,6 +6287,14 @@ export default function App() {
             <b>👤 مشكلة شخصية</b>
             <br /><span className="muted">مشكلة في حسابك أو في التطبيق</span>
           </div>
+          <div className="ride" style={{ cursor: 'pointer' }} onClick={() => setSupportMenu({ view: 'myTickets' })}>
+            <b>🎫 تذاكري</b>
+            <br /><span className="muted">كل البلاغات اللي بعتها قبل كده وحالتها</span>
+          </div>
+          <div className="ride" style={{ cursor: 'pointer' }} onClick={() => setSupportMenu({ view: 'personal' })}>
+            <b>➕ تذكرة جديدة</b>
+            <br /><span className="muted">بلاغ جديد من غير طلب — مشكلة في حسابك أو التطبيق</span>
+          </div>
           {hasCurrentOrder ? (
             <div className="ride" style={{ cursor: 'pointer' }} onClick={() => setSupportMenu({ view: 'chat' })}>
               <b>💬 كلم الدعم</b>
@@ -6217,6 +6303,19 @@ export default function App() {
           ) : (
             <p className="muted">الدعم المباشر متاح لما يكون معاك طلب حالي 📦</p>
           )}
+        </>
+      )}
+      {supportMenu.view === 'myTickets' && (
+        <>
+          <p className="muted">بلاغاتك — الأحدث أولاً:</p>
+          {myTickets.length === 0 && <p>مفيش تذاكر لسه — لو واجهتك مشكلة اختارها من القايمة وهنحلها معاك.</p>}
+          {[...myTickets].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '')).map((t) => (
+            <div key={t.id} className="ride">
+              <b>{t.problemLabel}</b>
+              {t.orderNo || t.orderId ? <><br /><span className="muted">طلب #{t.orderKind === 'ride' ? (t.orderNo ?? t.orderId ?? '').replace(/^#/, '') : displayNoFor(t.orderNo, t.orderId ?? '')}</span></> : null}
+              <br /><span className="muted">{t.status === 'resolved' ? '✅ تم الحل' : '🔴 مفتوح'}{t.createdAt ? ` — ${fmtDate(new Date(t.createdAt).getTime())}` : ''}</span>
+            </div>
+          ))}
         </>
       )}
       {supportMenu.view === 'current' && (
@@ -6401,6 +6500,15 @@ export default function App() {
         </div>
         <span className="kh-pill">{state.supportTickets.filter((t) => t.status === 'open').length} بلاغ مفتوح 🔴</span>
       </div>
+      {/* (v35) الكونسول مكنش فيه تسجيل خروج أصلاً — موظف الدعم مكنش
+          يقدر يطلع أبداً، والجلسة المحفوظة كانت بتخطف المتصفح لأي دخول
+          تاني. والزرارين دول في الكونسول نفسه عشان الملف مش بيتوصله
+          من هنا (التطبيق بيقلب للكونسول تلقائياً). */}
+      <div className="row" style={{ marginBottom: 8 }}>
+        <span className="kh-pill">👤 موظف دعم</span>
+        <button className="btn small" onClick={() => { setSupportAsCustomer(true); setRole('passenger') }}>👤 استخدم كعميل</button>
+        <button className="btn small soft" onClick={() => { setSupportAsCustomer(false); clearDriverVerification(); clearPassengerVerification() }}>🚪 تسجيل خروج</button>
+      </div>
       <div className="kh-admin-tabs">
         <button type="button" className={supportTab === 'tickets' ? 'active' : ''} onClick={() => { setSupportTab('tickets'); setSupportTicketId(null); setSupportOrderSel(null) }}>🎧 التذاكر</button>
         <button type="button" className={supportTab === 'chats' ? 'active' : ''} onClick={() => { setSupportTab('chats'); setSupportChatPhone(null); setSupportReplyDraft('') }}>💬 المحادثات</button>
@@ -6454,7 +6562,7 @@ export default function App() {
                   <b>{c.name || 'بدون اسم'}</b> {c.role === 'driver' ? '🛺 كابتن' : '👤 راكب'} — <a className="phone-chip" href={`tel:${c.phone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {c.phone}</a>
                   {unread && <span> 🔴 رسالة جديدة</span>}
                   {c.needsAdmin && <span> ⚠️ محتاجة تدخل الأدمن</span>}
-                  <br /><span className="muted">{last ? `${last.sender === 'customer' ? (c.role === 'driver' ? 'الكابتن' : 'العميل') : last.sender === 'admin' ? 'الإدارة' : 'الدعم'}: ${last.text.slice(0, 80)}` : 'لسه مفيش رسايل'}</span>
+                  <br /><span className="muted">{last ? `${last.sender === 'customer' ? (c.role === 'driver' ? 'الكابتن' : 'العميل') : last.sender === 'admin' ? 'الإدارة' : 'الدعم'}: ${cleanSupportMessageText(last.text, state.supportTickets.filter((t) => t.reporterPhone === c.phone)).slice(0, 80)}` : 'لسه مفيش رسايل'}</span>
                 </div>
               )
             })}
@@ -6469,7 +6577,7 @@ export default function App() {
                 {supportConsoleChat.messages.map((m, i) => (
                   <div key={`${m.createdAt}-${i}`} className={`chat-msg ${m.sender === 'support' ? 'mine' : 'theirs'}`}>
                     <div className="chat-sender">{m.sender === 'customer' ? (supportConsoleChat.role === 'driver' ? 'الكابتن' : 'العميل') : m.sender === 'admin' ? 'الإدارة' : 'الدعم'}</div>
-                    <div>{m.text}</div>
+                    <div>{cleanSupportMessageText(m.text, state.supportTickets.filter((t) => t.reporterPhone === supportConsoleChat.phone))}</div>
                     {m.createdAt && <div className="chat-time">{fmtTime(Date.parse(m.createdAt))}</div>}
                   </div>
                 ))}
@@ -6989,11 +7097,11 @@ export default function App() {
           const unread = !!c.lastCustomerAt && (!c.lastSeenBySupportAt || c.lastCustomerAt > c.lastSeenBySupportAt)
           const last = c.messages[c.messages.length - 1]
           return (
-            <div key={c.phone} className={`ride${unread ? ' chat-unread' : ''}`} onClick={() => { setAdminSupportPhone(c.phone); setAdminSupportDraft(''); markSupportChatSeen(c.phone); if (c.needsAdmin) void saveDoc('supportChats', c.phone, { needsAdmin: false }) }} style={{ cursor: 'pointer' }}>
+            <div key={c.phone} className={`ride${unread ? ' chat-unread' : ''}`} onClick={() => { setAdminSupportPhone(c.phone); setAdminSupportDraft(''); markSupportChatSeen(c.phone) }} style={{ cursor: 'pointer' }}>
               <b>{c.name || 'بدون اسم'}</b> {c.role === 'driver' ? '🛺 كابتن' : '👤 راكب'} — <a className="phone-chip" href={`tel:${c.phone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {c.phone}</a>
               {unread && <span> 🔴 رسالة جديدة</span>}
               {c.needsAdmin && <span> ⚠️ محتاجة تدخلك</span>}
-              <br /><span className="muted">{last ? `${last.sender === 'customer' ? (c.role === 'driver' ? 'الكابتن' : 'العميل') : last.sender === 'admin' ? 'أنت' : 'الدعم'}: ${last.text.slice(0, 80)}` : 'لسه مفيش رسايل'}</span>
+              <br /><span className="muted">{last ? `${last.sender === 'customer' ? (c.role === 'driver' ? 'الكابتن' : 'العميل') : last.sender === 'admin' ? 'أنت' : 'الدعم'}: ${cleanSupportMessageText(last.text, state.supportTickets.filter((t) => t.reporterPhone === c.phone)).slice(0, 80)}` : 'لسه مفيش رسايل'}</span>
             </div>
           )
         })}
@@ -7008,7 +7116,7 @@ export default function App() {
             {adminSupportChat.messages.map((m, i) => (
               <div key={`${m.createdAt}-${i}`} className={`chat-msg ${m.sender === 'admin' ? 'mine' : 'theirs'}`}>
                 <div className="chat-sender">{m.sender === 'customer' ? (adminSupportChat.role === 'driver' ? 'الكابتن' : 'العميل') : m.sender === 'admin' ? 'أنت' : 'الدعم'}</div>
-                <div>{m.text}</div>
+                <div>{cleanSupportMessageText(m.text, state.supportTickets.filter((t) => t.reporterPhone === adminSupportChat.phone))}</div>
                 {m.createdAt && <div className="chat-time">{fmtTime(Date.parse(m.createdAt))}</div>}
               </div>
             ))}
@@ -7031,7 +7139,7 @@ export default function App() {
       <input placeholder="🔍 ابحث برقم الطلب أو الكود أو الاسم أو الرقم…" value={search} onChange={(e) => setSearch(e.target.value)} />
       {filteredRides.map((r) => (
         <div key={r.orderNo} className="ride">
-          <b>{r.orderNo}</b> — {r.passengerName} ({r.passengerCode}) — {r.passengerPhone} — السواق: {r.driverName || '—'} ({r.driverCode || '—'}) — {money(r.fare)} — {rideStatusLabel(r.status)}
+          <b>{r.orderNo}</b> — {r.passengerName} ({r.passengerCode}) — <span dir="ltr">{r.passengerPhone}</span> — السواق: {driverTitle({ name: r.driverName, phone: r.driverPhone })} ({r.driverCode || '—'}) — {money(r.fare)} — {rideStatusLabel(r.status)}
           <br />من: {r.pickup.label} → إلى: {r.destination.label}
           {/* (v26) تفاصيل عنوان الوجهة */}
           {rideDestLine(r) ? <><br />{rideDestLine(r)}</> : null}
@@ -7407,10 +7515,17 @@ export default function App() {
       {updateModal}
       {launchGateModal}
       {confirmSheetModal}
-      {role === 'passenger' && (isSupport && !isAdmin ? supportConsoleView : passengerView)}
+      {/* (v35) موظف الدعم بيتصفح كعميل — شريط الرجوع للكونسول فوق كل حاجة */}
+      {isSupport && !isAdmin && supportAsCustomer && (
+        <div className="kh-support-as-customer">
+          <span>👤 بتتصفح كعميل — رقمك مسجّل كموظف دعم</span>
+          <button className="btn small" onClick={() => setSupportAsCustomer(false)}>🎧 ارجع للكونسول</button>
+        </div>
+      )}
+      {role === 'passenger' && (isSupport && !isAdmin && !supportAsCustomer ? supportConsoleView : passengerView)}
       {role === 'myRequests' && passengerTripsView}
       {role === 'restaurant' && restaurantView}
-      {role === 'driver' && (isSupport && !isAdmin ? supportConsoleView : driverView)}
+      {role === 'driver' && (isSupport && !isAdmin && !supportAsCustomer ? supportConsoleView : driverView)}
       {role === 'trips' && driverTripsView}
       {role === 'wallet' && walletView}
       {role === 'profile' && (appRole === 'driver' ? driverProfileView : passengerProfileView)}

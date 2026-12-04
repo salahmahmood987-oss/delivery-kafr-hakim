@@ -29,3 +29,74 @@ export function pickupCodeFor(orderNo: string | null | undefined, id: string): s
   const d = (orderNo || '').replace(/\D/g, '') || (id || '').replace(/\D/g, '')
   return d.length >= 2 ? d.slice(-2) : d
 }
+
+/** (v35) اسم الكابتن المعروض — الاسم الحقيقي لو موجود، وإلا «كابتن-XXXX»
+ *  من آخر 4 أرقام من تليفونه. (اتنقل من App.tsx لمستوى الموديول هنا
+ *  عشان يتنادى من أي مكان من غير TDZ — v30 علّمنا كده.) */
+export function displayDriverName(d: {
+  name?: string | null
+  phone?: string | null
+  code?: string
+}): string {
+  const n = (d.name ?? '').trim()
+  if (n && n !== 'كابتن') return n
+  const digits = (d.phone ?? '').replace(/\D/g, '')
+  if (digits.length >= 4) return `كابتن-${digits.slice(-4)}`
+  if (d.code) return d.code
+  return 'كابتن'
+}
+
+/** (v35) لقب الكابتن زي ما بيظهر للعميل: «الكابتن أحمد» لو الاسم حقيقي،
+ *  و«كابتن-4683» لوحدها لو مفيش اسم (من غير تكرار «الكابتن كابتن-…»). */
+export function driverTitle(d: {
+  name?: string | null
+  phone?: string | null
+  code?: string
+}): string {
+  const n = displayDriverName(d)
+  if (n === 'كابتن' || n.startsWith('كابتن-')) return n
+  return `الكابتن ${n}`
+}
+
+/** (v35) قيمة الدور من غير بادئة «الدور» — المستخدم بيكتب «الدور الأرضي»
+ *  أحياناً (الـ placeholder بيقول كده) والبادئة بتتضاف وقت العرض،
+ *  فكانت بتتكرر «الدور الدور الأرضي». */
+export function cleanFloorValue(floor: string): string {
+  return floor.trim().replace(/^الدور\s*/, '')
+}
+
+export interface SupportMessageTicketRef {
+  problemLabel: string
+  orderNo: string | null
+  orderId: string | null
+  orderKind: 'ride' | 'restaurant' | null
+}
+
+/** (v35) تنظيف نص رسالة دعم قديمة وقت العرض — الرسايل اللي اتخزنت قبل
+ *  v33 فيها «طلب #» فاضي أو المعرّف الخام «طلب #RO-…». بنبدّلهم برقم
+ *  العرض (7551) من غير ما نغيّر المخزّن. التذكرة بتتعرف من نص المشكلة
+ *  («بلاغ جديد: … — طلب #») — لو مفيش تذكرة مطابقة النص بيفضل زي ما هو. */
+export function cleanSupportMessageText(
+  text: string,
+  tickets: SupportMessageTicketRef[],
+): string {
+  // 1) المعرّف الخام: «طلب #RO-1795437067551» ← «طلب #7551».
+  let out = text.replace(/طلب #RO-\d+/g, (m) =>
+    `طلب #${displayNoFor(null, m.slice('طلب #'.length))}`,
+  )
+  // 2) «طلب #» الفاضي: ندوّر على تذكرة بنفس نص المشكلة ونحط رقمها.
+  if (/طلب #(?!\d)/.test(out)) {
+    const label = out.match(/بلاغ جديد: (.+?) — طلب #/)?.[1]
+    const ticket = label
+      ? tickets.find((t) => t.problemLabel === label)
+      : undefined
+    if (ticket) {
+      const no =
+        ticket.orderKind === 'ride'
+          ? (ticket.orderNo ?? ticket.orderId ?? '').replace(/^#/, '')
+          : displayNoFor(ticket.orderNo, ticket.orderId ?? '')
+      if (no) out = out.replace(/طلب #(?!\d)/g, `طلب #${no}`)
+    }
+  }
+  return out
+}

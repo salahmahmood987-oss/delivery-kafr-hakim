@@ -1,7 +1,7 @@
-// Node logic test for src/pricing.ts (v34) — run with:
+// Node logic test for src/pricing.ts (v35) — run with:
 //   node --experimental-strip-types src/pricing.test.ts   (from the app dir)
 // or: node src/pricing.test.ts  (Node 24 strips types by default)
-import { calcDeliveryFee, displayNoFor, pickupCodeFor } from './pricing.ts'
+import { calcDeliveryFee, cleanFloorValue, cleanSupportMessageText, displayDriverName, displayNoFor, driverTitle, pickupCodeFor } from './pricing.ts'
 
 let failures = 0
 function check(name: string, actual: unknown, expected: unknown) {
@@ -35,6 +35,43 @@ check('short orderNo kept as-is', displayNoFor('42', 'RO-1'), '42')
 check('شباك 1005 -> 05', pickupCodeFor('1005', 'RO-1796395484005'), '05')
 check('شباك 7551 -> 51', pickupCodeFor(null, 'RO-1795437067551'), '51')
 check('شباك 2056 -> 56', pickupCodeFor('2056', 'RO-1796318202056'), '56')
+
+// (v35) displayDriverName / driverTitle — captain name fallback
+check('real name kept', displayDriverName({ name: 'أحمد', phone: '+201550364683' }), 'أحمد')
+check('empty name -> كابتن-4683', displayDriverName({ name: '', phone: '+201550364683' }), 'كابتن-4683')
+check("'كابتن' name -> كابتن-4683", displayDriverName({ name: 'كابتن', phone: '01550364683' }), 'كابتن-4683')
+check('no name no phone -> code', displayDriverName({ name: '', phone: '', code: 'D-1001' }), 'D-1001')
+check('no name no phone no code -> كابتن', displayDriverName({}), 'كابتن')
+check('title with real name', driverTitle({ name: 'أحمد', phone: '+201550364683' }), 'الكابتن أحمد')
+check('title with fallback (no double كابتن)', driverTitle({ name: '', phone: '+201550364683' }), 'كابتن-4683')
+check('title with كابتن name', driverTitle({ name: 'كابتن', phone: '+201550364683' }), 'كابتن-4683')
+
+// (v35) cleanFloorValue — strip leading «الدور» before the display prefix
+check('الدور الأرضي -> الأرضي', cleanFloorValue('الدور الأرضي'), 'الأرضي')
+check('الأرضي stays', cleanFloorValue('الأرضي'), 'الأرضي')
+check('3 stays', cleanFloorValue('3'), '3')
+check('الدور 3 -> 3', cleanFloorValue('الدور 3'), '3')
+check('الدور الأرضي renders as الدور الأرضي', `الدور ${cleanFloorValue('الدور الأرضي')}`, 'الدور الأرضي')
+
+// (v35) cleanSupportMessageText — old stored support notes
+const tickets7551 = [{ problemLabel: 'مشكلة في التسليم', orderNo: null, orderId: 'RO-1795437067551', orderKind: 'restaurant' as const }]
+check('raw RO- id -> 7551', cleanSupportMessageText('🎧 بلاغ جديد: مشكلة في التسليم — طلب #RO-1795437067551', tickets7551), '🎧 بلاغ جديد: مشكلة في التسليم — طلب #7551')
+check('empty طلب # filled from matching ticket', cleanSupportMessageText('🎧 بلاغ جديد: مشكلة في التسليم — طلب #', tickets7551), '🎧 بلاغ جديد: مشكلة في التسليم — طلب #7551')
+check('no matching ticket -> unchanged', cleanSupportMessageText('🎧 بلاغ جديد: مشكلة تانية — طلب #', tickets7551), '🎧 بلاغ جديد: مشكلة تانية — طلب #')
+check('ride ticket keeps orderNo', cleanSupportMessageText('🎧 بلاغ جديد: العميل مش بيرد — طلب #', [{ problemLabel: 'العميل مش بيرد', orderNo: '#10004', orderId: 'R-1', orderKind: 'ride' as const }]), '🎧 بلاغ جديد: العميل مش بيرد — طلب #10004')
+check('clean text untouched', cleanSupportMessageText('🎧 بلاغ جديد: مشكلة في التسليم — طلب #7551', tickets7551), '🎧 بلاغ جديد: مشكلة في التسليم — طلب #7551')
+
+// (v35) transfer chart semantics — count transferCount, key day filter on transferredAt
+const transferredOrders = [
+  { transferCount: 2, transferReason: 'المطعم بعيد عني 📍', transferReasons: [] as string[], transferredAt: new Date('2026-12-04T15:23:00+02:00').getTime(), createdAt: new Date('2026-12-03T10:00:00+02:00').getTime() },
+  { transferCount: 0, transferReason: null, transferReasons: [] as string[], transferredAt: null, createdAt: new Date('2026-12-04T09:00:00+02:00').getTime() },
+]
+const todayStart = new Date('2026-12-04T00:00:00+02:00').getTime()
+const inPeriod = (ts: number | null | undefined) => (ts ?? 0) >= todayStart
+const dashTransferred = transferredOrders.filter((o) => (o.transferCount || 0) > 0 && inPeriod(o.transferredAt ?? o.createdAt))
+check('7551 (created Dec 3, transferred Dec 4) counts in اليوم', dashTransferred.length, 1)
+check('transfer total counts transferCount (2)', dashTransferred.reduce((s, o) => s + (o.transferCount || 0), 0), 2)
+check('old order contributes latest reason once', dashTransferred.flatMap((o) => (o.transferReasons && o.transferReasons.length > 0 ? o.transferReasons : (o.transferCount || 0) > 0 ? [o.transferReason] : [])), ['المطعم بعيد عني 📍'])
 
 if (failures > 0) {
   throw new Error(`${failures} test(s) FAILED`)

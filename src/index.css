@@ -323,6 +323,8 @@ textarea:focus { outline: none; border-color: var(--navy); box-shadow: 0 0 0 3px
 .kh-icon-btn.amber { background: var(--kh-amber); color: #0f172a; border-color: #fbbf24; font-weight: 800; }
 .kh-cart-badge { position: absolute; top: -6px; left: -6px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px; background: #dc2626; color: #fff; font-size: 11px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
 .kh-pill { background: rgba(245, 158, 11, 0.15); color: var(--kh-amber); border: 1px solid rgba(245, 158, 11, 0.35); font-size: 11px; font-weight: 800; border-radius: 999px; padding: 6px 10px; white-space: nowrap; }
+/* (v35) شريط «بتتصفح كعميل» لموظف الدعم — ثابت فوق المحتوى لحد ما يرجع للكونسول */
+.kh-support-as-customer { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; border-radius: 12px; padding: 8px 12px; margin: 8px 0; font-size: 13px; font-weight: 700; }
 
 /* شريط التبويبات السفلي — ثابت تحت (sticky) */
 .kh-bottomnav { position: sticky; bottom: 0; z-index: 40; display: flex; background: #fff; border-top: 1px solid #e2e8f0; margin: 16px -14px 0; padding: 6px 4px calc(8px + env(safe-area-inset-bottom)); box-shadow: 0 -8px 20px rgba(15, 23, 42, 0.08); }
