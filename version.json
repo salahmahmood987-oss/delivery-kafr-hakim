@@ -1,1 +1,7 @@
-{"apkUrl": "https://raw.githubusercontent.com/salahmahmood987-oss/delivery-kafr-hakim/main/delivery-kafr-hakim-latest.apk", "sha256": "84f0a2727f47b8be9ed154106a999b18a19dedfac602033b9104a75a18febf7f", "version": 18, "notes": "تحديث جديد: الكابتن بقى يشوف عنوان العميل والمسافة وزرار اتجاهات، ورقم العميل بقى أيقونة اتصال. ✅"}
+{
+  "version": 33,
+  "versionCode": 33,
+  "notes": "تحديث جديد: العنوان بعد ما تختار أكلك، والملاحة بتعيد توجيه الطريق لو طلعت منه، وعلامة الكابتن حسب مركبته. ✅",
+  "apk": "delivery-kafr-hakim-latest.apk",
+  "sha256": "b78c7b3e77f6980317b75628b5116b2127eecd7a0e3a658712878fcd99754a83"
+}
