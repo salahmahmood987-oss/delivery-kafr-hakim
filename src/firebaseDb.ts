@@ -791,6 +791,7 @@ function normalizeSupportTicket(id: string, data: Record<string, unknown>): Supp
     stage: d.stage === 'beforePickup' ? 'beforePickup' : d.stage === 'afterPickup' ? 'afterPickup' : null,
     problemKey: typeof d.problemKey === 'string' ? d.problemKey : '',
     problemLabel: typeof d.problemLabel === 'string' ? d.problemLabel : '',
+    detail: typeof d.detail === 'string' ? d.detail : null,
     status: d.status === 'resolved' ? 'resolved' : 'open',
     createdAt: typeof d.createdAt === 'string' ? d.createdAt : '',
     resolvedAt: typeof d.resolvedAt === 'string' ? d.resolvedAt : null,
@@ -834,6 +835,8 @@ export async function createSupportTicket(input: {
   stage: SupportTicket['stage']
   problemKey: string
   problemLabel: string
+  /** تفاصيل إضافية كتبها المُبلِّغ (اختياري) — بتتحفظ على البلاغ نفسه */
+  detail?: string | null
 }): Promise<string | null> {
   try {
     const db = getDb()
@@ -851,6 +854,7 @@ export async function createSupportTicket(input: {
       stage: input.stage,
       problemKey: input.problemKey,
       problemLabel: input.problemLabel,
+      detail: input.detail ?? null,
       status: 'open',
       createdAt: new Date().toISOString(),
       resolvedAt: null,

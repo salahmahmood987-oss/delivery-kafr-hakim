@@ -1,7 +1,7 @@
 // Node logic test for src/pricing.ts (v37) — run with:
 //   node --experimental-strip-types src/pricing.test.ts   (from the app dir)
 // or: node src/pricing.test.ts  (Node 24 strips types by default)
-import { calcDeliveryFee, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, displayDriverName, displayNoFor, driverTitle, monthKeyOf, monthLabelAr, pickupCodeFor, restaurantMonthTotals } from './pricing.ts'
+import { calcDeliveryFee, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, deliveredOrdersCommission, displayDriverName, displayNoFor, driverTitle, monthKeyOf, monthLabelAr, pickupCodeFor, restaurantMonthTotals } from './pricing.ts'
 
 let failures = 0
 function check(name: string, actual: unknown, expected: unknown) {
@@ -119,13 +119,26 @@ const t37 = restaurantMonthTotals([
   { createdAt: 3, status: 'cancelled', foodTotal: 25, deliveryFee: 15, commission: 2.5 },
   { createdAt: 4, status: 'preparing', foodTotal: 50, deliveryFee: 20, commission: 5 },
 ], 0.1)
-check('totals counts [total, delivered, cancelled]', [t37.total, t37.delivered, t37.cancelled], [4, 2, 1])
+check('totals counts [total, delivered, cancelled, pending]', [t37.total, t37.delivered, t37.cancelled, t37.pending], [4, 2, 1, 1])
 check('totals foodDelivered 165', t37.foodDelivered, 165)
 check('totals foodCancelled 25', t37.foodCancelled, 25)
 check('totals commission delivered-only 16.5', t37.commission, 16.5)
 check('totals deliveryFees delivered-only 115', t37.deliveryFees, 115)
 check('totals fallback commission when missing', restaurantMonthTotals([{ createdAt: 1, status: 'delivered', foodTotal: 100, deliveryFee: 60 }], 0.1).commission, 10)
-check('totals empty list', restaurantMonthTotals([], 0.1), { total: 0, delivered: 0, cancelled: 0, foodDelivered: 0, foodCancelled: 0, commission: 0, deliveryFees: 0 })
+check('totals empty list', restaurantMonthTotals([], 0.1), { total: 0, delivered: 0, cancelled: 0, pending: 0, foodDelivered: 0, foodCancelled: 0, commission: 0, deliveryFees: 0 })
+
+// (v38) deliveredOrdersCommission — نفس قاعدة الحسابات للإحصائيات:
+// الموصّل بس، والملغي واللي لسه بيتجهز بعمولة صفر
+const commOrders = [
+  { createdAt: 1, status: 'delivered', foodTotal: 100, deliveryFee: 60, commission: 10 },
+  { createdAt: 2, status: 'delivered', foodTotal: 200, deliveryFee: 30, commission: null },
+  { createdAt: 3, status: 'preparing', foodTotal: 500, deliveryFee: 60, commission: 50 },
+  { createdAt: 4, status: 'ready', foodTotal: 300, deliveryFee: 60, commission: 30 },
+  { createdAt: 5, status: 'cancelled', foodTotal: 100, deliveryFee: 15, commission: 10 },
+]
+check('delivered-only commission (stored + rate fallback)', deliveredOrdersCommission(commOrders, () => 0.1), 30)
+check('delivered-only ignores preparing/ready/cancelled', deliveredOrdersCommission(commOrders.filter((o) => o.status !== 'delivered'), () => 0.1), 0)
+check('per-restaurant rate used for fallback', deliveredOrdersCommission([{ createdAt: 1, status: 'delivered', foodTotal: 100, deliveryFee: 10 }], () => 0.2), 20)
 
 if (failures > 0) {
   throw new Error(`${failures} test(s) FAILED`)

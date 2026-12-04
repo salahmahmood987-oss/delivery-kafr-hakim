@@ -129,6 +129,8 @@ export interface RestaurantMonthTotals {
   total: number
   delivered: number
   cancelled: number
+  /** لسه شغالة (بيتجهز/جاهز/استلمها الكابتن) — بتتعدّ في الإجمالي بس من غير فلوس لحد ما تتوصل أو تتلغي */
+  pending: number
   /** تمن الأكل للأوردرات اللي اتوصلت بس — دي اللي العمولة بتتحسب عليها */
   foodDelivered: number
   /** تمن الأكل للأوردرات الملغاة — معلومة بس، من غير عمولة */
@@ -139,12 +141,30 @@ export interface RestaurantMonthTotals {
   deliveryFees: number
 }
 
+/** (v38) عمولة المطاعم للأوردرات اللي اتوصلت بس — نفس القاعدة اللي
+ *  صفحة الحسابات بتستخدمها، ومصدر واحد للحقيقة للوحة الإحصائيات
+ *  والحسابات معاً. قبل كده الإحصائيات كانت بتجمع commission لكل
+ *  الأوردرات مش الملغاة (بيتجهز/جاهز كمان) فكانت بتطلع 96 جنيه
+ *  والحسابات 27 — نفس الأوردرات، رقمين مختلفين. rateOf بيرجع نسبة
+ *  عمولة مطعم الطلب نفسه (عشان كل مطعم ليه نسبته) — وبتستخدم بس
+ *  لما الطلب القديم مفيهوش commission مخزّنة. */
+export function deliveredOrdersCommission<T extends AccountOrderLike>(orders: T[], rateOf: (o: T) => number): number {
+  let total = 0
+  for (const o of orders) {
+    if (o.status !== 'delivered') continue
+    // نفس تقريب restaurantCommissionFor (store.ts): قرشين.
+    const stored = typeof o.commission === 'number' && Number.isFinite(o.commission) ? o.commission : null
+    total += stored ?? Math.round((o.foodTotal || 0) * rateOf(o) * 100) / 100
+  }
+  return Math.round(total * 100) / 100
+}
+
 /** (v37) مجاميع حساب مطعم في شهر — من الأوردرات نفسها، من غير سكيما
  *  جديدة. الملغي بيتعدّ في العدد والقيمة بس بعمولة صفر، والطلبات اللي
  *  لسه شغالة (بيتجهز/جاهز/استلمها الكابتن) بتتعدّ في الإجمالي بس من
  *  غير فلوس لحد ما تتوصل أو تتلغي. */
 export function restaurantMonthTotals(orders: AccountOrderLike[], rate: number): RestaurantMonthTotals {
-  const t: RestaurantMonthTotals = { total: 0, delivered: 0, cancelled: 0, foodDelivered: 0, foodCancelled: 0, commission: 0, deliveryFees: 0 }
+  const t: RestaurantMonthTotals = { total: 0, delivered: 0, cancelled: 0, pending: 0, foodDelivered: 0, foodCancelled: 0, commission: 0, deliveryFees: 0 }
   for (const o of orders) {
     t.total++
     if (o.status === 'cancelled') {
@@ -156,12 +176,13 @@ export function restaurantMonthTotals(orders: AccountOrderLike[], rate: number):
       t.delivered++
       t.foodDelivered += o.foodTotal || 0
       t.deliveryFees += o.deliveryFee || 0
-      // نفس تقريب restaurantCommissionFor (store.ts): قرشين.
-      const stored = typeof o.commission === 'number' && Number.isFinite(o.commission) ? o.commission : null
-      t.commission += stored ?? Math.round((o.foodTotal || 0) * rate * 100) / 100
+      continue
     }
+    // أي حالة تانية (بيتجهز/جاهز/استلمها الكابتن) = لسه شغالة.
+    t.pending++
   }
-  t.commission = Math.round(t.commission * 100) / 100
+  // (v38) العمولة من نفس الدالة اللي الإحصائيات بتستخدمها — قاعدة واحدة.
+  t.commission = deliveredOrdersCommission(orders, () => rate)
   return t
 }
 

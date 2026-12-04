@@ -449,6 +449,11 @@ export interface SupportTicket {
   problemKey: string
   /** نص المشكلة الظاهر (نفس الخيار المختار) */
   problemLabel: string
+  /** تفاصيل إضافية كتبها المُبلِّغ (اختياري) — بتظهر في تفاصيل البلاغ
+   *  في الكونسول وفي «تذاكري». (v38) قبل كده التفاصيل كانت بتروح
+   *  لرسالة الشات بس، فالبلاغ نفسه كان بيبان «مشكلة شخصية» من غير
+   *  أي تفاصيل. */
+  detail?: string | null
   status: 'open' | 'resolved'
   /** وقت الإنشاء ISO */
   createdAt: string
