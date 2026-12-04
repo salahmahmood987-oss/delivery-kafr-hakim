@@ -1,1 +1,4 @@
-{"apkUrl": "https://raw.githubusercontent.com/salahmahmood987-oss/delivery-kafr-hakim/main/delivery-kafr-hakim-latest.apk", "sha256": "84f0a2727f47b8be9ed154106a999b18a19dedfac602033b9104a75a18febf7f", "version": 18, "notes": "تحديث جديد: الكابتن بقى يشوف عنوان العميل والمسافة وزرار اتجاهات، ورقم العميل بقى أيقونة اتصال. ✅"}
+{
+  "version": 36,
+  "notes": "إصلاحات من مراجعتك: الأسماء والأرقام مظبوطة، الشريط السفلي مبقاش يغطي حاجة، والسعر واضح من الأول ✅"
+}
