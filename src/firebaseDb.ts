@@ -88,6 +88,26 @@ export async function loadDoc(
   }
 }
 
+/** (v34) قراءة مفرّقة: `ok: false` يعني القراءة نفسها فشلت (نت/صلاحيات)
+ *  — مش نفس «المستند مش موجود» (`ok: true, doc: null`). لازم تستخدم
+ *  بدل loadDoc في أي مكان الكود بيبني ملف كامل من القراءة وبعدين
+ *  بيحفظه: قراءة فاشلة كانت بتتفسّر «سواق جديد» فبيتكتب ملف
+ *  افتراضي (توكتوك + متوقف) فوق ملف السواق الحقيقي على السيرفر. */
+export async function loadDocChecked(
+  collectionName: string,
+  id: string,
+): Promise<{ ok: boolean; doc: Record<string, unknown> | null }> {
+  try {
+    const db = getDb()
+    if (!db) return { ok: false, doc: null }
+    const snap = await getDoc(doc(db, collectionName, id))
+    return { ok: true, doc: snap.exists() ? (snap.data() as Record<string, unknown>) : null }
+  } catch (e) {
+    reportError('قراءة', e)
+    return { ok: false, doc: null }
+  }
+}
+
 /** يحفظ مستنداً في Firestore عند توفر الإعداد — وإلا يتجاهل. */
 export async function saveDoc(
   collectionName: string,
@@ -653,6 +673,7 @@ function normalizeSupportChat(id: string, data: Record<string, unknown>): Suppor
       })),
     lastCustomerAt: typeof d.lastCustomerAt === 'string' ? d.lastCustomerAt : null,
     lastReplyAt: typeof d.lastReplyAt === 'string' ? d.lastReplyAt : null,
+    lastSeenBySupportAt: typeof d.lastSeenBySupportAt === 'string' ? d.lastSeenBySupportAt : null,
     needsAdmin: d.needsAdmin === true,
   }
 }
@@ -1140,6 +1161,8 @@ function normalizeRestaurant(id: string, data: Record<string, unknown>): Restaur
     lat: typeof d.lat === 'number' ? d.lat : null,
     lng: typeof d.lng === 'number' ? d.lng : null,
     approved: d.approved ?? false,
+    // (v34) حالة الفتح/القفل — غياب الحقل = مفتوح (fail-open).
+    acceptingOrders: d.acceptingOrders ?? true,
     commissionRate: d.commissionRate ?? RESTAURANT_COMMISSION_RATE,
     createdAt: d.createdAt ?? Date.now(),
   }
@@ -1192,6 +1215,8 @@ function normalizeRestaurantOrder(id: string, data: Record<string, unknown>): Re
     transferredBy: d.transferredBy ?? null,
     transferredAt: d.transferredAt ?? null,
     transferCount: d.transferCount ?? 0,
+    // (v34) سجل تراكمي لأسباب التحويل — للرسم البياني.
+    transferReasons: Array.isArray(d.transferReasons) ? (d.transferReasons as string[]) : [],
     createdAt: d.createdAt ?? Date.now(),
   }
 }
@@ -1336,6 +1361,9 @@ export async function transferRestaurantOrderTx(
         transferredBy: driverCode,
         transferredAt: Date.now(),
         transferCount: increment(1),
+        // (v34) سجل تراكمي للأسباب — عشان رسم «أكتر أسباب التحويل»
+        // يعدّ كل تحويل مش آخر سبب بس.
+        transferReasons: arrayUnion(reason),
       }, { merge: true })
       return true
     })

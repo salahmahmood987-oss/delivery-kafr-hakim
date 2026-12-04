@@ -237,6 +237,9 @@ export interface Restaurant {
   lng: number | null
   /** الأدمن لازم يوافق على المطعم قبل ما يظهر للعملاء */
   approved: boolean
+  /** (v34) المطعم مفتوح لاستقبال الطلبات ولا مقفول مؤقتاً — صاحب
+   *  المطعم بيغيّرها من «مطعمي». undefined = مفتوح (fail-open). */
+  acceptingOrders?: boolean
   /** نسبة التطبيق من كل طلب — افتراضي 10%، الأدمن يقدر يغيّرها لكل مطعم */
   commissionRate: number
   createdAt: number
@@ -322,6 +325,10 @@ export interface RestaurantOrder {
   transferredBy: string | null
   transferredAt: number | null
   transferCount: number
+  /** (v34) سجل تراكمي لكل أسباب التحويل — transferReason بيحتفظ بآخر
+   *  سبب بس، فالرسم البياني كان بيعدّ سبب واحد لكل طلب حتى لو
+   *  اتحوّل مرتين. حقل إضافي، من غير ترحيل للطلبات القديمة. */
+  transferReasons?: string[]
   createdAt: number
 }
 
@@ -409,6 +416,9 @@ export interface SupportChat {
   lastCustomerAt: string | null
   /** آخر مرة الدعم رد — null لو لسه مفيش رد */
   lastReplyAt: string | null
+  /** (v34) آخر مرة موظف دعم/أدمن فتح المحادثة وقرا رسايلها — الشارة
+   *  الحمرا بتتشال على أساسها، مش على أساس الرد. */
+  lastSeenBySupportAt?: string | null
   /** محتاجة تدخل صلاح بنفسه (بيعلّمها المساعد لما السؤال محتاج قراره) */
   needsAdmin: boolean
 }
