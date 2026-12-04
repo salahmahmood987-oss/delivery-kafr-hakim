@@ -426,6 +426,26 @@ export async function loadLaunch(): Promise<{ launched: boolean; driversTarget: 
 }
 
 /**
+ * (v29) قراءة حالة الإطلاق مع التفرقة بين «لسه ما اشتغلناش» و«القراءة
+ * فشلت»: loadDoc بيرجع null في الحالتين (مستند مش موجود أو خطأ شبكة)،
+ * فدي بتقرأ بنفسها وبتفرّق — readOk=false يعني فشل القراءة، والقرار
+ * لازم يتبني على آخر حالة معروفة مش على «مش شغالة».
+ */
+export async function loadLaunchChecked(): Promise<{ launched: boolean; readOk: boolean }> {
+  try {
+    const db = getDb()
+    if (!db) return { launched: false, readOk: false }
+    const snap = await getDoc(doc(db, 'settings', 'launch'))
+    if (!snap.exists()) return { launched: false, readOk: true }
+    const data = snap.data() as Partial<{ launched: boolean }>
+    return { launched: data.launched === true, readOk: true }
+  } catch (e) {
+    reportError('قراءة حالة الإطلاق', e)
+    return { launched: false, readOk: false }
+  }
+}
+
+/**
  * اشتراك حي في قايمة انتظار الإطلاق — للإدارة بس: أي عميل ساب رقمه
  * عشان نبلغه لما الخدمة تشتغل يظهر فوراً عند الأدمن.
  */
@@ -1284,6 +1304,10 @@ export async function claimRestaurantOrderTx(
  * لو الطلب لسه مسند للكابتن ده ولسه قبل الاستلام — لو اتستلم أو اتحوّل
  * خلاص بترجع {ok:false}. الحالة بتفضل زي ما هي (الطلب بيرجع للمجموعة
  * غير مسند)، وبيتسجل سبب التحويل ومين حوّله وامتى وعدد مرات التحويل.
+ * (v29) التحويل بعد الاستلام مسموح كمان (من قايمة الدعم): الطلب
+ * المستلم بيرجع حالته «جاهز» عشان يرجع للمجموعة القابلة للحجز
+ * ويقدر كابتن تاني يحجزه — من غير ده كان هيفضل مستلم ومفيش حد يقدر
+ * ياخده. الكابتن الجديد بيروح المطعم ويستلمه من جديد.
  */
 export async function transferRestaurantOrderTx(
   orderId: string,
@@ -1299,11 +1323,15 @@ export async function transferRestaurantOrderTx(
       if (!snap.exists()) return false
       const data = snap.data() as Partial<RestaurantOrder>
       if (data.driverCode !== driverCode) return false
-      if (!(['new', 'confirmed', 'preparing', 'ready'] as RestaurantOrderStatus[]).includes((data.status ?? 'new') as RestaurantOrderStatus)) return false
+      const status = (data.status ?? 'new') as RestaurantOrderStatus
+      if (!(['new', 'confirmed', 'preparing', 'ready', 'picked_up'] as RestaurantOrderStatus[]).includes(status)) return false
+      const wasPickedUp = status === 'picked_up'
       tx.set(ref, {
         driverCode: null,
         driverName: null,
         driverPhone: null,
+        // (v29) المستلم بيرجع «جاهز» — قابل للحجز من كابتن تاني.
+        ...(wasPickedUp ? { status: 'ready' as RestaurantOrderStatus } : {}),
         transferReason: reason,
         transferredBy: driverCode,
         transferredAt: Date.now(),

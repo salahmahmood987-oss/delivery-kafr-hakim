@@ -8,7 +8,7 @@ import type { MapMode } from './MapView'
 import { IconBack, IconBell, IconChat, IconCheck, IconDriver, IconEdit, IconHistory, IconList, IconMic, IconMicOff, IconNav, IconPhone, IconPhoneOff, IconPin, IconSettings, IconShield, IconSwap, IconTrash, IconUser, IconVolume, IconWallet } from './icons'
 import logoUrl from './assets/icon-1024.png'
 import { APP_VERSION, VERSION_URL } from './version'
-import { approvePaymentTx, applyCommissionTx, applyRatingTx, claimRestaurantOrderTx, createRestaurantOrder, createSupportTicket, deleteDocById, firebaseEnabled, loadAdminSettings, loadDoc, loadLaunch, markOrderChatRead, nextOrderNumber, nextRestaurantOrderNumber, normalizeSavedAddress, orderChatThreadId, saveAdminSettings, saveMenuItem, saveRestaurant, saveSupportPhones, sendOrderChatMessage, sendSupportMessage, setFirestoreErrorHandler, subscribeCall, subscribeDrivers, subscribeLaunchWaitlist, subscribeMenuItems, subscribeMySupportTickets, subscribeOrderChat, subscribePassengers, subscribePayments, subscribeRestaurantOrders, subscribeRestaurants, subscribeRides, subscribeSupportChat, subscribeSupportChats, subscribeSupportPhones, subscribeSupportTickets, subscribeWaitlist, transferRestaurantOrderTx, updateCallDoc, updateRestaurantOrder, updateSupportTicket, uploadImageAsDataUrl, saveDoc } from './firebaseDb'
+import { approvePaymentTx, applyCommissionTx, applyRatingTx, claimRestaurantOrderTx, createRestaurantOrder, createSupportTicket, deleteDocById, firebaseEnabled, loadAdminSettings, loadDoc, loadLaunch, loadLaunchChecked, markOrderChatRead, nextOrderNumber, nextRestaurantOrderNumber, normalizeSavedAddress, orderChatThreadId, saveAdminSettings, saveMenuItem, saveRestaurant, saveSupportPhones, sendOrderChatMessage, sendSupportMessage, setFirestoreErrorHandler, subscribeCall, subscribeDrivers, subscribeLaunchWaitlist, subscribeMenuItems, subscribeMySupportTickets, subscribeOrderChat, subscribePassengers, subscribePayments, subscribeRestaurantOrders, subscribeRestaurants, subscribeRides, subscribeSupportChat, subscribeSupportChats, subscribeSupportPhones, subscribeSupportTickets, subscribeWaitlist, transferRestaurantOrderTx, updateCallDoc, updateRestaurantOrder, updateSupportTicket, uploadImageAsDataUrl, saveDoc } from './firebaseDb'
 import { VoiceCall } from './voiceCall'
 import type { VoiceCallEvent } from './voiceCall'
 import { getFirebaseAuth } from './firebaseApp'
@@ -637,6 +637,11 @@ export default function App() {
   const [transferReasonOrder, setTransferReasonOrder] = useState<RestaurantOrder | null>(null)
   const [transferReason, setTransferReason] = useState('')
   const [transferNote, setTransferNote] = useState('')
+  // (v29) التحويل من قايمة الدعم: السياق (المرحلة) لما شيت السبب يتفتح
+  // من قايمة الدعم مش من قايمة ⋮ — عشان تأكيد التحويل يبعت بلاغ كمان.
+  const [transferFromSupport, setTransferFromSupport] = useState<{ stage: 'beforePickup' | 'afterPickup' | null } | null>(null)
+  // (v29) حارس تحويل من قايمة الدعم — دبل-تاب على سبب تحويل ميعملش تحويلين.
+  const [supportTransferBusy, setSupportTransferBusy] = useState(false)
   // (v21) نافذة الإسناد التلقائي — بتظهر 3 ثواني وتختفي لوحدها
   const [assignedPopup, setAssignedPopup] = useState<{ orderId: string; restaurantName: string; fee: number } | null>(null)
   // (v22) الأصناف المفتوحة في شيت طلب المطعم — طلب واحد في المرة
@@ -742,6 +747,9 @@ export default function App() {
   const [myTickets, setMyTickets] = useState<SupportTicket[]>([])
   // (v25) قايمة الدعم المنظّمة — الطلبات الحالية/السابقة/مشكلة شخصية + الشات
   const [supportMenu, setSupportMenu] = useState<SupportMenuState>({ view: 'menu' })
+  // (v29) دخول الدعم بطلب محدد مسبقاً (من قايمة ⋮) — علامة بتخلي
+  // إفكت تصفير القايمة يفوت مرة واحدة، فالطلب المختار يفضل مفتوح.
+  const supportMenuPresetRef = useRef(false)
   // (v25) كونسول موظف الدعم — تبويبات التذاكر/المحادثات/الطلبات + العناصر المفتوحة
   const [supportTab, setSupportTab] = useState<'tickets' | 'chats' | 'orders'>('tickets')
   const [supportTicketId, setSupportTicketId] = useState<string | null>(null)
@@ -907,6 +915,11 @@ export default function App() {
   // تاني طول الجلسة. بتتنضف لما الطلب يخرج من الحالات القابلة للحجز —
   // ما عدا المحوّلة (بتفضل قابلة للحجز فبتفضل في المجموعة عشان مترجعلوش).
   const attemptedAutoClaimRef = useRef<Set<string>>(new Set())
+  // (v29) حارس محاولات إنشاء الطلبات: محاولة جارية (مشوار/دليفري/مطعم)
+  // بتمنع أي محاولة تانية لحد ما تخلص — زرار الـ busy لوحده مش كفاية
+  // لأن setState مش فوري، فالدوسات السريعة كانت بتعمل سلاسل متوازية.
+  const requestInFlightRef = useRef(false)
+  const orderInFlightRef = useRef(false)
   // (v19) منع الإسناد المزدوج: إسناد شغال دلوقتي (المعاملة خلصت بس لسه
   // المزامنة موصلتش) — التأثير مبيحاولش طلب تاني لحد ما يخلص.
   const autoClaimBusyRef = useRef(false)
@@ -1229,8 +1242,13 @@ export default function App() {
   }, [orderChatOpen?.threadId, openOrderChatMsgCount])
   // (v25) دخول تبويب الدعم بيفتح القايمة من الأول دايماً — عشان الكابتن
   // أو العميل ميرجعش لفرع قديم (خيارات مشكلة مثلاً) بعد ما خلّص بلاغه.
+  // (v29) إلا لو الدخول بطلب محدد مسبقاً من قايمة ⋮ — العلامة بتفوّت
+  // التصفير مرة واحدة والطلب المختار بيفضل مفتوح.
   useEffect(() => {
-    if (role === 'support') setSupportMenu({ view: 'menu' })
+    if (role === 'support') {
+      if (supportMenuPresetRef.current) { supportMenuPresetRef.current = false; return }
+      setSupportMenu({ view: 'menu' })
+    }
   }, [role])
   // (v50) نزول تلقائي لآخر رسالة في شات الدعم لما توصل رسالة جديدة
   useEffect(() => {
@@ -1681,22 +1699,41 @@ export default function App() {
   }
 
   // ---- طلب رحلة ----
+  /** (v29) إنشاء مشوار/دليفري — إصلاح «الطلب مبيتنفذش غير بعد 3–4 دوسات»:
+   *  (1) زرار الـ busy بيتقفل من أول لحظة قبل أي انتظار — قبل كده كان
+   *  بيتقفل بعد قراءة الإطلاق من السيرفر، فالدوسات أثناء القراءة كانت
+   *  بتعمل سلاسل متوازية (كل واحدة برقم طلب لوحدها).
+   *  (2) حارس requestInFlightRef بيمنع أي محاولة تانية أصلاً.
+   *  (3) قراءة الإطلاق بالنسخة اللي بتفرّق بين «مش شغالة» و«القراءة
+   *  فشلت»: الفشل بيستخدم آخر حالة معروفة، ولو مفيش حالة معروفة
+   *  بيظهر تنبيه واضح بدل مودال «لسه ما اشتغلناش» الغلط.
+   *  (4) أي خطأ في المسار كله بيتقبض وبيظهر تنبيه عربي — الطلب مبيموتش
+   *  في صمت أبداً. */
   async function requestRide() {
-    if (!state.passenger) {
-      showNotice('سجل برقم تليفونك الأول.')
-      return
-    }
-    // بوابة الإطلاق (v44): الخدمة لسه ما اشتغلتش — بنجمع سواقين الأول.
-    // بنقرا العلم من السيرفر في كل مرة قبل إنشاء الطلب، فلو الأدمن شغّل
-    // الخدمة الطلب يمشي فوراً من غير تحديث للتطبيق.
-    const freshLaunch = await loadLaunch()
-    setLaunch(freshLaunch)
-    if (!freshLaunch.launched) {
-      setLaunchGate(true)
-      return
-    }
+    if (requestInFlightRef.current) return
+    requestInFlightRef.current = true
     setRequestBusy(true)
     try {
+      if (!state.passenger) {
+        showNotice('سجل برقم تليفونك الأول.')
+        return
+      }
+      // بوابة الإطلاق (v44): الخدمة لسه ما اشتغلتش — بنجمع سواقين الأول.
+      // بنقرا العلم من السيرفر في كل مرة قبل إنشاء الطلب، فلو الأدمن شغّل
+      // الخدمة الطلب يمشي فوراً من غير تحديث للتطبيق.
+      const checked = await loadLaunchChecked()
+      if (checked.readOk) {
+        setLaunch((l) => ({ ...l, launched: checked.launched }))
+        if (!checked.launched) {
+          setLaunchGate(true)
+          return
+        }
+      } else if (!launch.launched) {
+        // القراءة فشلت ومفيش حالة موثوقة معروفة — دي مش «مش شغالة»،
+        // دي «مش عارفين»؛ تنبيه واضح بدل مودال الإطلاق الغلط.
+        showNotice('مقدرناش نتأكد من حالة الخدمة — اتأكد من النت وحاول تاني.')
+        return
+      }
       // لو العميل كتب اسم المكان بس من غير ما يحدده على الخريطة، نجيب إحداثياته بالبحث
       let from = pickup
       let to = destination
@@ -1759,7 +1796,10 @@ export default function App() {
     update({ rides: [...state.rides, ride] })
     void saveDoc('rides', ride.orderNo, ride as unknown as Record<string, unknown>)
     showNotice(`طلبك ${ride.orderNo} اتبعت للسواقين القريبين.`)
+    } catch {
+      showNotice('حصلت مشكلة أثناء إرسال الطلب — اتأكد من النت وحاول تاني.')
     } finally {
+      requestInFlightRef.current = false
       setRequestBusy(false)
     }
   }
@@ -2516,7 +2556,7 @@ export default function App() {
           ...s,
           restaurantOrders: s.restaurantOrders.map((x) =>
             x.id === o.id
-              ? { ...x, driverCode: null, driverName: null, driverPhone: null, transferReason: reason, transferredBy: state.driver.code, transferredAt: Date.now(), transferCount: (x.transferCount ?? 0) + 1 }
+              ? { ...x, driverCode: null, driverName: null, driverPhone: null, transferReason: reason, transferredBy: state.driver.code, transferredAt: Date.now(), transferCount: (x.transferCount ?? 0) + 1, ...(o.status === 'picked_up' ? { status: 'ready' as RestaurantOrderStatus } : {}) }
               : x,
           ),
         }))
@@ -2528,7 +2568,7 @@ export default function App() {
       ...s,
       restaurantOrders: s.restaurantOrders.map((x) =>
         x.id === o.id
-          ? { ...x, driverCode: null, driverName: null, driverPhone: null, transferReason: reason, transferredBy: state.driver.code, transferredAt: Date.now(), transferCount: (x.transferCount ?? 0) + 1 }
+          ? { ...x, driverCode: null, driverName: null, driverPhone: null, transferReason: reason, transferredBy: state.driver.code, transferredAt: Date.now(), transferCount: (x.transferCount ?? 0) + 1, ...(o.status === 'picked_up' ? { status: 'ready' as RestaurantOrderStatus } : {}) }
           : x,
       ),
     }))
@@ -2537,21 +2577,101 @@ export default function App() {
 
   /** (v19) تأكيد التحويل من شيت اختيار السبب — السبب إجباري، و«سبب آخر»
    *  ممكن معاه ملاحظة قصيرة. بعد التحويل الطلب مبيتسنّدش ليّا تاني في
-   *  نفس الجلسة (مضاد للتكرار) — كابتن تاني ياخده عادي. */
+   *  نفس الجلسة (مضاد للتكرار) — كابتن تاني ياخده عادي.
+   *  (v29) لو الشيت اتفتح من قايمة الدعم (transferFromSupport) التحويل
+   *  بيبعت بلاغ دعم كمان بنفس السبب، عشان الدعم يشوف ليه اتحوّل. */
   async function confirmTransfer() {
     const o = transferReasonOrder
     if (!o || !transferReason) return
     const reason = transferReason === 'سبب آخر ✍️' && transferNote.trim() ? `سبب آخر: ${transferNote.trim()}` : transferReason
+    const fromSupport = transferFromSupport
     const ok = await transferOrder(o, reason)
     setTransferReasonOrder(null)
     setTransferReason('')
     setTransferNote('')
+    setTransferFromSupport(null)
     if (!ok) {
       showNotice('الطلب ده مينفعش يتحول دلوقتي — ممكن يكون اتستلم أو اتحوّل لكابتن تاني')
       return
     }
     attemptedAutoClaimRef.current.add(o.id)
+    if (fromSupport && mySupportPhone) {
+      const id = await createSupportTicket({
+        reporterPhone: mySupportPhone,
+        reporterRole: 'driver',
+        reporterName: mySupportName,
+        kind: 'order',
+        orderId: o.id,
+        orderNo: o.orderNo,
+        orderKind: 'restaurant',
+        stage: fromSupport.stage,
+        problemKey: reason,
+        problemLabel: reason,
+      })
+      if (id) {
+        await sendSupportMessage({ phone: mySupportPhone, role: 'driver', name: mySupportName, sender: 'customer', text: `🎧 بلاغ جديد: ${reason} — طلب #${o.orderNo}` })
+      }
+      showNotice('تم تحويل الطلب ✅')
+      setSupportMenu({ view: 'current' })
+      return
+    }
     showNotice('تم تحويل الطلب — هيروح لكابتن تاني')
+  }
+
+  /** (v29) تحويل طلب مطعم من قايمة الدعم (🎧 → الطلبات الحالية → الطلب):
+   *  السبب بيتنقل مباشرة من غير شيت وسيط — التحويل نفسه (نفس
+   *  transferOrder بتاع قايمة ⋮) + بلاغ دعم بنفس السبب والمرحلة،
+   *  وتأكيد «تم تحويل الطلب ✅». «سبب آخر ✍️» بيفتح شيت السبب الموجود
+   *  عشان الملاحظة، والتأكيد هناك بيبعت البلاغ (confirmTransfer). */
+  async function submitSupportTransfer(item: SupportOrderItem, stage: 'beforePickup' | 'afterPickup' | null, reason: string) {
+    if (appRole !== 'driver' || item.kind !== 'restaurant') return
+    const o = state.restaurantOrders.find((x) => x.id === item.id)
+    if (!o) {
+      showNotice('الطلب ده مش موجود دلوقتي.')
+      return
+    }
+    if (o.driverCode !== state.driver.code) {
+      showNotice('الطلب ده مش مسند ليك دلوقتي.')
+      return
+    }
+    if (reason === 'سبب آخر ✍️') {
+      setTransferFromSupport({ stage })
+      setTransferReasonOrder(o)
+      setTransferReason(reason)
+      setTransferNote('')
+      return
+    }
+    if (supportTransferBusy) return
+    setSupportTransferBusy(true)
+    try {
+      const ok = await transferOrder(o, reason)
+      if (!ok) {
+        showNotice('الطلب ده مينفعش يتحول دلوقتي — ممكن يكون اتستلم أو اتحوّل لكابتن تاني')
+        return
+      }
+      attemptedAutoClaimRef.current.add(o.id)
+      if (mySupportPhone) {
+        const id = await createSupportTicket({
+          reporterPhone: mySupportPhone,
+          reporterRole: 'driver',
+          reporterName: mySupportName,
+          kind: 'order',
+          orderId: o.id,
+          orderNo: o.orderNo,
+          orderKind: 'restaurant',
+          stage,
+          problemKey: reason,
+          problemLabel: reason,
+        })
+        if (id) {
+          await sendSupportMessage({ phone: mySupportPhone, role: 'driver', name: mySupportName, sender: 'customer', text: `🎧 بلاغ جديد: ${reason} — طلب #${o.orderNo}` })
+        }
+      }
+      showNotice('تم تحويل الطلب ✅')
+      setSupportMenu({ view: 'current' })
+    } finally {
+      setSupportTransferBusy(false)
+    }
   }
 
   // (v19) طلب مطعم شغال معايا دلوقتي — مسند ليّا ولسه بيتجهز/جاهز، أو
@@ -3618,65 +3738,79 @@ export default function App() {
   }, [firebaseEnabled, isAdmin, isSupport, appRole, passengerPhone, myRestaurants.map((r) => r.id).join(',')])
 
   /** العميل يطلب من مطعم — الأكل + أجرة التوصيل، والدفع كاش عند الاستلام */
+  /** (v29) طلب مطعم — نفس إصلاح requestRide: busy من أول لحظة + حارس
+   *  orderInFlightRef ضد الدوسات المتوازية + قراءة إطلاق مفرّقة بين
+   *  «مش شغالة» و«القراءة فشلت» + تنبيه عربي على أي فشل. كمان الرجوع
+   *  الصامت `if (!selectedRestaurant) return` بقى بتنبيه واضح. */
   async function placeRestaurantOrder() {
-    if (!state.passenger) {
-      showNotice('سجل برقم تليفونك الأول.')
-      return
-    }
-    if (!selectedRestaurant) return
-    const items = cartItems.map((m) => ({ menuItemId: m.id, name: m.name, price: m.price, qty: m.qty }))
-    if (items.length === 0) {
-      showNotice('اختار أصناف من المنيو الأول.')
-      return
-    }
-    if (!destination) {
-      showNotice('حدد عنوان التوصيل الأول — دوس «موقعي الحالي» أو حدّده على الخريطة.')
-      return
-    }
-    const freshLaunch = await loadLaunch()
-    setLaunch(freshLaunch)
-    if (!freshLaunch.launched) {
-      setLaunchGate(true)
-      return
-    }
-    const foodTotal = cartFoodTotal
-    // (v22) رقم طلب متسلسل من عدّاد مستقل — أول طلب 1001. المعرّف
-    // (RO-...) بيفضل زي ما هو (مستند Firestore).
-    const orderNo = await nextRestaurantOrderNumber()
-    const order: RestaurantOrder = {
-      id: `RO-${Date.now()}`,
-      orderNo,
-      restaurantId: selectedRestaurant.id,
-      restaurantName: selectedRestaurant.name,
-      customerName: state.passenger.name,
-      customerPhone: state.passenger.phone,
-      items,
-      foodTotal,
-      deliveryFee: restaurantFee,
-      commission: restaurantCommissionFor(foodTotal, selectedRestaurant.commissionRate),
-      address: destination.label,
-      addressLat: destination.lat,
-      addressLng: destination.lng,
-      // (v26) تفاصيل العنوان من شيت العنوان — اختياري، فاضي = null.
-      building: addrBuilding.trim() || null,
-      apartment: addrApartment.trim() || null,
-      floor: addrFloor.trim() || null,
-      landmark: addrLandmark.trim() || null,
-      note: orderNote.trim() || null,
-      // (v19) الطلب بيتجهز من أول ثانية — مفيش خطوة تأكيد (المطعم بيشتغل
-      // على أي طلب يوصله فوراً)؛ 'new'/'confirmed' حالات قديمة بس.
-      status: 'preparing',
-      driverCode: null,
-      driverName: null,
-      driverPhone: null,
-      transferReason: null,
-      transferredBy: null,
-      transferredAt: null,
-      transferCount: 0,
-      createdAt: Date.now(),
-    }
+    if (orderInFlightRef.current) return
+    orderInFlightRef.current = true
     setOrderBusy(true)
     try {
+      if (!state.passenger) {
+        showNotice('سجل برقم تليفونك الأول.')
+        return
+      }
+      if (!selectedRestaurant) {
+        showNotice('اختار مطعم الأول.')
+        return
+      }
+      const items = cartItems.map((m) => ({ menuItemId: m.id, name: m.name, price: m.price, qty: m.qty }))
+      if (items.length === 0) {
+        showNotice('اختار أصناف من المنيو الأول.')
+        return
+      }
+      if (!destination) {
+        showNotice('حدد عنوان التوصيل الأول — دوس «موقعي الحالي» أو حدّده على الخريطة.')
+        return
+      }
+      const checked = await loadLaunchChecked()
+      if (checked.readOk) {
+        setLaunch((l) => ({ ...l, launched: checked.launched }))
+        if (!checked.launched) {
+          setLaunchGate(true)
+          return
+        }
+      } else if (!launch.launched) {
+        showNotice('مقدرناش نتأكد من حالة الخدمة — اتأكد من النت وحاول تاني.')
+        return
+      }
+      const foodTotal = cartFoodTotal
+      // (v22) رقم طلب متسلسل من عدّاد مستقل — أول طلب 1001. المعرّف
+      // (RO-...) بيفضل زي ما هو (مستند Firestore).
+      const orderNo = await nextRestaurantOrderNumber()
+      const order: RestaurantOrder = {
+        id: `RO-${Date.now()}`,
+        orderNo,
+        restaurantId: selectedRestaurant.id,
+        restaurantName: selectedRestaurant.name,
+        customerName: state.passenger.name,
+        customerPhone: state.passenger.phone,
+        items,
+        foodTotal,
+        deliveryFee: restaurantFee,
+        commission: restaurantCommissionFor(foodTotal, selectedRestaurant.commissionRate),
+        address: destination.label,
+        addressLat: destination.lat,
+        addressLng: destination.lng,
+        // (v26) تفاصيل العنوان من شيت العنوان — اختياري، فاضي = null.
+        building: addrBuilding.trim() || null,
+        apartment: addrApartment.trim() || null,
+        floor: addrFloor.trim() || null,
+        landmark: addrLandmark.trim() || null,
+        note: orderNote.trim() || null,
+        // (v19) الطلب بيتجهز من أول ثانية — مفيش خطوة تأكيد (المطعم بيشتغل
+        // على أي طلب يوصله فوراً)؛ 'new'/'confirmed' حالات قديمة بس.
+        status: 'preparing',
+        driverCode: null,
+        driverName: null,
+        driverPhone: null,
+        transferReason: null,
+        transferredBy: null,
+        transferredAt: null,
+        transferCount: 0,
+        createdAt: Date.now(),
+      }
       update({ restaurantOrders: [...state.restaurantOrders, order] })
       await createRestaurantOrder(order)
       setCart({})
@@ -3687,7 +3821,10 @@ export default function App() {
       setMenuModalOpen(false)
       setCartOpen(false)
       showNotice(`طلبك من ${selectedRestaurant.name} اتبعت — الإجمالي ${money(foodTotal + restaurantFee)} (الأكل ${money(foodTotal)} + التوصيل ${money(restaurantFee)}) — الدفع كاش عند الاستلام 💵`)
+    } catch {
+      showNotice('حصلت مشكلة أثناء إرسال الطلب — اتأكد من النت وحاول تاني.')
     } finally {
+      orderInFlightRef.current = false
       setOrderBusy(false)
     }
   }
@@ -5205,6 +5342,12 @@ export default function App() {
         : DRIVER_RIDE_PROBLEMS
       : PASSENGER_CURRENT_PROBLEMS
     : []
+  // (v29) أسباب تحويل طلب المطعم من قايمة الدعم — حسب المرحلة: قبل
+  // الاستلام = أسباب التحويل الخمسة (v19)، وبعد الاستلام = مشاكل ما
+  // بعد الاستلام. المشاوير ملهاش تحويل أصلاً.
+  const supportTransferReasons: string[] = supportMenu.view === 'order' && appRole === 'driver' && supportMenu.order.kind === 'restaurant'
+    ? supportMenu.stage === 'afterPickup' ? [...DRIVER_AFTER_PICKUP_PROBLEMS] : [...TRANSFER_REASONS]
+    : []
   const supportPastOptions: string[] = appRole === 'driver' ? DRIVER_PAST_PROBLEMS : PASSENGER_PAST_PROBLEMS
   const supportPersonalOptions: string[] = appRole === 'driver' ? DRIVER_PERSONAL_PROBLEMS : PASSENGER_PERSONAL_PROBLEMS
   const supportMenuOrder = supportMenu.view === 'order' ? supportMenu.order : null
@@ -5266,7 +5409,23 @@ export default function App() {
       {supportMenu.view === 'order' && supportMenuOrder && (
         <>
           <p><b>{supportMenuOrder.label}</b><br /><span className="muted">{supportMenuOrder.sub}</span></p>
-          <p className="muted">إيه المشكلة؟</p>
+          {/* (v29) خيارات الطلب — مجموعتين: تحويل (أوردرات مطاعم بس،
+              أسبابه مباشرة من غير قايمة وسيطة) + بلاغ من غير تحويل
+              (نفس خيارات v25 بالظبط). المشاوير ملهاش مجموعة تحويل. */}
+          {supportTransferReasons.length > 0 && (
+            <>
+              <p className="muted" style={{ marginTop: 12 }}><b>🔄 تحويل الطلب لسبب:</b></p>
+              {supportTransferReasons.map((reason) => (
+                <div key={reason} style={{ marginBottom: 8 }}>
+                  <button className="btn" disabled={supportTransferBusy} style={{ width: '100%', textAlign: 'start' }} onClick={() => void submitSupportTransfer(supportMenuOrder, supportMenuOrderStage, reason)}>{reason}</button>
+                </div>
+              ))}
+              <p className="muted" style={{ marginTop: 12 }}><b>📝 بلاغ للدعم (من غير تحويل):</b></p>
+            </>
+          )}
+          {supportTransferReasons.length === 0 && (
+            <p className="muted">إيه المشكلة؟</p>
+          )}
           {supportOrderOptions.map((problem) => (
             <div key={problem} style={{ marginBottom: 8 }}>
               <button className="btn" style={{ width: '100%', textAlign: 'start' }} onClick={() => void submitSupportTicket({ kind: 'order', order: supportMenuOrder, stage: supportMenuOrderStage, problem })}>{problem}</button>
@@ -6132,13 +6291,16 @@ export default function App() {
     </div>
   ) : null
   /** (v19) قايمة ⋮ على كارت طلب مطعم مسند — فيها «تحويل الطلب» بس دلوقتي،
-   *  والقايمة معمولة عشان تتوسع بخيارات تانية بعد كده. */
+   *  والقايمة معمولة عشان تتوسع بخيارات تانية بعد كده.
+   *  (v29) اتضاف «💬 كلم الدعم» — بيفتح قايمة الدعم على نفس الطلب
+   *  (خيارات الطلب: تحويل + بلاغ). */
   const transferMenuModal = transferMenuOrderId ? (
     <div className="notice-overlay" onClick={() => setTransferMenuOrderId(null)}>
       <div className="notice-modal" onClick={(e) => e.stopPropagation()}>
         <div className="notice-icon">⋮</div>
         <p>خيارات الطلب {transferMenuOrderId}</p>
         <button className="btn" onClick={() => { const o = state.restaurantOrders.find((x) => x.id === transferMenuOrderId); setTransferMenuOrderId(null); if (o) { setTransferReasonOrder(o); setTransferReason(''); setTransferNote('') } }}>🔄 تحويل الطلب</button>
+        <button className="btn" onClick={() => { const o = state.restaurantOrders.find((x) => x.id === transferMenuOrderId); setTransferMenuOrderId(null); if (o) { const item = supportOrderItemForRestaurantOrder(o); supportMenuPresetRef.current = true; setSupportMenu({ view: 'order', order: item, stage: supportOrderStage(item) }); setRole('support') } }}>💬 كلم الدعم</button>
         <button className="btn soft" onClick={() => setTransferMenuOrderId(null)}>إلغاء</button>
       </div>
     </div>
@@ -6146,12 +6308,12 @@ export default function App() {
   /** (v19) شيت اختيار سبب تحويل طلب المطعم — السبب إجباري، و«سبب آخر»
    *  معاه حقل ملاحظة قصير اختياري. */
   const transferReasonModal = transferReasonOrder ? (
-    <div className="kh-sheet-overlay" onClick={() => setTransferReasonOrder(null)}>
+    <div className="kh-sheet-overlay" onClick={() => { setTransferReasonOrder(null); setTransferFromSupport(null) }}>
       <div className="kh-sheet" onClick={(e) => e.stopPropagation()}>
         <div className="kh-sheet-head">
           <h3>🔄 تحويل الطلب {transferReasonOrder.id}</h3>
           <p>اختار سبب التحويل — الطلب هيرجع للمجموعة ويروح لكابتن تاني</p>
-          <button type="button" className="kh-sheet-close" onClick={() => setTransferReasonOrder(null)} aria-label="إغلاق">✕</button>
+          <button type="button" className="kh-sheet-close" onClick={() => { setTransferReasonOrder(null); setTransferFromSupport(null) }} aria-label="إغلاق">✕</button>
         </div>
         <div className="kh-sheet-body">
           {TRANSFER_REASONS.map((r) => (
