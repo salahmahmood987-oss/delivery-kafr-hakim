@@ -965,6 +965,9 @@ export default function App() {
   const [menuModalOpen, setMenuModalOpen] = useState(false)
   // (v19) قايمة اختيار وضع الشغل — بتتفتح من زرار «متاح» أو من «تغيير» وهو متاح
   const [workModePickerOpen, setWorkModePickerOpen] = useState(false)
+  /** (v55) شيت قايمة الكابتن ☰ على الخريطة + شرح المناطق الحمراء. */
+  const [captainMenuOpen, setCaptainMenuOpen] = useState(false)
+  const [hotZoneInfoOpen, setHotZoneInfoOpen] = useState(false)
   // (v19) تحويل طلب مطعم: قايمة ⋮ على كارت الطلب المسند + شيت اختيار السبب
   const [transferMenuOrderId, setTransferMenuOrderId] = useState<string | null>(null)
   const [transferReasonOrder, setTransferReasonOrder] = useState<RestaurantOrder | null>(null)
@@ -3736,6 +3739,51 @@ export default function App() {
     }
   }, [state.driver.online, myActiveRestaurantOrder, myPendingReturnOrder, state.restaurants])
 
+  /** (v55) الملاحة شغالة (هدف + طريق مرسوم) — السهم الأزرق بيظهر بس
+   *  لما الملاحة شغالة؛ غير كده مكان الكابتن نقطة زرقا (قرار صلاح). */
+  const navActive = !!(navTarget && navRoute)
+
+  /** (v55) المناطق الحمرا (hot zones) على خريطة الكابتن — حساب على الجهاز
+   *  من بيانات متزامنة أصلاً، من غير باك-إند:
+   *  - المطاعم المعتمدة اللي محددة موقعها (نقطة لكل مطعم)،
+   *  - طلبات المطعم اللي اتوصلت في آخر 7 أيام (عنوان التوصيل — الطلب
+   *    مفيهوش deliveredAt، فالفلترة بـ createdAt: الطلب اللي اتوصل
+   *    آخر 7 أيام اتعمل آخر 7 أيام برضه)،
+   *  - مشاوير الكابتن المكتملة في آخر 7 أيام (الوجهة، بـ completedAt).
+   *  التجميع في خلايا ~450م، والخلية = سداسي واحد؛ الشدة من عدد النقاط:
+   *  1–2 خفيف، 3–5 متوسط، 6+ غامق. بحد أقصى 12 منطقة، الأقوى أولاً.
+   *  بالبيانات الحالية (3 مطاعم + طلبات اختبار قليلة) المناطق حوالين
+   *  المطاعم أساساً — ده المتوقع والصادق، مفيش مناطق مخترعة. */
+  const captainHotZones = useMemo(() => {
+    const WEEK = 7 * 24 * 60 * 60 * 1000
+    const now = Date.now()
+    const pts: { lat: number; lng: number }[] = []
+    state.restaurants.forEach((r) => {
+      if (r.approved && r.lat != null && r.lng != null) pts.push({ lat: r.lat, lng: r.lng })
+    })
+    state.restaurantOrders.forEach((o) => {
+      if (o.status === 'delivered' && o.addressLat != null && o.addressLng != null && now - o.createdAt < WEEK) {
+        pts.push({ lat: o.addressLat, lng: o.addressLng })
+      }
+    })
+    state.rides.forEach((r) => {
+      if (r.status === 'completed' && r.completedAt != null && now - r.completedAt < WEEK) {
+        pts.push({ lat: r.destination.lat, lng: r.destination.lng })
+      }
+    })
+    const CELL = 0.004
+    const cells = new Map<string, { lat: number; lng: number; n: number }>()
+    pts.forEach((p) => {
+      const key = `${Math.floor(p.lat / CELL)},${Math.floor(p.lng / CELL)}`
+      const c = cells.get(key)
+      if (c) { c.lat += p.lat; c.lng += p.lng; c.n += 1 } else cells.set(key, { lat: p.lat, lng: p.lng, n: 1 })
+    })
+    return [...cells.values()]
+      .sort((a, b) => b.n - a.n)
+      .slice(0, 12)
+      .map((c) => ({ lat: c.lat / c.n, lng: c.lng / c.n, level: (c.n >= 6 ? 3 : c.n >= 3 ? 2 : 1) as 1 | 2 | 3 }))
+  }, [state.restaurants, state.restaurantOrders, state.rides])
+
   /** (v32) جلب/إعادة جلب خط السير (OSRM):
    *  - الهدف اتغير (طلب جديد، أو قلب من المطعم للعميل بعد الاستلام):
    *    جلب فوري.
@@ -4827,7 +4875,8 @@ export default function App() {
               pickMode="view"
               onPick={() => {}}
               driverHeading={navHeading}
-              driverAsArrow
+              driverAsArrow={navActive}
+              driverAsDot={!navActive}
             />
           </div>
           <div className="request-route">
@@ -4981,7 +5030,9 @@ export default function App() {
               onUserPan={() => setMapFollow(false)}
               onMapReady={(m) => { captainMapRef.current = m }}
               driverHeading={navHeading}
-              driverAsArrow
+              driverAsArrow={navActive}
+              driverAsDot={!navActive}
+              hotZones={captainHotZones}
             />
             {/* (v53) في وضع الخريطة الكاملة شارة الحالة بس هي اللي بتختفي —
                 أزرار الخريطة (الدعم والتحديث وإعادة التمركز والبوصلة)
@@ -4995,6 +5046,9 @@ export default function App() {
             {/* (v22) زرار سماعة الدعم + زرار تحديث الموقع فوق الخريطة */}
             <button type="button" className="kh-map-fab left" onClick={() => setRole('support')} aria-label="الدعم">🎧</button>
             <button type="button" className="kh-map-fab right" onClick={() => void refreshDriverLocation()} aria-label="حدّث موقعي على الخريطة">↻</button>
+            {/* (v55) زرار القايمة ☰ فوق على اليمين زي طلبات — بيفتح شيت فيه
+                الوجهات الموجودة أصلاً (ملف/محفظة/دعم/وضع عمل/إدارة). */}
+            <button type="button" className="kh-map-fab menu" onClick={() => setCaptainMenuOpen(true)} aria-label="القايمة">☰</button>
             {/* (v46) إعادة تمركز + بوصلة — تحت على اليمين (بعيد عن اللافتة
                 فوق، وعن الزوم شمال، وعن سماعة الدعم تحت شمال، وعن سطر
                 الحقوق تحت يمين). البوصلة إبرتها بتدور مع اتجاه سيره،
@@ -5089,7 +5143,17 @@ export default function App() {
       {/* (v21) مؤشر البحث — متاح ومفيش رحلة ولا طلب مطعم شغال معاه
           دلوقتي. مؤشر بس، مش زرار. */}
       {state.driver.online && !myCurrentRide && !myActiveRestaurantOrder && !myPendingReturnOrder && (
-        <div className="kh-searching">🔍 جاري البحث عن طلبات…</div>
+        <>
+          <div className="kh-searching">🔍 جاري البحث عن طلبات…</div>
+          {/* (v55) تلميح المناطق الحمراء — بيظهر بس لما يكون فيه مناطق
+              فعلاً على الخريطة؛ ⓘ بتفتح شرح قصير. */}
+          {captainHotZones.length > 0 && (
+            <div className="kh-hotzone-tip">
+              يمكنك الحصول على الطلبات بشكل أسرع في المناطق الحمراء
+              <button type="button" className="kh-hotzone-info" onClick={() => setHotZoneInfoOpen(true)} aria-label="يعني إيه المناطق الحمراء؟">ⓘ</button>
+            </div>
+          )}
+        </>
       )}
       {/* (v21) نافذة الإسناد التلقائي — 3 ثواني وتختفي لوحدها، والضغطة
           عليها بتقفلها بدري. بتظهر بس على الإسناد التلقائي مش اليدوي. */}
@@ -5127,7 +5191,8 @@ export default function App() {
               pickMode="view"
               onPick={() => {}}
               driverHeading={navHeading}
-              driverAsArrow
+              driverAsArrow={navActive}
+              driverAsDot={!navActive}
             />
           </div>
           <div className="request-sheet">
@@ -8287,7 +8352,11 @@ export default function App() {
         <br />الكابتن: {(!o.driverCode && !o.driverPhone) ? 'لسه متسندش لكابتن' : <>{displayDriverName({ name: o.driverName, phone: o.driverPhone })} ({displayDriverCode({ code: o.driverCode, phone: o.driverPhone })}) — {o.driverPhone ? <a className="phone-chip" href={`tel:${o.driverPhone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {o.driverPhone}</a> : '—'}</>}
         <div className="row">
           {['new', 'confirmed', 'preparing'].includes(o.status) && <button className="btn" onClick={() => void supportAdvanceOrder(o, 'ready')}>جاهز للتوصيل 🏍️</button>}
-          {o.status === 'ready' && <button className="btn" onClick={() => void supportAdvanceOrder(o, 'picked_up')}>الكابتن استلم الطلب 📦</button>}
+          {/* (v55) حارس: زر الاستلام مخفي لما الطلب مش معيّن لكابتن —
+              حصلت حالة عالقة (#1025) لما الاستلام اتسجل من الكونسول من
+              غير كابتن، وبعدين «إلغاء وإرجاع» خلاه «ملغى + إرجاع مطلوب»
+              من غير كابتن يرجّع أبداً. */}
+          {o.status === 'ready' && o.driverCode && <button className="btn" onClick={() => void supportAdvanceOrder(o, 'picked_up')}>الكابتن استلم الطلب 📦</button>}
           {o.status === 'picked_up' && <button className="btn" onClick={() => void supportAdvanceOrder(o, 'delivered')}>اتوصلت ✅</button>}
           {/* (v54) الإلغاء العادي مخفي بعد الاستلام — بعد ما الكابتن يستلم
               الأكل، «إلغاء وإرجاع ↩️» هو الطريق الوحيد للإلغاء (عشان
@@ -8591,6 +8660,12 @@ export default function App() {
   /** (v51) تقديم الطلب من كونسول الدعم — نفس تنبيه مسار الأدمن بالحالة
    *  الجديدة الفعلية. قبل كده الحالة كانت بتتحدث من غير أي تنبيه. */
   async function supportAdvanceOrder(o: RestaurantOrder, ns: RestaurantOrderStatus) {
+    // (v55) حارس تاني في الدالة نفسها (الزر مخفي أصلاً): استلام من غير
+    // كابتن ممنوع — بيمنع الحالة العالقة (#1025) من أي طريق تاني.
+    if (ns === 'picked_up' && !o.driverCode) {
+      showNotice('الطلب لسه متسندش لكابتن — عيّن كابتن الأول قبل الاستلام.')
+      return
+    }
     await updateRestaurantOrder(o.id, { status: ns })
     showNotice(`طلب #${displayNoFor(o.orderNo, o.id)} بقى «${RESTAURANT_ORDER_LABELS[ns]}» ✅`)
   }
@@ -9331,6 +9406,53 @@ export default function App() {
       </div>
     </div>
   ) : null
+  /** (v55) شيت قايمة الكابتن من زرار ☰ على الخريطة — ربط على التنقل
+   *  الموجود بس (ملف/محفظة/دعم/وضع عمل/إدارة)، مفيش شاشات جديدة.
+   *  الإدارة للأدمن بس. */
+  const captainMenuModal = captainMenuOpen ? (
+    <div className="kh-sheet-overlay" onClick={() => setCaptainMenuOpen(false)}>
+      <div className="kh-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="kh-sheet-head">
+          <h3>القايمة</h3>
+          <button type="button" className="kh-sheet-close" onClick={() => setCaptainMenuOpen(false)} aria-label="إغلاق">✕</button>
+        </div>
+        <div className="kh-sheet-body">
+          <button type="button" className="kh-menu-item" style={{ width: '100%', textAlign: 'right', cursor: 'pointer', fontFamily: 'inherit' }} onClick={() => { setCaptainMenuOpen(false); setRole('profile') }}>
+            <span className="ic">👤</span>
+            <span className="info"><b>الملف الشخصي</b><small>بياناتك ولوحة عملك</small></span>
+          </button>
+          <button type="button" className="kh-menu-item" style={{ width: '100%', textAlign: 'right', cursor: 'pointer', fontFamily: 'inherit' }} onClick={() => { setCaptainMenuOpen(false); setRole('wallet') }}>
+            <span className="ic">💰</span>
+            <span className="info"><b>المحفظة</b><small>مكسبك وعمولاتك</small></span>
+          </button>
+          <button type="button" className="kh-menu-item" style={{ width: '100%', textAlign: 'right', cursor: 'pointer', fontFamily: 'inherit' }} onClick={() => { setCaptainMenuOpen(false); setRole('support') }}>
+            <span className="ic">💬</span>
+            <span className="info"><b>الدعم</b><small>كلم الدعم</small></span>
+          </button>
+          <button type="button" className="kh-menu-item" style={{ width: '100%', textAlign: 'right', cursor: 'pointer', fontFamily: 'inherit' }} onClick={() => { setCaptainMenuOpen(false); setWorkModePickerOpen(true) }}>
+            <span className="ic">⚙️</span>
+            <span className="info"><b>وضع العمل</b><small>مشاوير / أوردرات / الاتنين</small></span>
+          </button>
+          {isAdmin && (
+            <button type="button" className="kh-menu-item" style={{ width: '100%', textAlign: 'right', cursor: 'pointer', fontFamily: 'inherit' }} onClick={() => { setCaptainMenuOpen(false); setRole('admin') }}>
+              <span className="ic">👑</span>
+              <span className="info"><b>الإدارة</b><small>لوحة تحكم الإدارة</small></span>
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  ) : null
+  /** (v55) شرح المناطق الحمراء من ⓘ — سطرين بس، من غير شاشة جديدة. */
+  const hotZoneInfoModal = hotZoneInfoOpen ? (
+    <div className="notice-overlay" onClick={() => setHotZoneInfoOpen(false)}>
+      <div className="notice-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="notice-icon">🔴</div>
+        <p>المناطق الحمراء على الخريطة هي الأماكن اللي الطلبات فيها أكتر في آخر 7 أيام — حوالين المطاعم والأماكن اللي اتوصل فيها طلبات. روح قريب منها عشان يجيلك طلبات أسرع.</p>
+        <button className="btn" onClick={() => setHotZoneInfoOpen(false)}>تمام</button>
+      </div>
+    </div>
+  ) : null
   /** (v19) قايمة ⋮ على كارت طلب مطعم مسند — فيها «تحويل الطلب» بس دلوقتي،
    *  والقايمة معمولة عشان تتوسع بخيارات تانية بعد كده.
    *  (v29) اتضاف «💬 كلم الدعم» — بيفتح قايمة الدعم على نفس الطلب
@@ -9550,6 +9672,8 @@ export default function App() {
       {orderChatModal}
       {lightboxModal}
       {workModePickerModal}
+      {captainMenuModal}
+      {hotZoneInfoModal}
       {transferMenuModal}
       {transferReasonModal}
       {updateModal}

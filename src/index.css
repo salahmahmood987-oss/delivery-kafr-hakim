@@ -239,6 +239,12 @@ label { font-weight: 700; font-size: 14px; }
 .map-hero-full.full-map .kh-map-fab.left { bottom: 100px; }
 .map-hero-full.full-map .kh-map-fab.recenter { bottom: 100px; }
 .map-hero-full.full-map .kh-map-fab.compass { bottom: 160px; }
+/* (v55) زرار القايمة ☰ على خريطة الكابتن — فوق على اليمين زي طلبات،
+   وزرار التحديث بينزل تحته. في الوضع الكامل الاتنين بينزلوا تحت اللافتة. */
+.kh-map-fab.menu { right: 18px; top: 12px; }
+.map-hero-full .kh-map-fab.right { top: 76px; }
+.map-hero-full.full-map .kh-map-fab.menu { top: 92px; }
+.map-hero-full.full-map .kh-map-fab.right { top: 152px; }
 /* خريطة hero جوه كارت الطلب (الكارت نفسه overflow hidden وpadding صفر) */
 .map-hero-card { position: relative; z-index: 1; }
 .map-hero-card .map-box { border: none; outline: none; border-radius: 0; margin: 0; box-shadow: none; }
@@ -441,6 +447,10 @@ textarea:focus { outline: none; border-color: var(--navy); box-shadow: 0 0 0 3px
 /* (v21) مؤشر «جاري البحث عن طلبات» على الرئيسية للكابتن — بيظهر بس
    وهو متاح ومفيش شغل شغال معاه. نبض كهرماني. */
 .kh-searching { margin: 12px 0 4px; text-align: center; font-weight: 800; font-size: 15px; color: #fbbf24; animation: kh-pulse 1.2s ease-in-out infinite; }
+/* (v55) سطر تلميح المناطق الحمراء تحت «جاري البحث عن طلبات…» — بيظهر
+   بس لما يكون فيه مناطق فعلاً على الخريطة. */
+.kh-hotzone-tip { margin: 2px 0 4px; text-align: center; font-size: 13px; font-weight: 700; color: #b91c1c; }
+.kh-hotzone-info { margin-inline-start: 6px; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid #b91c1c; background: #fff; color: #b91c1c; font-size: 13px; font-weight: 800; line-height: 1; cursor: pointer; vertical-align: middle; font-family: inherit; }
 /* (v21) السطر الأبرز في صندوق فلوس الطلب — اللي يهم الكابتن في المرحلة دي */
 .kh-money-box .kh-money-main { font-size: 16px; }
 

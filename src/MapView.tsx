@@ -42,8 +42,49 @@ interface MapViewProps {
   driverHeading?: number | null
   /** (v46) علامة الكابتن نفسه = سهم اتجاه بس، من غير أيقونة مركبة —
    *  دي خريطة الكابتن هو (الرئيسية + خرائط رحلاته). خريطة العميل
-   *  والأدمن بتفضل أيقونات المركبات زي ما هي (من غير الخاصية دي). */
+   *  والأدمن بتفضل أيقونات المركبات زي ما هي (من غير الخاصية دي).
+   *  (v55) قرار صلاح: السهم بس لما الملاحة شغالة؛ غير كده النقطة
+   *  الزرقا (driverAsDot) — من غير الخاصيتين أيقونة المركبة. */
   driverAsArrow?: boolean
+  /** (v55) مكان الكابتن نقطة زرقا (الافتراضي على خريطته) — شوف driverAsArrow. */
+  driverAsDot?: boolean
+  /** (v55) مناطق حمرا على الخريطة — سداسيات؛ الكابتن بس. */
+  hotZones?: HotZone[]
+}
+
+// (v55) نقطة الكابتن الافتراضية على خريطته هو — نقطة زرقا زي طلبات:
+// هالة فاتحة + نقطة زرقا صلبة بحافة بيضا، من غير أي سهم أو أيقونة مركبة.
+// السهم الأزرق (v53) بيظهر بس لما الملاحة شغالة (driverAsArrow).
+function driverDotIcon(): L.DivIcon {
+  return L.divIcon({
+    className: 'toktok-pin',
+    html: `<svg width="56" height="56" viewBox="0 0 56 56" style="filter:drop-shadow(0 2px 4px rgba(15,23,42,.35))"><circle cx="28" cy="28" r="26" fill="#2563eb" fill-opacity="0.16"/><circle cx="28" cy="28" r="13" fill="#2563eb" stroke="#fff" stroke-width="3"/></svg>`,
+    iconSize: [56, 56],
+    iconAnchor: [28, 28],
+  })
+}
+
+/** (v55) منطقة حمرا (hot zone) — سداسي على خريطة الكابتن في مكان فيه
+ *  طلبات أكتر؛ level 1 خفيف، 2 متوسط، 3 غامق. */
+export interface HotZone { lat: number; lng: number; level: 1 | 2 | 3 }
+
+/** (v55) رؤوس سداسي منتظم حوالين نقطة — نص قطر 450م تقريباً، زي طلبات.
+ *  interactive: false في الرسم نفسه، فمبيحجبش الضغط على الخريطة. */
+function hexagonPoints(lat: number, lng: number, radiusM: number): L.LatLngExpression[] {
+  const pts: L.LatLngExpression[] = []
+  const dLat = radiusM / 111320
+  const dLng = radiusM / (111320 * Math.cos((lat * Math.PI) / 180))
+  for (let k = 0; k < 6; k++) {
+    const a = (Math.PI / 3) * k
+    pts.push([lat + dLat * Math.sin(a), lng + dLng * Math.cos(a)])
+  }
+  return pts
+}
+
+const HOT_ZONE_STYLE: Record<1 | 2 | 3, L.PolylineOptions> = {
+  1: { color: '#dc2626', weight: 1, opacity: 0.4, fillColor: '#ef4444', fillOpacity: 0.18 },
+  2: { color: '#dc2626', weight: 1, opacity: 0.6, fillColor: '#ef4444', fillOpacity: 0.35 },
+  3: { color: '#b91c1c', weight: 1.5, opacity: 0.8, fillColor: '#dc2626', fillOpacity: 0.55 },
 }
 
 // (v53) سهم اتجاه الكابتن على خريطته هو — سهم أزرق لوحده على الخريطة،
@@ -146,6 +187,8 @@ export default function MapView({
   onMapReady,
   driverHeading,
   driverAsArrow = false,
+  driverAsDot = false,
+  hotZones,
 }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
@@ -270,7 +313,7 @@ export default function MapView({
     }
     if (driver) {
       markersRef.current.push(
-        L.marker([driver.lat, driver.lng], { icon: driverAsArrow ? driverArrowIcon(driverHeading ?? null) : vehicleIcon(driver.vehicleType) })
+        L.marker([driver.lat, driver.lng], { icon: driverAsArrow ? driverArrowIcon(driverHeading ?? null) : driverAsDot ? driverDotIcon() : vehicleIcon(driver.vehicleType) })
           .addTo(map)
           .bindPopup(`الكابتن: ${driver.label}`),
       )
@@ -282,7 +325,24 @@ export default function MapView({
           .bindPopup(`الكابتن: ${d.label}`),
       )
     })
-  }, [pickup, destination, pickupKind, destinationKind, driver, drivers, driverHeading, driverAsArrow])
+  }, [pickup, destination, pickupKind, destinationKind, driver, drivers, driverHeading, driverAsArrow, driverAsDot])
+
+  /** (v55) المناطق الحمرا — طبقة لوحدها (مش مع العلامات) عشان إعادة
+   *  رسم العلامات متمسحهاش، وinteractive: false عشان متمنعش الضغط
+   *  على الخريطة ولا تفتح popup. */
+  const zonesLayerRef = useRef<L.Polygon[]>([])
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    zonesLayerRef.current.forEach((p) => p.remove())
+    zonesLayerRef.current = []
+    if (!hotZones) return
+    hotZones.forEach((z) => {
+      zonesLayerRef.current.push(
+        L.polygon(hexagonPoints(z.lat, z.lng, 450), { ...HOT_ZONE_STYLE[z.level], interactive: false }).addTo(map),
+      )
+    })
+  }, [hotZones])
 
   // (v46) إعادة تفعيل المتابعة (إعادة تمركز / بقى متاح) بتصفّر «ركّزت مرة» —
   // لازم يتعلن قبل effect المتابعة عشان يتنفذ قبله في نفس الـ commit.
