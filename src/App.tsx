@@ -1989,8 +1989,12 @@ export default function App() {
         ratingAvg: cur && cur.ratingCount > 0 ? cur.ratingAvg : (doc.ratingAvg as number) ?? 0,
         ratingCount: cur && cur.ratingCount > 0 ? cur.ratingCount : (doc.ratingCount as number) ?? 0,
         createdAt: cur?.createdAt ?? (doc.createdAt as number) ?? 0,
-        // (v26) العنوان المحفوظ — المحلي أولاً، وبعدين نسخة السيرفر.
-        savedAddress: cur?.savedAddress ?? normalizeSavedAddress(doc.savedAddress) ?? null,
+        // (v50) العنوان المحفوظ — السيرفر أولاً، والمحلي احتياطي بس.
+        // قبل كده المحلي كان بيكسب، فعنوان قديم مخزّن على الجهاز كان
+        // بيفضل ظاهر (وبلا مطاعم قريبة) حتى بعد ما السيرفر يتزامن،
+        // والكتابة الوحيدة للعنوان (شيت العنوان) بتكتب السيرفر الأول
+        // وبعدين المحلي، فالمحلي عمره ما يكون أحدث من السيرفر.
+        savedAddress: normalizeSavedAddress(doc.savedAddress) ?? cur?.savedAddress ?? null,
       }
       update({ passenger: merged })
     })
@@ -2006,6 +2010,11 @@ export default function App() {
     const code = state.driver.code
     if (!code || !firebaseEnabled) { setDriverProfileLoaded(true); return }
     let cancelled = false
+    // (v50) التوفر لسه متحسمش لحد ما الاستعادة + إعادة التحقق يخلصوا —
+    // قبل كده الإفكت كان بيحط loaded=true أول ما المستند يوصل، فالحبة
+    // كانت بتعرض قيمة محلية قديمة (متوقف) على إنها محمّلة، وبعدين تقلب
+    // «يعمل» لوحدها لما finishAuth يرجّع online=true من السيرفر.
+    setDriverProfileLoaded(false)
     // (v48) ترحيل لمرة واحدة من كود قديم (D-1001 أو هاش v47) للكود الجديد
     // المشتق من رقم الهاتف. بينقل المستند القديم للكود الجديد ويمسح القديم —
     // بس لو المستند القديم بتاع رقمي أنا (لو بتاع سواق تاني ميتلمسش خالص).
@@ -2025,26 +2034,28 @@ export default function App() {
             }
           }
           if (!cancelled) update({ driver: { ...stateRef.current.driver, code: want, phone: e164 } })
-          setDriverProfileLoaded(true)
+          // (v50) متحطش loaded=true هنا — الإفكت هيرجع يشتغل على الكود
+          // الجديد وهو اللي يحسم التوفر بعد الاستعادة والتحقق.
         })()
         return () => {
           cancelled = true
         }
       }
     }
-    void loadDoc('drivers', code).then((doc) => {
-      setDriverProfileLoaded(true)
-      if (cancelled || !doc) return
+    void loadDoc('drivers', code).then(async (doc) => {
+      if (cancelled) return
+      if (!doc) { setDriverProfileLoaded(true); return }
       const cur = stateRef.current.driver
       // v47: المستند ده لو بتاع رقم تاني (سواق تاني)، متسحبش منه حاجة —
       // ولو جهازي شايل بياناته من قبل كده، صفّرها محلياً بس (من غير ما أمسح السيرفر).
       const docPhone = doc.phone as string | undefined
       if (docPhone && cur.phone && docPhone !== cur.phone) {
         update({ driver: { ...cur, ratingAvg: 0, ratingCount: 0, debt: 0, balance: 0, totalPaid: 0, photoUrl: null } })
+        setDriverProfileLoaded(true)
         return
       }
       // لسه مسجلتش برقم — متسحبش بيانات أي ملف قبل ما الرقم يتأكد
-      if (!cur.phone) return
+      if (!cur.phone) { setDriverProfileLoaded(true); return }
       update({
         driver: {
           ...cur,
@@ -2061,6 +2072,18 @@ export default function App() {
           workMode: (doc.workMode as WorkMode) ?? cur.workMode,
         },
       })
+      // (v50) السيرفر هو مصدر «متاح» — لو بيقول متاح لازم GPS في الجلسة
+      // دي يأكده قبل ما نعرضه؛ ولو بيقول مش متاح والمحلي بيقول متاح،
+      // السيرفر يكسب (قبل كده المحلي كان بيفضل «متاح» والسيرفر بيقول
+      // العكس، فالعميل بيشوف الكابتن متاح وهو شايف نفسه متوقف).
+      const serverOnline = (doc.online as boolean) ?? false
+      if (serverOnline) {
+        const v = await validateRestoredOnline(code)
+        if (!cancelled) update({ driver: { ...stateRef.current.driver, online: v.ok, currentLat: v.lat, currentLng: v.lng } })
+      } else if (stateRef.current.driver.online) {
+        update({ driver: { ...stateRef.current.driver, online: false } })
+      }
+      if (!cancelled) setDriverProfileLoaded(true)
     })
     return () => {
       cancelled = true
@@ -2771,7 +2794,12 @@ export default function App() {
         savedAddress: samePhone ? (prev?.savedAddress ?? normalizeSavedAddress(server?.savedAddress) ?? null) : (normalizeSavedAddress(server?.savedAddress) ?? null),
       }
       update({ passenger: profile })
-      void saveDoc('passengers', phone, profile)
+      // (v50) الدخول بنفس الرقم ميكتبش العنوان المحفوظ على السيرفر —
+      // نسخة الجهاز ممكن تبقى قديمة (من قبل ما العنوان يتعدّل من جهاز
+      // أو تبويب تاني)، والكتابة دي كانت بتمسح العنوان الجديد من
+      // السيرفر. السيرفر هو مصدر العنوان، والاستعادة بتجيبه منه.
+      const { savedAddress: _omitStaleSavedAddress, ...profileWithoutSavedAddress } = profile
+      void saveDoc('passengers', phone, samePhone ? profileWithoutSavedAddress : profile)
       void recordDeviceAndIp('passengers', phone)
       if (migratedFromRaw) void deleteDocById('passengers', rawPhone)
       // (v40) رقم موظف دعم داخل من مسار «أنا عميل» بيهبط في الكونسول،
@@ -2822,6 +2850,12 @@ export default function App() {
       // جديد من غير مستند على السيرفر كان بيورث اسم ومركبة ولوحة وبطاقة
       // الرقم القديم، وبيتكتب على السيرفر تحت الكود الجديد.
       const sameDriverPhone = base.phone === phone
+      // (v50) «متاح» المحفوظة من السيرفر لازم يعاد التحقق منها بـ GPS
+      // في الجلسة دي قبل ما تتطبق — والتوفر ميتعرضش «محمّل» غير بعد
+      // ما التحقق يخلص، عشان الحبة والملف ميتعارضوش.
+      setDriverProfileLoaded(false)
+      const restoredOnline = (src?.online as boolean) ?? (sameDriverPhone ? base.online : undefined) ?? false
+      const validated = restoredOnline ? await validateRestoredOnline(code) : { ok: false, lat: null, lng: null }
       const driver: DriverProfile = {
         ...defaultDriver(),
         ...(src
@@ -2846,7 +2880,12 @@ export default function App() {
         workMode: (src?.workMode as WorkMode) ?? (sameDriverPhone && base.name ? (base.workMode ?? 'both') : 'both'),
         // (v34) حالة «متاح» من السيرفر — الملف الافتراضي كان بيطفيها
         // على السيرفر مع كل دخول، فالسواق كان بيبان متوقف بعد ما يسجّل.
-        online: (src?.online as boolean) ?? (sameDriverPhone ? base.online : undefined) ?? false,
+        // (v50) بس «متاح» المحفوظة لازم يعاد التحقق منها بـ GPS في
+        // الجلسة دي قبل ما تتطبق — من غيره الكابتن بيصحى «متاح» من
+        // غير موقع وبيستقبل طلبات وهو مش لاقي GPS.
+        online: validated.ok,
+        currentLat: validated.lat,
+        currentLng: validated.lng,
         sharingLocation: (src?.sharingLocation as boolean) ?? (sameDriverPhone ? base.sharingLocation : undefined) ?? true,
         plate: (sameDriverPhone ? base.plate : '') || (src?.plate as string) || '',
         color: (sameDriverPhone ? base.color : '') || (src?.color as string) || '',
@@ -3105,6 +3144,47 @@ export default function App() {
   // الكابتن مينفعش يبقى متاح من غير موقع حقيقي — لازم GPS شغال وإذن الموقع متوافق عليه
   // (v19) زرار «متاح»: لو متاح بيقفل على طول؛ لو مش متاح بيفتح قايمة
   // اختيار وضع الشغل الأول، والاختيار نفسه هو اللي بيشغّل الـ GPS ويبقى متاح.
+  // (v50) إعادة التحقق من حالة «متاح» المحفوظة عند كل استعادة (دخول أو
+  // إعادة تحميل): الكابتن اللي كان متاح في جلسة قديمة مينفعش يفضل متاح
+  // في الجلسة دي من غير فحص GPS حقيقي — التدقيق لقى الكابتن 683 بيقلب
+  // «يعمل» لوحده من غير ضغطة ومن غير GPS، لأن مستند السيرفر فيه
+  // online=true من جلسة سابقة والاستعادة كانت بترجّعها زي ما هي.
+  // الفحص بيتعمل مرة واحدة بس في الجلسة (نفس الوعد لكل اللي بينادوا
+  // في نفس الوقت عشان الدخول والاستعادة ميتسابقوش)، وبيتصفّر لما
+  // الكابتن يبدّل حالته بنفسه من الزرار — فالزرار هو اللي بيحكم بعد
+  // كده ببوابة الـ GPS بتاعته.
+  const onlineValidationRef = useRef<{ code: string; promise: Promise<{ ok: boolean; lat: number | null; lng: number | null }> } | null>(null)
+  async function validateRestoredOnline(code: string): Promise<{ ok: boolean; lat: number | null; lng: number | null }> {
+    const cached = onlineValidationRef.current
+    if (cached && cached.code === code) return cached.promise
+    const p = (async (): Promise<{ ok: boolean; lat: number | null; lng: number | null }> => {
+      try {
+        const pos = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 })
+        const lat = pos.coords.latitude
+        const lng = pos.coords.longitude
+        update({ driver: { ...stateRef.current.driver, currentLat: lat, currentLng: lng } })
+        if (driverCodeIsCurrent(stateRef.current.driver)) {
+          void saveDoc('drivers', code, { currentLat: lat, currentLng: lng })
+        }
+        return { ok: true, lat, lng }
+      } catch {
+        // مفيش GPS في الجلسة دي — اجبره متوقف. الإفراج بس للطلبات
+        // المعلّقة اللي لسه ما استلمهاش (picked_up بيفضل معاه، زي
+        // ما زرار التوقف بيعمل بالظبط).
+        const me = stateRef.current.driver
+        const pending = stateRef.current.restaurantOrders.filter((o) => o.driverCode === me.code && CLAIMABLE_RESTAURANT_STATUSES.includes(o.status))
+        for (const o of pending) void updateRestaurantOrder(o.id, { driverCode: null, driverName: null, driverPhone: null })
+        update({ driver: { ...me, online: false } })
+        if (driverCodeIsCurrent(me)) {
+          void saveDoc('drivers', code, { online: false })
+        }
+        return { ok: false, lat: null, lng: null }
+      }
+    })()
+    onlineValidationRef.current = { code, promise: p }
+    return p
+  }
+
   async function goOnlineToggle() {
     if (state.driver.online) {
       // (v19) لو نازل وهو لسه مستلمش طلب مطعم مسند ليه، الطلب بيرجع للمجموعة
@@ -3112,6 +3192,8 @@ export default function App() {
       const pending = state.restaurantOrders.filter((o) => o.driverCode === myDriverCode && CLAIMABLE_RESTAURANT_STATUSES.includes(o.status))
       for (const o of pending) void updateRestaurantOrder(o.id, { driverCode: null, driverName: null, driverPhone: null })
       update({ driver: { ...state.driver, online: false } })
+      // (v50) بدّل حالته بنفسه — أي استعادة بعد كده تعيد التحقق من الأول.
+      onlineValidationRef.current = null
       // (v48) حالة «متاح» بتتحفظ على السيرفر — قبل كده كانت محلية بس،
       // فخريطة العملاء مكانش بيظهر عليها كباتن متاحين أبداً.
       if (driverCodeIsCurrent(state.driver)) {
@@ -3145,6 +3227,8 @@ export default function App() {
           currentLng: pos.coords.longitude,
         })
       }
+      // (v50) بقى متاح ببوابة GPS — أي استعادة بعد كده تعيد التحقق من الأول.
+      onlineValidationRef.current = null
       // (v46) بقى متاح → الخريطة تركّز على موقعه فوراً (مش مركز القاهرة الافتراضي).
       activateMapFollow()
     } catch {
