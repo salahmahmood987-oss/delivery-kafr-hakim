@@ -226,6 +226,11 @@ label { font-weight: 700; font-size: 14px; }
 /* خريطة hero بعرض الشاشة كامل — بتكسر حواف الحاوية (padding التطبيق 16px فوق و14px جناب) */
 .map-hero-full { position: relative; z-index: 1; margin: -16px -14px 0; }
 .map-hero-full .map-box { border: none; outline: none; border-radius: 0; margin: 0; box-shadow: none; }
+/* (v47) وضع الخريطة الكاملة للكابتن — الخريطة بتثبّت على الشاشة كلها
+   فوق كل حاجة (فوق الشريط السفلي والفوتر)، واللافتة بتطلع لفوق عشان
+   شارة الحالة بتكون مختفية. */
+.map-hero-full.full-map { position: fixed; inset: 0; z-index: 60; margin: 0; }
+.map-hero-full.full-map .kh-nav-banner { top: 12px; }
 /* خريطة hero جوه كارت الطلب (الكارت نفسه overflow hidden وpadding صفر) */
 .map-hero-card { position: relative; z-index: 1; }
 .map-hero-card .map-box { border: none; outline: none; border-radius: 0; margin: 0; box-shadow: none; }
@@ -581,6 +586,13 @@ textarea:focus { outline: none; border-color: var(--navy); box-shadow: 0 0 0 3px
 .kh-nav-text span { font-size: 12px; color: #cbd5e1; white-space: nowrap; }
 .kh-nav-dist { font-size: 14px; font-weight: 800; color: #fbbf24; white-space: nowrap; }
 .kh-nav-exit { background: #334155; color: #fff; border: none; border-radius: 10px; padding: 8px 10px; font-size: 13px; font-weight: 700; cursor: pointer; font-family: inherit; white-space: nowrap; }
+/* (v47) كارت العنوان المدمج في وضع الخريطة الكاملة — سطرين بس تحت،
+   زي طلبات، من غير ما يغطي الطريق. */
+.kh-fullmap-card { position: absolute; left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 6; background: #fff; color: #0f172a; border-radius: 14px; padding: 10px 14px; box-shadow: 0 6px 20px rgba(15, 23, 42, .35); font-size: 14px; line-height: 1.5; }
+.kh-fullmap-card b { display: block; font-size: 15px; }
+.kh-fullmap-card span { display: block; color: #475569; }
+/* (v47) مخرج احتياطي لو اللافتة اختفت في وضع الخريطة الكاملة */
+.kh-fullmap-exit { position: absolute; top: 12px; inset-inline-start: 12px; z-index: 7; background: #0f172a; color: #fff; border: none; border-radius: 999px; padding: 8px 14px; font-size: 14px; font-weight: 700; cursor: pointer; font-family: inherit; box-shadow: 0 6px 20px rgba(15, 23, 42, .45); }
 /* (v32) زرار تشغيل الملاحة — نفس مكان اللافتة، بيظهر لما الطريق مش مرسوم */
 .kh-nav-start { position: absolute; top: 68px; left: 50%; transform: translateX(-50%); z-index: 6; background: #0f172a; color: #fff; border: none; border-radius: 999px; padding: 8px 16px; font-size: 14px; font-weight: 700; cursor: pointer; font-family: inherit; box-shadow: 0 6px 20px rgba(15, 23, 42, .45); white-space: nowrap; }
 /* (v22) شيت طلب المطعم الأبيض على شكل طلبات — ورقة بحواف مدوّرة فوق الخريطة */

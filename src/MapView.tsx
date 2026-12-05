@@ -246,16 +246,21 @@ export default function MapView({
   // (زي v32) — بس لما الطريق نفسه يتغيّر، مش مع كل تحديث GPS: قبل كده
   // الـ fitBounds كان بيتنفذ مع كل حركة للكابتن فالخريطة كانت بتقفز
   // وتعمل زوم من جديد كل 5 ثواني.
+  // (v47) ارتفاع الخريطة في الـ deps برضه — دخول/خروج وضع الخريطة
+  // الكاملة بيغيّر مقاس الحاوية (45vh ←→ 100dvh)، وLeaflet لازم يعرف
+  // المقاس الجديد (invalidateSize) قبل ما يعيد ضبط الحدود على الطريق،
+  // وإلا البلاطات بتفضل على المقاس القديم والطريق بيطلع برّه الشاشة.
   useEffect(() => {
     if (followDriver === undefined) return
     const map = mapRef.current
     if (!map || !route || route.length < 2) return
+    map.invalidateSize()
     const points: L.LatLngExpression[] = route.map((p) => [p.lat, p.lng] as L.LatLngExpression)
     if (pickup) points.push([pickup.lat, pickup.lng])
     if (destination) points.push([destination.lat, destination.lng])
     map.fitBounds(L.latLngBounds(points).pad(0.25))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [route, followDriver])
+  }, [route, followDriver, height])
 
   // (v46) متابعة موقع الكابتن — من غير طريق نشط: الخريطة بتفضل مركّزة
   // عليه وهو ماشي (pan بس، من غير ما يلعب في الزوم). أول تمركزة بعد

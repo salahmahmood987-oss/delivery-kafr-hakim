@@ -987,6 +987,12 @@ export default function App() {
   const [navRoute, setNavRoute] = useState<NavRoute | null>(null)
   const [navLoading, setNavLoading] = useState(false)
   const [navOffFor, setNavOffFor] = useState<string | null>(null)
+  // (v47) وضع الخريطة الكاملة للكابتن — من زرار 🎯 والملاحة شغالة:
+  // الخريطة بتملا الشاشة، واللافتة فوق وكارت عنوان مدمج تحت، وكل حاجة
+  // تانية بتختفي (الشيت الكبير، الشريط السفلي، شارة الحالة، أزرار
+  // الخريطة). «مغادرة» في اللافتة بتخرج من الوضع ده بس، من غير ما
+  // تطفي الملاحة.
+  const [fullMapMode, setFullMapMode] = useState(false)
   // (v33-د) إعادة التوجيه: navRerouting = بنجلب طريق جديد بعد خروج عن الطريق؛
   // navHeading = اتجاه سير الكابتن (آخر نقطتين GPS) للمناورة حسب الاتجاه.
   const [navRerouting, setNavRerouting] = useState(false)
@@ -3676,6 +3682,51 @@ export default function App() {
     }
   }, [navNext, navRoute])
 
+  /** (v47) كارت العنوان المدمج في وضع الخريطة الكاملة — الهدف الحالي
+   *  للملاحة، سطرين بالكتير زي طلبات: المطعم قبل الاستلام (أو عند
+   *  الإرجاع)، وعنوان العميل بعد الاستلام (شارع + عمارة + شقة + دور +
+   *  علامة — اللي موجود منهم في الطلب بس). */
+  const fullMapTargetCard = useMemo(() => {
+    if (myPendingReturnOrder) {
+      const r = restaurantForOrder(myPendingReturnOrder)
+      if (!r) return null
+      return { title: `↩️ ${r.name}`, sub: r.address || '' }
+    }
+    const o = myActiveRestaurantOrder
+    if (!o) return null
+    if (o.status === 'picked_up') {
+      const det = [
+        o.building ? `عمارة ${o.building}` : '',
+        o.apartment ? `شقة ${o.apartment}` : '',
+        o.floor ? `الدور ${o.floor}` : '',
+        o.landmark || '',
+      ]
+        .filter(Boolean)
+        .join(' — ')
+      const street = cleanAddressLabel(o.address)
+      return { title: '📍 عنوان العميل', sub: det ? `${street} — ${det}` : street }
+    }
+    const r = restaurantForOrder(o)
+    if (!r) return null
+    return { title: `🍽️ ${r.name}`, sub: r.address || '' }
+  }, [myPendingReturnOrder, myActiveRestaurantOrder, state.restaurants])
+
+  /** (v47) دوسة 🎯 — إعادة تمركز زي ما هي بالظبط، ولو الملاحة شغالة
+   *  (طريق مرسوم واللافتة ظاهرة) بتدخل وضع الخريطة الكاملة. من غير
+   *  ملاحة نشطة مفيش وضع جديد — إعادة تمركز بس. زرار البوصلة بيفضل
+   *  على إعادة التمركز بس من غير دخول الوضع. */
+  const handleRecenterClick = () => {
+    if (navTarget && navRoute && navNext) setFullMapMode(true)
+    void recenterMap()
+  }
+
+  /** (v47) وضع الخريطة الكاملة بيخرج لوحده لما الملاحة تقف (الطلب خلص
+   *  أو اتلغى أو الطريق اتشال) — عشان اللافتة اللي فيها «مغادرة»
+   *  بتختفي والكابتن ميفضلش محبوس في وضع من غير مخرج. */
+  useEffect(() => {
+    if (fullMapMode && (!navTarget || !navRoute)) setFullMapMode(false)
+  }, [fullMapMode, navTarget, navRoute])
+
   /** (v33-د) اتجاه سير الكابتن — من آخر نقطتين GPS: لو اتحرك أكتر من
    *  10 متر بين تحديثين، الاتجاه بيتحدّث؛ ولو واقف أو الاهتزاز أقل من
    *  كده، الاتجاه القديم بيفضل (مش بيتحسب من نقطة شبه ثابتة). */
@@ -4689,9 +4740,9 @@ export default function App() {
           ? { lat: active.addressLat, lng: active.addressLng, label: active.address }
           : null
         return (
-          <div className="map-hero-full">
+          <div className={fullMapMode ? 'map-hero-full full-map' : 'map-hero-full'}>
             <MapView
-              height="45vh"
+              height={fullMapMode ? '100dvh' : '45vh'}
               pickup={pickup}
               destination={destination}
               driver={driverPos ? { ...driverPos, label: 'أنت', vehicleType: effectiveDriver.vehicleType || 'tuk-tuk' } : null}
@@ -4707,23 +4758,35 @@ export default function App() {
             />
             {/* (v22) شارة الحالة فوق الخريطة زي طلبات — الضغطة عليها
                 بتبدّل «متاح/مش متاح» زي زرار التبديل بالظبط. */}
+            {/* (v47) في وضع الخريطة الكاملة شارة الحالة وأزرار الخريطة
+                بتختفي — مفيش غير الخريطة واللافتة وكارت العنوان. */}
+            {!fullMapMode && (
             <button type="button" className={`kh-map-pill${state.driver.online ? '' : ' off'}`} onClick={() => void goOnlineToggle()} aria-label={state.driver.online ? 'متاح — دوس عشان تبقى مش متاح' : 'مش متاح — دوس عشان تبقى متاح'}>
               <span className="dot" aria-hidden />
               <span><small>الحالة</small><b>{state.driver.online ? 'يعمل' : 'متوقف'}</b></span>
             </button>
+            )}
             {/* (v22) زرار سماعة الدعم + زرار تحديث الموقع فوق الخريطة */}
+            {!fullMapMode && (
             <button type="button" className="kh-map-fab left" onClick={() => setRole('support')} aria-label="الدعم">🎧</button>
+            )}
+            {!fullMapMode && (
             <button type="button" className="kh-map-fab right" onClick={() => void refreshDriverLocation()} aria-label="حدّث موقعي على الخريطة">↻</button>
+            )}
             {/* (v46) إعادة تمركز + بوصلة — تحت على اليمين (بعيد عن اللافتة
                 فوق، وعن الزوم شمال، وعن سماعة الدعم تحت شمال، وعن سطر
                 الحقوق تحت يمين). البوصلة إبرتها بتدور مع اتجاه سيره،
                 والدوسة على أي واحد فيهم بتركّز الخريطة على موقعه وتستأنف المتابعة. */}
-            <button type="button" className="kh-map-fab recenter" onClick={() => void recenterMap()} aria-label="إعادة تمركز الخريطة على موقعي">🎯</button>
+            {!fullMapMode && (
+            <button type="button" className="kh-map-fab recenter" onClick={() => handleRecenterClick()} aria-label="إعادة تمركز الخريطة على موقعي">🎯</button>
+            )}
+            {!fullMapMode && (
             <button type="button" className="kh-map-fab compass" onClick={() => void recenterMap()} aria-label="البوصلة — دوس لإعادة التمركز على موقعك">
               <span className="kh-compass-needle" style={{ transform: `rotate(${navHeading ?? 0}deg)` }} aria-hidden>
                 <svg width="26" height="26" viewBox="0 0 24 24"><path d="M12 2 L19 20 L12 16 L5 20 Z" fill="#0f172a" /></svg>
               </span>
             </button>
+            )}
             {/* (v32) لافتة الملاحة السوداء — المناورة الجاية + المسافة
                 لحدها + المتبقي للهدف + زرار «مغادرة». بتظهر بس لما
                 يكون فيه طريق مرسوم وموقع حي.
@@ -4741,6 +4804,11 @@ export default function App() {
                   type="button"
                   className="kh-nav-exit"
                   onClick={() => {
+                    // (v47) في وضع الخريطة الكاملة «مغادرة» بتخرج من الوضع
+                    // ده بس وبترجّع الشاشة الرئيسية زي ما هي — الملاحة
+                    // نفسها بتفضل شغالة. برّه الوضع بتطفي الملاحة للهدف
+                    // ده زي ما كانت.
+                    if (fullMapMode) { setFullMapMode(false); return }
                     setNavOffFor(navTarget.key)
                     setNavRoute(null)
                   }}
@@ -4749,6 +4817,22 @@ export default function App() {
                   مغادرة ✕
                 </button>
               </div>
+            )}
+            {/* (v47) كارت العنوان المدمج في وضع الخريطة الكاملة — سطرين
+                بس تحت، زي طلبات، من غير ما يغطي الطريق. */}
+            {fullMapMode && fullMapTargetCard && (
+              <div className="kh-fullmap-card" dir="rtl">
+                <b>{fullMapTargetCard.title}</b>
+                {fullMapTargetCard.sub && <span>{fullMapTargetCard.sub}</span>}
+              </div>
+            )}
+            {/* (v47) مخرج احتياطي — لو اللافتة اختفت لأي سبب والكابتن لسه
+                في وضع الخريطة الكاملة (مناورة مش محسوبة مثلاً)، الزرار
+                ده بيظهر عشان ميفضلش محبوس من غير مخرج. */}
+            {fullMapMode && !(navTarget && navRoute && navNext) && (
+              <button type="button" className="kh-fullmap-exit" onClick={() => setFullMapMode(false)} aria-label="مغادرة وضع الخريطة الكاملة">
+                مغادرة ✕
+              </button>
             )}
             {/* (v32) تشغيل الملاحة يدوياً — بيظهر لما يكون فيه طريق مرسوم (مطفي من «مغادرة» أو فشل الجلب).
                 ولو الجلب شغال بيظهر «جارٍ تحميل الطريق…» بدل الزرار.
@@ -4770,14 +4854,16 @@ export default function App() {
       })()}
       {/* (v22) طلباتي المسندة والمستلمة — شيت أبيض فوق الخريطة زي طلبات.
           بيظهر دايماً حتى لو غيّرت وضعي لمشاوير بس في النص. */}
-      {((state.restaurantOrders.some((o) => o.driverCode === state.driver.code && [...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(o.status))) || state.restaurantOrders.some((o) => o.driverCode === state.driver.code && o.returnRequired === true && !o.returnedAt)) && (
+      {!fullMapMode && ((state.restaurantOrders.some((o) => o.driverCode === state.driver.code && [...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(o.status))) || state.restaurantOrders.some((o) => o.driverCode === state.driver.code && o.returnRequired === true && !o.returnedAt)) && (
         <div className="kh-order-sheets">
           {state.restaurantOrders.filter((o) => o.driverCode === state.driver.code && CLAIMABLE_RESTAURANT_STATUSES.includes(o.status)).map((o) => restaurantOrderSheet(o, 'assigned'))}
           {state.restaurantOrders.filter((o) => o.status === 'picked_up' && o.driverCode === state.driver.code).map((o) => restaurantOrderSheet(o, 'pickedUp'))}
           {state.restaurantOrders.filter((o) => o.driverCode === state.driver.code && o.returnRequired === true && !o.returnedAt).map((o) => returnOrderCard(o))}
         </div>
       )}
-      {newArrivalCard}
+      {/* (v47) بطاقة الوصول الجديدة بتتكتم في وضع الخريطة الكاملة —
+          بتظهر بعد الخروج، وهي أصلاً بتفضل لحد ما يتصرّف فيها. */}
+      {!fullMapMode && newArrivalCard}
       {/* (v21) مؤشر البحث — متاح ومفيش رحلة ولا طلب مطعم شغال معاه
           دلوقتي. مؤشر بس، مش زرار. */}
       {state.driver.online && !myCurrentRide && !myActiveRestaurantOrder && !myPendingReturnOrder && (
@@ -8038,6 +8124,9 @@ export default function App() {
           )}
         </>
       )}
+      {/* (v47) تذييل الإصدار — الكونسول كان الشاشة الوحيدة من غير
+          تذييل إصدار أصلاً (الفوتر العام مبيظهرش مع الكونسول). */}
+      <p className="muted" style={{ textAlign: 'center', marginTop: 16 }}>اطلبنا — الإصدار {APP_VERSION}</p>
     </div>
   )
 
@@ -9104,7 +9193,7 @@ export default function App() {
       {role === 'admin' && isAdmin && (<><button className="btn small" onClick={() => setRole('driver')}><IconBack /> رجوع للسواق</button>{adminView}</>)}
       {role === 'admin' && !isAdmin && driverView}
       {appRole === 'passenger' && role !== 'passenger' && passengerBottomNav}
-      {appRole === 'driver' && !isSupport && driverBottomNav}
+      {appRole === 'driver' && !isSupport && !fullMapMode && driverBottomNav}
       {/* (v38) الفوتر بتاع الكابتن مبيظهرش لما الكونسول مفتوح — قبل كده
           «آخر رحلة» وزرار «أنا كابتن» كانوا بيسرّبوا تحت الكونسول.
           (v41) وبرضه مبيظهرش لما لوحة الإدارة مفتوحة — سطر «آخر رحلة»
