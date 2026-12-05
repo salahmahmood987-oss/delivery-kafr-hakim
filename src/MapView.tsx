@@ -23,6 +23,36 @@ interface MapViewProps {
   height?: number | string
   /** (v32) خط سير الملاحة — بولي لاين أزرق؛ null يعني مفيش ملاحة */
   route?: { lat: number; lng: number }[] | null
+  /** (v46) وضع المتابعة — خريطة الكابتن بس: الخريطة بتفضل مركّزة على
+   *  موقعه وهو ماشي. undefined يعني السلوك القديم (fitBounds على النقاط). */
+  followDriver?: boolean
+  /** (v46) مفتاح بيتغيّر كل مرة المتابعة بتتفعّل من جديد (إعادة تمركز /
+   *  بقى متاح) — عشان الخريطة تركّز من أول وجديد على زوم الشارع. */
+  followKey?: number
+  /** (v46) الكابتن سحب الخريطة بإيده — المتابعة بتوقف لحد ما يدوس إعادة تمركز. */
+  onUserPan?: () => void
+  /** (v46) الخريطة جاهزة — الأب بياخد نسخة L.Map عشان إعادة التمركز. */
+  onMapReady?: (map: L.Map) => void
+  /** (v46) اتجاه سير الكابتن بالدرجات (0 = شمال) — لسهم علامته هو. */
+  driverHeading?: number | null
+  /** (v46) علامة الكابتن نفسه = سهم اتجاه بس، من غير أيقونة مركبة —
+   *  دي خريطة الكابتن هو (الرئيسية + خرائط رحلاته). خريطة العميل
+   *  والأدمن بتفضل أيقونات المركبات زي ما هي (من غير الخاصية دي). */
+  driverAsArrow?: boolean
+}
+
+// (v46) سهم اتجاه الكابتن على خريطته هو — بدل أيقونة المركبة تماماً:
+// شارة كحلية بنفس مقاس شارة المركبة، جواها سهم ملاحة كهرماني بيشير
+// لاتجاه سيره وبيدور معاه (0 = شمال = فوق). من غير اتجاه (واقف أو
+// أول قراءة) السهم بيفضل محايد مشير لفوق — مفيش رجوع للأيقونة أبداً.
+function driverArrowIcon(heading: number | null): L.DivIcon {
+  const rot = heading ?? 0
+  return L.divIcon({
+    className: 'toktok-pin',
+    html: `<div style="width:52px;height:52px;border-radius:50%;background:#0f172a;border:3px solid #fff;box-shadow:0 4px 12px rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;"><svg width="30" height="30" viewBox="0 0 24 24" style="transform:rotate(${rot}deg)"><path d="M12 2 L19 20 L12 16 L5 20 Z" fill="#fbbf24"/></svg></div>`,
+    iconSize: [52, 52],
+    iconAnchor: [26, 26],
+  })
 }
 
 
@@ -62,6 +92,12 @@ export default function MapView({
   onPick,
   height = 300,
   route = null,
+  followDriver,
+  followKey = 0,
+  onUserPan,
+  onMapReady,
+  driverHeading,
+  driverAsArrow = false,
 }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
@@ -83,6 +119,14 @@ export default function MapView({
   const tilesLoadedRef = useRef(false)
   const tileRetryRef = useRef(0)
   const tileTimerRef = useRef<number | null>(null)
+  /** (v46) كولباكات الأب في refs — عشان الـ effects متعيدش الربط مع كل ريندر. */
+  const onUserPanRef = useRef(onUserPan)
+  onUserPanRef.current = onUserPan
+  const onMapReadyRef = useRef(onMapReady)
+  onMapReadyRef.current = onMapReady
+  /** (v46) هل المتابعة ركّزت على الكابتن مرة واحدة على الأقل من ساعة
+   *  ما اتفعّلت — أول تمركزة بزوم الشارع، وبعدها pan بس. */
+  const followedRef = useRef(false)
 
   /** (v41) إعادة تحميل بلاطات الخريطة يدوياً بعد فشل — من زرار
    *  «إعادة تحميل الخريطة» اللي بيظهر لما مفيش ولا بلاطة تحمل. */
@@ -133,7 +177,13 @@ export default function MapView({
         onPickRef.current(e.latlng.lat, e.latlng.lng)
       }
     })
+    // (v46) سحب الكابتن للخريطة بإيده بيوقف المتابعة — 'dragstart' بيتفعل
+    // من السحب اليدوي بس، مش من setView/panTo البرمجي.
+    map.on('dragstart', () => {
+      onUserPanRef.current?.()
+    })
     mapRef.current = map
+    onMapReadyRef.current?.(map)
     return () => {
       if (tileTimerRef.current) {
         window.clearTimeout(tileTimerRef.current)
@@ -146,19 +196,20 @@ export default function MapView({
     }
   }, [])
 
+  // العلامات بس — من غير أي تحريك للخريطة (التحريك في الـ effects اللي تحت،
+  // كل واحد لحالته). (v46) علامة الكابتن نفسه سهم اتجاه لما driverAsArrow،
+  // وأيقونة مركبة في أي خريطة تانية — الكباتن التانيين أيقونات دايماً.
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
     markersRef.current.forEach((m) => m.remove())
     markersRef.current = []
-    const points: L.LatLngExpression[] = []
     if (pickup) {
       markersRef.current.push(
         L.marker([pickup.lat, pickup.lng], { icon: pinIcon('#16a34a') })
           .addTo(map)
           .bindPopup(`نقطة الركوب: ${pickup.label}`),
       )
-      points.push([pickup.lat, pickup.lng])
     }
     if (destination) {
       markersRef.current.push(
@@ -168,15 +219,13 @@ export default function MapView({
           .addTo(map)
           .bindPopup(`الوجهة: ${destination.label}`),
       )
-      points.push([destination.lat, destination.lng])
     }
     if (driver) {
       markersRef.current.push(
-        L.marker([driver.lat, driver.lng], { icon: vehicleIcon(driver.vehicleType) })
+        L.marker([driver.lat, driver.lng], { icon: driverAsArrow ? driverArrowIcon(driverHeading ?? null) : vehicleIcon(driver.vehicleType) })
           .addTo(map)
           .bindPopup(`الكابتن: ${driver.label}`),
       )
-      points.push([driver.lat, driver.lng])
     }
     drivers.forEach((d) => {
       markersRef.current.push(
@@ -184,15 +233,64 @@ export default function MapView({
           .addTo(map)
           .bindPopup(`الكابتن: ${d.label}`),
       )
-      points.push([d.lat, d.lng])
     })
-    // (v32) خط السير بيدخل في حدود الخريطة عشان الطريق كله يبقى باين
+  }, [pickup, destination, driver, drivers, driverHeading, driverAsArrow])
+
+  // (v46) إعادة تفعيل المتابعة (إعادة تمركز / بقى متاح) بتصفّر «ركّزت مرة» —
+  // لازم يتعلن قبل effect المتابعة عشان يتنفذ قبله في نفس الـ commit.
+  useEffect(() => {
+    followedRef.current = false
+  }, [followKey])
+
+  // (v46) خريطة الكابتن، وفيه طريق ملاحة نشط: حدود الخريطة = الطريق كله
+  // (زي v32) — بس لما الطريق نفسه يتغيّر، مش مع كل تحديث GPS: قبل كده
+  // الـ fitBounds كان بيتنفذ مع كل حركة للكابتن فالخريطة كانت بتقفز
+  // وتعمل زوم من جديد كل 5 ثواني.
+  useEffect(() => {
+    if (followDriver === undefined) return
+    const map = mapRef.current
+    if (!map || !route || route.length < 2) return
+    const points: L.LatLngExpression[] = route.map((p) => [p.lat, p.lng] as L.LatLngExpression)
+    if (pickup) points.push([pickup.lat, pickup.lng])
+    if (destination) points.push([destination.lat, destination.lng])
+    map.fitBounds(L.latLngBounds(points).pad(0.25))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [route, followDriver])
+
+  // (v46) متابعة موقع الكابتن — من غير طريق نشط: الخريطة بتفضل مركّزة
+  // عليه وهو ماشي (pan بس، من غير ما يلعب في الزوم). أول تمركزة بعد
+  // التفعيل بزوم الشارع. لو فيه طريق نشط الـ effect ده مبيعملش حاجة —
+  // حدود الطريق هي اللي سايدة، وزرار إعادة التمركز شغال على طول.
+  useEffect(() => {
+    if (!followDriver) return
+    const map = mapRef.current
+    if (!map || !driver || route) return
+    if (!followedRef.current) {
+      const z = map.getZoom()
+      map.setView([driver.lat, driver.lng], z >= 15 ? z : 16)
+      followedRef.current = true
+      return
+    }
+    map.panTo([driver.lat, driver.lng], { animate: true })
+  }, [driver, followDriver, route, followKey])
+
+  // السلوك القديم — أي خريطة مش خريطة كابتن (عميل/مطعم/إدمن): حدود
+  // الخريطة بتتظبط على النقاط مع كل تغيير (زي ما كان بالظبط).
+  useEffect(() => {
+    if (followDriver !== undefined) return
+    const map = mapRef.current
+    if (!map) return
+    const points: L.LatLngExpression[] = []
+    if (pickup) points.push([pickup.lat, pickup.lng])
+    if (destination) points.push([destination.lat, destination.lng])
+    if (driver) points.push([driver.lat, driver.lng])
+    drivers.forEach((d) => points.push([d.lat, d.lng]))
     if (route && route.length > 1) {
       route.forEach((p) => points.push([p.lat, p.lng]))
     }
     if (points.length > 1) map.fitBounds(L.latLngBounds(points).pad(0.25))
     else if (points.length === 1) map.setView(points[0], 15)
-  }, [pickup, destination, driver, drivers, route])
+  }, [pickup, destination, driver, drivers, route, followDriver])
 
   // (v32) خط سير الملاحة — بولي لاين أزرق بيتشال لما الملاحة تقف
   useEffect(() => {

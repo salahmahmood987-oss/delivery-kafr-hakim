@@ -5,7 +5,8 @@ import { Directory, Filesystem } from '@capacitor/filesystem'
 import { FileOpener } from '@capacitor-community/file-opener'
 import MapView from './MapView'
 import type { MapMode } from './MapView'
-import { bearingDeg, distanceToPolylineM, fetchOsrmRoute, formatNavDistance, nextManeuver } from './nav'
+import { bearingDeg, distanceToPolylineM, fetchOsrmRoute, formatNavDistance, nextManeuver, nextNavDisplay } from './nav'
+import type { NavDisplay, NavDisplayState } from './nav'
 import type { NavRoute } from './nav'
 import { IconBack, IconBell, IconChat, IconCheck, IconDriver, IconEdit, IconHistory, IconList, IconMic, IconMicOff, IconNav, IconPhone, IconPhoneOff, IconPin, IconSettings, IconShield, IconSwap, IconTrash, IconUser, IconVolume, IconWallet } from './icons'
 import logoUrl from './assets/icon-1024.png'
@@ -987,6 +988,23 @@ export default function App() {
   const navLastFetchPosRef = useRef<{ lat: number; lng: number } | null>(null)
   const navLastFailAtRef = useRef(0)
   const navReqIdRef = useRef(0)
+  // (v46) تنعيم الأرقام المعروضة — الوقت والمسافة في اللافتة والشيت
+  // بيتعرضوا من navShown (المُلسّاء)، مش من navNext الخام مباشرة.
+  const [navShown, setNavShown] = useState<NavDisplay | null>(null)
+  const navDisplayRef = useRef<NavDisplayState>({ shown: null, pending: null })
+  const navDisplayRouteRef = useRef<NavRoute | null>(null)
+  // (v46) كبح إعادة الجلب: آخر جلب ناجح (حد أدنى 10 ثواني بين الجلبات)،
+  // وعدّاد الخروج عن الطريق المتتالي (تثبّت قبل إعادة التوجيه).
+  const navLastFetchAtRef = useRef(0)
+  const navOffStreakRef = useRef(0)
+  const navOffSinceRef = useRef(0)
+  const navReroutePrevPosRef = useRef<{ lat: number; lng: number } | null>(null)
+  // (v46) متابعة خريطة الكابتن لموقعه + إعادة التمركز: mapFollow = الخريطة
+  // مركّزة عليه؛ mapFollowKey بيتغيّر مع كل تفعيل جديد (إعادة تمركز /
+  // بقى متاح)؛ captainMapRef = نسخة Leaflet للتحكم المباشر.
+  const [mapFollow, setMapFollow] = useState(false)
+  const [mapFollowKey, setMapFollowKey] = useState(0)
+  const captainMapRef = useRef<{ setView: (latlng: [number, number], zoom: number) => void; getZoom: () => number } | null>(null)
   // (v22) الأصناف المفتوحة في شيت طلب المطعم — طلب واحد في المرة
   const [expandedItemsOrderId, setExpandedItemsOrderId] = useState<string | null>(null)
   const [cartOpen, setCartOpen] = useState(false)
@@ -2082,6 +2100,19 @@ export default function App() {
     return () => clearInterval(id)
   }, [state.driver.online])
 
+  // (v46) متابعة الخريطة بتتبع حالة «متاح»: رجوع الجلسة بكابتن متاح
+  // أصلاً (من السيرفر) بيشغّل المتابعة، والنزول بيطفيها. السحب اليدوي
+  // للخريطة بيوقف المتابعة من غير ما يغيّر الحالة دي (online ثابت).
+  useEffect(() => {
+    if (state.driver.online) {
+      setMapFollow(true)
+      setMapFollowKey((k) => k + 1)
+    } else {
+      setMapFollow(false)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.driver.online])
+
   function update(patch: Partial<AppState>) {
     setState((s) => ({ ...s, ...patch }))
   }
@@ -3044,6 +3075,8 @@ export default function App() {
           currentLng: pos.coords.longitude,
         })
       }
+      // (v46) بقى متاح → الخريطة تركّز على موقعه فوراً (مش مركز القاهرة الافتراضي).
+      activateMapFollow()
     } catch {
       showNotice('لازم تشغّل الموقع (GPS) وتدّي التطبيق إذن الموقع — من غيره مش هتقدر تبقى متاح وتستقبل طلبات.')
     }
@@ -3415,6 +3448,36 @@ export default function App() {
     }
   }
 
+  /** (v46) تفعيل متابعة الخريطة — الخريطة بتركّز على موقع الكابتن
+   *  (زوم الشارع أول مرة، وبعدها pan بس) لحد ما يسحب الخريطة بإيده. */
+  const activateMapFollow = () => {
+    setMapFollow(true)
+    setMapFollowKey((k) => k + 1)
+  }
+
+  /** (v46) إعادة تمركز — من زرار 🎯 أو زرار البوصلة: ركّز الخريطة على
+   *  موقعي الحي واستأنف المتابعة. لو الموقع لسه موصلش، حاول قراءة
+   *  GPS جديدة الأول؛ لو فشلت، تنبيه واضح بدل الدوسة الميتة. */
+  async function recenterMap() {
+    let pos = driverPos
+    if (!pos) {
+      try {
+        const p = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 })
+        update({ driver: { ...state.driver, currentLat: p.coords.latitude, currentLng: p.coords.longitude } })
+        pos = { lat: p.coords.latitude, lng: p.coords.longitude }
+      } catch {
+        showNotice('موقعك لسه موصلش — شغّل الـ GPS واستنى ثواني وحاول تاني.')
+        return
+      }
+    }
+    const map = captainMapRef.current
+    if (map) {
+      const z = map.getZoom()
+      map.setView([pos.lat, pos.lng], z >= 15 ? z : 16)
+    }
+    activateMapFollow()
+  }
+
   /** (v22) وقت الوصول المتوقع بالدقايق — من مكان الكابتن الحي للمحطة
    *  الجاية: المطعم قبل الاستلام، وعنوان العميل بعد الاستلام. سرعة
    *  المدينة ~25 كم/س، وبحد أدنى دقيقة واحدة. null لو مفيش إحداثيات.
@@ -3482,8 +3545,12 @@ export default function App() {
    *    جلب فوري.
    *  - الكابتن اتحرك أكتر من 150 متر من آخر نقطة اتجلب عندها: إعادة
    *    جلب بـ debounce ثانية وربع.
+   *  - (v46) حد أدنى 10 ثواني بين أي جلبتين — إلا لو الهدف اتغير: قبل
+   *    كده اهتزاز GPS كان بيشغّل جلبات ورا بعض، وكل جلبة بطريق مختلف
+   *    شوية كانت بتنطّط الوقت والمسافة.
    *  - أي فشل: بصمت تماماً (مفيش مودال ولا تنبيه) + مهلة 60 ثانية قبل
    *    أي محاولة تانية، وزراري خرائط جوجل بيفضلوا هما الطريق.
+   *    (v46) الفشل ميمسحش الطريق القديم — بيفضل ظاهر لحد ما الجديد ييجي.
    *  - «مغادرة» بتطفي الملاحة للهدف ده بس (navOffFor === key).
    *  - لو مفيش هدف/موقع: الخط بيتشال ومفتاح آخر جلب بيتصفّر عشان
    *    الجلب يرجع فوري لما الهدف يظهر تاني. */
@@ -3504,6 +3571,13 @@ export default function App() {
     const keyChanged = navFetchedKeyRef.current !== target.key
     if (!keyChanged && movedM < 150) return
     if (!keyChanged && !navRoute && Date.now() - navLastFailAtRef.current < 60000) return
+    // (v46) كبح الجلبات: مفيش جلب جديد قبل 10 ثواني من آخر جلب ناجح —
+    // إلا لو الهدف نفسه اتغير. لو كنا في إعادة توجيه والجلب اتأجّل،
+    // بنرجع نعرض الطريق القديم بدل ما نعلق على «جارٍ إعادة توجيه…».
+    if (!keyChanged && Date.now() - navLastFetchAtRef.current < 10000) {
+      if (navRerouting) setNavRerouting(false)
+      return
+    }
     const timer = setTimeout(() => {
       const reqId = ++navReqIdRef.current
       const from = { ...driverPos }
@@ -3516,10 +3590,12 @@ export default function App() {
         if (route) {
           navFetchedKeyRef.current = target.key
           navLastFetchPosRef.current = from
+          navLastFetchAtRef.current = Date.now()
           setNavRoute(route)
         } else {
           navLastFailAtRef.current = Date.now()
-          setNavRoute(null)
+          // (v46) فشل الجلب ميمسحش الطريق القديم — الأرقام القديمة
+          // بتفضل ظاهرة لحد ما جلبة جديدة تنجح.
         }
       })
     }, keyChanged ? 0 : 1200)
@@ -3534,6 +3610,35 @@ export default function App() {
     () => (navRoute && driverPos ? nextManeuver(navRoute, driverPos, navHeading) : null),
     [navRoute, driverPos?.lat, driverPos?.lng, navHeading],
   )
+
+  /** (v46) تنعيم الأرقام المعروضة — اللافتة والشيت بيعرضوا navShown،
+   *  مش navNext الخام: القيمة الجديدة لازم تفرق فرق حقيقي (≥ 100 متر)
+   *  وتثبت ~5 ثواني قبل ما تتبنّى (القرار في nextNavDisplay — nav.ts).
+   *  طريق جديد = تبنّي فوري للقيم الجديدة (مش قيم الطريق القديم). */
+  useEffect(() => {
+    if (!navNext || !navRoute) {
+      if (navDisplayRef.current.shown !== null || navDisplayRef.current.pending !== null) {
+        navDisplayRef.current = { shown: null, pending: null }
+        setNavShown(null)
+      }
+      navDisplayRouteRef.current = null
+      return
+    }
+    const raw: NavDisplay = { remainingM: navNext.remainingM, distM: navNext.distM }
+    if (navDisplayRouteRef.current !== navRoute) {
+      navDisplayRouteRef.current = navRoute
+      navDisplayRef.current = { shown: raw, pending: null }
+      setNavShown(raw)
+      return
+    }
+    const next = nextNavDisplay(navDisplayRef.current, raw, Date.now(), navNext.arrived)
+    if (next.shown !== navDisplayRef.current.shown) {
+      navDisplayRef.current = next
+      setNavShown(next.shown)
+    } else {
+      navDisplayRef.current = next
+    }
+  }, [navNext, navRoute])
 
   /** (v33-د) اتجاه سير الكابتن — من آخر نقطتين GPS: لو اتحرك أكتر من
    *  10 متر بين تحديثين، الاتجاه بيتحدّث؛ ولو واقف أو الاهتزاز أقل من
@@ -3551,23 +3656,53 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [driverPos?.lat, driverPos?.lng])
 
-  /** (v33-د) كشف الخروج عن الطريق — إعادة توجيه فورية زي جوجل:
-   *  لو الكابتن بعد أكتر من ~50 متر عن البولي لاين، أو المناورة الجاية
-   *  بقت ورا اتجاه سيره (navNext.offRoute)، بنجلب طريق جديد فوراً من
-   *  مكانه الحالي — تجاوز قاعدة الـ 150 متر ومهلة الفشل (دي مش فشل
-   *  خدمة، دي إعادة توجيه) — وبتظهر «جارٍ إعادة توجيه الطريق…» مكان
-   *  اللافتة لحد ما الطريق الجديد ييجي. قاعدة الـ 150 متر بتفضل
-   *  كاحتياطي في effect الجلب نفسه. */
+  /** (v33-د) كشف الخروج عن الطريق — إعادة توجيه زي جوجل:
+   *  (v46) بعد التثبّت، مش من أول قراءة: اهتزاز GPS (قراءة واحدة طايرة
+   *  60 متر عن البولي لاين، أو اتجاه محسوب من نقطتين مهتزّتين) كان
+   *  بيمسح الطريق فوراً ويجلب طريق جديد من مكان مهتز — وكل طريق جديد
+   *  بمدة ومسافة مختلفة شوية، فالأرقام كانت بتتنطط 13↔15 دقيقة في
+   *  جزء من الثانية، واللافتة كانت بتختفي لـ «جارٍ إعادة توجيه…».
+   *  القاعدة الجديدة:
+   *  - قراءة مهتزة وهو واقف (اتحرك أقل من 20 متر من القراءة اللي قبلها)
+   *    لا تُحسب خروجاً أصلاً.
+   *  - الخروج لازم يتأكد: قراءتين متتاليتين بفارق 5 ثواني على الأقل،
+   *    أو 3 قراءات متتالية — غير كده العدّاد بيتصفّر.
+   *  - الطريق القديم مبيتمسحش أبداً — بيفضل ظاهر بأرقامه القديمة لحد
+   *    ما الطريق الجديد ييجي (effect الجلب بيبدّله)، فاللافتة عمرها
+   *    ما بتختفي ولا الأرقام بتتنطط أثناء إعادة التوجيه. */
   useEffect(() => {
-    if (!navTarget || !navRoute || !driverPos) return
+    if (!navTarget || !navRoute || !driverPos) {
+      navOffStreakRef.current = 0
+      navOffSinceRef.current = 0
+      return
+    }
     if (navLoading || navRerouting) return
     if (navOffFor === navTarget.key) return
+    const prev = navReroutePrevPosRef.current
+    const movedSincePrev = prev ? distanceM(prev, driverPos) : Infinity
+    navReroutePrevPosRef.current = { lat: driverPos.lat, lng: driverPos.lng }
     const offDist = distanceToPolylineM(navRoute.points, driverPos) > 50
     const offHead = !!navNext?.offRoute
-    if (!offDist && !offHead) return
-    setNavRoute(null)
+    if (!offDist && !offHead) {
+      navOffStreakRef.current = 0
+      navOffSinceRef.current = 0
+      return
+    }
+    // اهتزاز وهو واقف/بطيء: قفزة صغيرة من غير حركة حقيقية — تجاهلها
+    // (لا نزوّد العدّاد ولا نصفّره).
+    if (movedSincePrev < 20) return
+    if (navOffStreakRef.current === 0) navOffSinceRef.current = Date.now()
+    navOffStreakRef.current += 1
+    const persisted =
+      (navOffStreakRef.current >= 2 && Date.now() - navOffSinceRef.current >= 5000) ||
+      navOffStreakRef.current >= 3
+    if (!persisted) return
+    navOffStreakRef.current = 0
+    navOffSinceRef.current = 0
+    // الخروج اتأكد: مفتاح آخر جلب بيتصفّر عشان effect الجلب يعتبرها
+    // جلبة فورية (تجاوز قاعدة الـ 150 متر) — التثبّت نفسه هو الكبح
+    // هنا (مش قبل 5–10 ثواني من الخروج)، فمفيش جلبات ورا بعض.
     navFetchedKeyRef.current = null
-    navLastFailAtRef.current = 0
     setNavRerouting(true)
     setNavNonce((n) => n + 1)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -3629,12 +3764,14 @@ export default function App() {
   /** (v33) المسافة المتبقية على الطريق لنفس الطلب — لما الملاحة شغالة عليه
    *  فعلاً (الطريق المرسوم هو طريق الهدف الحالي: مفتاح آخر جلب بيساوي
    *  مفتاح الهدف). null في أي حالة تانية — والوقت/المسافة بيرجعوا للخط
-   *  المستقيم. بيتنده بس من ريندر الشيت، بعد ما كل الـ state اتهيأ. */
+   *  المستقيم. بيتنده بس من ريندر الشيت، بعد ما كل الـ state اتهيأ.
+   *  (v46) بيرجع المسافة المعروضة المُلسّاء (navShown) مش الخام — عشان
+   *  الوقت المتوقع في الشيت (orderEtaMinutes) يثبت هو كمان. */
   const navRemainingMFor = (o: RestaurantOrder): number | null => {
     if (!navTarget || !navRoute || !navNext) return null
     if (myActiveRestaurantOrder?.id !== o.id) return null
     if (navFetchedKeyRef.current !== navTarget.key) return null
-    return navNext.remainingM
+    return navShown?.remainingM ?? navNext.remainingM
   }
 
   /** (v22) أرقام الطلب للعرض — الرقم المتسلسل لو موجود، وإلا آخر أرقام
@@ -4231,7 +4368,17 @@ export default function App() {
     if (!ok) return
     setReturnConfirmBusy(o.id)
     try {
-      await updateRestaurantOrder(o.id, { returnedAt: Date.now(), returnConfirmedBy: state.driver.code })
+      const returnedAt = Date.now()
+      await updateRestaurantOrder(o.id, { returnedAt, returnConfirmedBy: state.driver.code })
+      // (v46) تحديث محلي فوري بعد الكتابة — البطاقة بتختفي في نفس اللحظة
+      // من غير ما تستنى رجوع الاشتراك (إصلاح mergeOrders فوق بيخلي
+      // صدى السيرفر هو كمان يحدّثها صح).
+      setState((s) => ({
+        ...s,
+        restaurantOrders: s.restaurantOrders.map((x) =>
+          x.id === o.id ? { ...x, returnedAt, returnConfirmedBy: state.driver.code } : x,
+        ),
+      }))
       showNotice(`تمام ✅ — الطلب #${orderDisplayNo(o)} اترجّع للمطعم.`)
     } finally {
       setReturnConfirmBusy(null)
@@ -4239,10 +4386,10 @@ export default function App() {
   }
 
   /** (v45) بطاقة إرجاع طلب ملغي — الكابتن استلم الأكل ودفع تمنه كاش،
-   *  والعميل رفض يستلم (أو الطلب اتلغى بعد الاستلام): بيرجّع الأكل
-   *  للمطعم ويستلم نفس تمن الأكل اللي دفعه. بتفضل ظاهرة لحد ما الكابتن
-   *  يدوس «رجّعت الطلب» ويأكد. الملاحة (navTarget) بتتوجه للمطعم
-   *  لوحدها طول ما البطاقة دي ظاهرة. */
+   *  والطلب اتلغى بعد الاستلام (من الدعم أو الأدمن، لأي سبب): بيرجّع
+   *  الأكل للمطعم ويستلم نفس تمن الأكل اللي دفعه. بتفضل ظاهرة لحد ما
+   *  الكابتن يدوس «رجّعت الطلب» ويأكد. الملاحة (navTarget) بتتوجه
+   *  للمطعم لوحدها طول ما البطاقة دي ظاهرة. */
   const returnOrderCard = (o: RestaurantOrder) => {
     const amt = returnAmountFor(o)
     const expanded = expandedItemsOrderId === o.id
@@ -4253,7 +4400,7 @@ export default function App() {
         <div className="kh-order-head">
           <div>
             <b style={{ fontSize: 18 }}>↩️ ارجع الطلب للمطعم</b>
-            <div className="muted">الطلب اتلغى — العميل رفض يستلم. رجّع الأكل واستلم فلوسك.</div>
+            <div className="muted">الطلب اتلغى. رجّع الأكل للمطعم واستلم فلوسك.</div>
           </div>
           <span className="kh-order-ic">🍽️</span>
         </div>
@@ -4309,6 +4456,12 @@ export default function App() {
               pickMode="view"
               onPick={() => {}}
               route={navRoute ? navRoute.points : null}
+              followDriver={mapFollow}
+              followKey={mapFollowKey}
+              onUserPan={() => setMapFollow(false)}
+              onMapReady={(m) => { captainMapRef.current = m }}
+              driverHeading={navHeading}
+              driverAsArrow
             />
             {/* (v22) شارة الحالة فوق الخريطة زي طلبات — الضغطة عليها
                 بتبدّل «متاح/مش متاح» زي زرار التبديل بالظبط. */}
@@ -4319,17 +4472,29 @@ export default function App() {
             {/* (v22) زرار سماعة الدعم + زرار تحديث الموقع فوق الخريطة */}
             <button type="button" className="kh-map-fab left" onClick={() => setRole('support')} aria-label="الدعم">🎧</button>
             <button type="button" className="kh-map-fab right" onClick={() => void refreshDriverLocation()} aria-label="حدّث موقعي على الخريطة">↻</button>
+            {/* (v46) إعادة تمركز + بوصلة — تحت على اليمين (بعيد عن اللافتة
+                فوق، وعن الزوم شمال، وعن سماعة الدعم تحت شمال، وعن سطر
+                الحقوق تحت يمين). البوصلة إبرتها بتدور مع اتجاه سيره،
+                والدوسة على أي واحد فيهم بتركّز الخريطة على موقعه وتستأنف المتابعة. */}
+            <button type="button" className="kh-map-fab recenter" onClick={() => void recenterMap()} aria-label="إعادة تمركز الخريطة على موقعي">🎯</button>
+            <button type="button" className="kh-map-fab compass" onClick={() => void recenterMap()} aria-label="البوصلة — دوس لإعادة التمركز على موقعك">
+              <span className="kh-compass-needle" style={{ transform: `rotate(${navHeading ?? 0}deg)` }} aria-hidden>
+                <svg width="26" height="26" viewBox="0 0 24 24"><path d="M12 2 L19 20 L12 16 L5 20 Z" fill="#0f172a" /></svg>
+              </span>
+            </button>
             {/* (v32) لافتة الملاحة السوداء — المناورة الجاية + المسافة
                 لحدها + المتبقي للهدف + زرار «مغادرة». بتظهر بس لما
-                يكون فيه طريق مرسوم وموقع حي. */}
+                يكون فيه طريق مرسوم وموقع حي.
+                (v46) المسافات من navShown المُلسّاء مش من navNext الخام —
+                عشان الأرقام متتنططش مع كل اهتزازة GPS. */}
             {navTarget && navRoute && navNext && (
               <div className="kh-nav-banner" dir="rtl">
                 <span className="kh-nav-arrow" aria-hidden>{navNext.arrow}</span>
                 <div className="kh-nav-text">
                   <b>{navNext.text}</b>
-                  <span>إلى {navTarget.label} • باقي {formatNavDistance(navNext.remainingM)}</span>
+                  <span>إلى {navTarget.label} • باقي {formatNavDistance(navShown?.remainingM ?? navNext.remainingM)}</span>
                 </div>
-                <span className="kh-nav-dist">{navNext.distM < 15 ? 'الآن' : `بعد ${formatNavDistance(navNext.distM)}`}</span>
+                <span className="kh-nav-dist">{(navShown?.distM ?? navNext.distM) < 15 ? 'الآن' : `بعد ${formatNavDistance(navShown?.distM ?? navNext.distM)}`}</span>
                 <button
                   type="button"
                   className="kh-nav-exit"
@@ -4455,6 +4620,8 @@ export default function App() {
               driver={state.driver.currentLat && state.driver.currentLng ? { lat: state.driver.currentLat, lng: state.driver.currentLng, label: 'أنت', vehicleType: effectiveDriver.vehicleType || 'tuk-tuk' } : null}
               pickMode="view"
               onPick={() => {}}
+              driverHeading={navHeading}
+              driverAsArrow
             />
           </div>
           <div className="request-route">
@@ -4539,6 +4706,8 @@ export default function App() {
               driver={state.driver.currentLat && state.driver.currentLng ? { lat: state.driver.currentLat, lng: state.driver.currentLng, label: 'أنت', vehicleType: effectiveDriver.vehicleType || 'tuk-tuk' } : null}
               pickMode="view"
               onPick={() => {}}
+              driverHeading={navHeading}
+              driverAsArrow
             />
           </div>
           <div className="request-sheet">
@@ -5117,7 +5286,15 @@ export default function App() {
             ex.driverPhone === ro.driverPhone &&
             ex.foodTotal === ro.foodTotal &&
             ex.deliveryFee === ro.deliveryFee &&
-            ex.commission === ro.commission
+            ex.commission === ro.commission &&
+            // (v46) حقول الإرجاع لازم تتقارن — من غيرها كتابة returnedAt
+            // من الكابتن كانت بتترمي والبطاقة بتفضل ظاهرة لحد إعادة التحميل.
+            ex.returnRequired === ro.returnRequired &&
+            ex.returnAmount === ro.returnAmount &&
+            ex.returnRequestedAt === ro.returnRequestedAt &&
+            ex.returnRequestedBy === ro.returnRequestedBy &&
+            ex.returnedAt === ro.returnedAt &&
+            ex.returnConfirmedBy === ro.returnConfirmedBy
           if (!same) {
             out[out.findIndex((x) => x.id === ro.id)] = ro
             changed = true

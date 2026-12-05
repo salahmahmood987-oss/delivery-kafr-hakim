@@ -281,3 +281,48 @@ export function formatNavDistance(m: number): string {
   const km = (m / 1000).toFixed(1).replace(/\.0$/, '')
   return `${km} كم`
 }
+
+/** (v46) أرقام الملاحة المعروضة (المتبقي + المسافة للمناورة) بعد التنعيم —
+ *  شاشة الكابتن مبتعرضش الخام أبداً، عشان الوقت والمسافة مايتنططوش
+ *  مع كل اهتزازة GPS. */
+export interface NavDisplay {
+  remainingM: number
+  distM: number
+}
+
+export interface NavDisplayState {
+  shown: NavDisplay | null
+  pending: { value: NavDisplay; since: number } | null
+}
+
+/** (v46) قرار تحديث الأرقام المعروضة — دالة نقية (ليها اختبارات في
+ *  nav.test.ts). القاعدة:
+ *  - مفيش خام (null) → امسح المعروض.
+ *  - أول قيمة → اعرضها فوراً.
+ *  - وصول (أو قرب وصول ≤ 80 متر، أو المناورة «الآن» < 15 متر) → فوراً.
+ *  - فرق صغير (< 100 متر في أي من الرقمين) → خلّي المعروض زي ما هو.
+ *  - فرق حقيقي (≥ 100 متر) → مرشّح: لازم يثبت على نفس القيمة ~5 ثواني
+ *    (قراءتين GPS متتاليتين) قبل ما يتبنّى — التنطيطة اللحظية بتموت هنا.
+ *  - while driving the remaining distance falls ~35 m per GPS tick,
+ *    so the shown value advances in ~100 m steps every ~15-20 s: live,
+ *    but never flickering. */
+export function nextNavDisplay(
+  prev: NavDisplayState,
+  raw: NavDisplay | null,
+  now: number,
+  arrived: boolean,
+): NavDisplayState {
+  if (!raw) return { shown: null, pending: null }
+  const { shown, pending } = prev
+  if (!shown) return { shown: raw, pending: null }
+  if (arrived || raw.remainingM <= 80 || raw.distM < 15) return { shown: raw, pending: null }
+  const close = (a: number, b: number) => Math.abs(a - b) < 100
+  if (close(raw.remainingM, shown.remainingM) && close(raw.distM, shown.distM)) {
+    return { shown, pending: null }
+  }
+  if (!pending || !close(raw.remainingM, pending.value.remainingM) || !close(raw.distM, pending.value.distM)) {
+    return { shown, pending: { value: raw, since: now } }
+  }
+  if (now - pending.since >= 5000) return { shown: raw, pending: null }
+  return { shown, pending }
+}

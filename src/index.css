@@ -565,6 +565,12 @@ textarea:focus { outline: none; border-color: var(--navy); box-shadow: 0 0 0 3px
  *  التطبيق وبيبان نصه برّه على الشاشات الضيقة. */
 .kh-map-fab.left { left: 18px; top: auto; bottom: 18px; }
 .kh-map-fab.right { right: 18px; }
+/* (v46) إعادة تمركز + بوصلة — عمود تحت على اليمين: بعيد عن لافتة الملاحة
+   فوق، وعن الزوم شمال، وعن سماعة الدعم تحت شمال، وعن سطر حقوق الخريطة
+   في آخر اليمين تحت (30px فوق حافة الخريطة). */
+.kh-map-fab.recenter { right: 18px; top: auto; bottom: 30px; }
+.kh-map-fab.compass { right: 18px; top: auto; bottom: 90px; }
+.kh-compass-needle { display: inline-flex; transition: transform .3s ease; }
 /* (v32) لافتة الملاحة السوداء فوق خريطة الكابتن — المناورة الجاية +
    المسافة لحدها + المتبقي للهدف + زرار «مغادرة». تحت شارة الحالة
    والأزرار العائمة (top: 68px) عشان متغطيش عليهم. */
