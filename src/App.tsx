@@ -6120,8 +6120,13 @@ export default function App() {
       } else {
         showNotice('بعت طلب الإلغاء للدعم قبل كده ✅ — كلمهم في الشات')
       }
-      // (v53) افتح شاشة الدعم على الشات الحي — الطلب ده حالي فالشات
-      // بيتفتح مباشرة (نفس قاعدة v25).
+      // (v54) افتح شاشة الدعم على الشات الحي — الطلب ده حالي فالشات
+      // بيتفتح مباشرة (نفس قاعدة v25). لازم العلامة قبلها: إفكت
+      // تبديل الدور (v25) بيصفّر القايمة لـ 'menu' لما role يبقى
+      // 'support'، والعلامة بتفوّت التصفير مرة واحدة — من غيرها
+      // الـ setSupportMenu اللي فوق بيتشال والعميل بيوصل لشاشة
+      // الدعم الرئيسية بدل الشات (ده اللي حصل في v53).
+      supportMenuPresetRef.current = true
       setSupportMenu({ view: 'chat' })
       setRole('support')
     } finally {
@@ -8284,7 +8289,10 @@ export default function App() {
           {['new', 'confirmed', 'preparing'].includes(o.status) && <button className="btn" onClick={() => void supportAdvanceOrder(o, 'ready')}>جاهز للتوصيل 🏍️</button>}
           {o.status === 'ready' && <button className="btn" onClick={() => void supportAdvanceOrder(o, 'picked_up')}>الكابتن استلم الطلب 📦</button>}
           {o.status === 'picked_up' && <button className="btn" onClick={() => void supportAdvanceOrder(o, 'delivered')}>اتوصلت ✅</button>}
-          {active && <button className="btn danger" disabled={supportActionBusy} onClick={() => void (async () => { if (supportActionBusy) return; setSupportActionBusy(true); try { const ok = await askConfirm({ title: 'تلغي الطلب؟', message: `تلغي الطلب #${displayNoFor(o.orderNo, o.id)}؟`, confirmLabel: 'إلغاء الطلب', danger: true }); if (ok) await updateRestaurantOrder(o.id, { status: 'cancelled' }) } finally { setSupportActionBusy(false) } })()}>{supportActionBusy ? 'بيتلغي…' : 'إلغاء الطلب'}</button>}
+          {/* (v54) الإلغاء العادي مخفي بعد الاستلام — بعد ما الكابتن يستلم
+              الأكل، «إلغاء وإرجاع ↩️» هو الطريق الوحيد للإلغاء (عشان
+              كارت الإرجاع يظهر والكابتن يرجّع الأكل ويستلم فلوسه). */}
+          {active && o.status !== 'picked_up' && <button className="btn danger" disabled={supportActionBusy} onClick={() => void (async () => { if (supportActionBusy) return; setSupportActionBusy(true); try { const ok = await askConfirm({ title: 'تلغي الطلب؟', message: `تلغي الطلب #${displayNoFor(o.orderNo, o.id)}؟`, confirmLabel: 'إلغاء الطلب', danger: true }); if (ok) await updateRestaurantOrder(o.id, { status: 'cancelled' }) } finally { setSupportActionBusy(false) } })()}>{supportActionBusy ? 'بيتلغي…' : 'إلغاء الطلب'}</button>}
           {/* (v45) إلغاء وإرجاع — بس بعد ما الكابتن يستلم الأكل ويدفع تمنه. */}
           {active && o.status === 'picked_up' && <button className="btn danger" disabled={supportActionBusy} onClick={() => void (async () => { if (supportActionBusy) return; setSupportActionBusy(true); try { await cancelAndReturnRestaurantOrder(o, 'support') } finally { setSupportActionBusy(false) } })()}>{supportActionBusy ? 'بيتلغي…' : 'إلغاء وإرجاع ↩️'}</button>}
           {canTransfer && <button className="btn" onClick={() => setSupportTransferPick(supportTransferPick === o.id ? null : o.id)}>🔄 انقل لكابتن تاني</button>}
