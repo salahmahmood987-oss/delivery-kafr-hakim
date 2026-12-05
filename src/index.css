@@ -61,6 +61,10 @@ body { margin: 0; }
 @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
 input[type="text"], input:not([type]), input[type="tel"], input[type="numeric"] { width: 100%; padding: 12px 14px; border: 1.5px solid #e2e8f0; border-radius: 14px; font-size: 15px; font-family: inherit; margin: 4px 0; background: linear-gradient(180deg, #eef2f7, #f8fafc); color: var(--ink); transition: border-color 0.15s ease, box-shadow 0.15s ease; box-shadow: 0 2px 5px rgba(15, 23, 42, 0.08) inset, 0 1px 0 rgba(255,255,255,.9); }
 input[type="text"]:focus, input:not([type]):focus, input[type="tel"]:focus, input[type="numeric"]:focus { outline: none; border-color: var(--navy); box-shadow: 0 2px 5px rgba(15, 23, 42, 0.06) inset, 0 0 0 3px rgba(255, 197, 49, 0.30), 0 4px 10px rgba(11, 43, 75, 0.15); background: #fff; }
+/* (v41) لون الـ placeholder واضح على الخلفيات الفاتحة والداكنة — قبل
+   كده كان باهت جداً على الـ input الكحلي الداكن (kh-dark) فالحقول
+   الفاضية في الملف كانت بتبان فاضية خالص. */
+input::placeholder, textarea::placeholder { color: #94a3b8; opacity: 1; }
 input[type="file"] { margin: 8px 0; }
 label { font-weight: 700; font-size: 14px; }
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import type { LatLng, VehicleType } from './types'
@@ -71,14 +71,63 @@ export default function MapView({
   onPickRef.current = onPick
   const pickModeRef = useRef(pickMode)
   pickModeRef.current = pickMode
+  /** (v41) حالة بلاطات الخريطة — Leaflet بيبدأ بحاوية رمادية فاضية
+   *  والبلاطات بتيجي بعدها؛ لو البلاطات بطيئة أو فشلت (حصل مرتين في
+   *  مراجعات v39/v40: الخريطة رمادية من غير بلاطات) مكنش فيه لا
+   *  مؤشر تحميل ولا إعادة محاولة. السيرفر نفسه سليم (tile.openstreetmap.org
+   *  بيرد 200 في ~0.3 ثانية من هنا) — المشكلة في التحميل البطيء/
+   *  الفاشل في متصفح الاختبار، فالحل مؤشر + إعادة محاولة، مش تغيير
+   *  مصدر البلاطات ولا إعادة تصميم الخريطة. */
+  const [tiles, setTiles] = useState<'loading' | 'ready' | 'failed'>('loading')
+  const tileLayerRef = useRef<L.TileLayer | null>(null)
+  const tilesLoadedRef = useRef(false)
+  const tileRetryRef = useRef(0)
+  const tileTimerRef = useRef<number | null>(null)
+
+  /** (v41) إعادة تحميل بلاطات الخريطة يدوياً بعد فشل — من زرار
+   *  «إعادة تحميل الخريطة» اللي بيظهر لما مفيش ولا بلاطة تحمل. */
+  const retryTiles = () => {
+    tilesLoadedRef.current = false
+    tileRetryRef.current = 0
+    setTiles('loading')
+    tileLayerRef.current?.redraw()
+    if (tileTimerRef.current) window.clearTimeout(tileTimerRef.current)
+    tileTimerRef.current = window.setTimeout(() => {
+      if (!tilesLoadedRef.current) setTiles('failed')
+    }, 10000)
+  }
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return
     const map = L.map(containerRef.current).setView(DEFAULT_CENTER, 14)
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    const layer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '© OpenStreetMap',
       maxZoom: 19,
-    }).addTo(map)
+    })
+    tileLayerRef.current = layer
+    layer.on('tileload', () => {
+      if (tilesLoadedRef.current) return
+      tilesLoadedRef.current = true
+      if (tileTimerRef.current) {
+        window.clearTimeout(tileTimerRef.current)
+        tileTimerRef.current = null
+      }
+      setTiles('ready')
+    })
+    layer.on('tileerror', () => {
+      // بلاطة فشلت — إعادة محاولة تلقائية واحدة بعد ثانيتين (بحد
+      // أقصى محاولتين)، وبعدها المؤقت بيحوّل الحالة لـ «فشلت» لو
+      // مفيش ولا بلاطة حملت لحد 10 ثواني من الفتح.
+      if (tilesLoadedRef.current || tileRetryRef.current >= 2) return
+      tileRetryRef.current += 1
+      window.setTimeout(() => {
+        if (mapRef.current) tileLayerRef.current?.redraw()
+      }, 2000)
+    })
+    layer.addTo(map)
+    tileTimerRef.current = window.setTimeout(() => {
+      if (!tilesLoadedRef.current) setTiles('failed')
+    }, 10000)
     map.on('click', (e: L.LeafletMouseEvent) => {
       if (pickModeRef.current !== 'view') {
         onPickRef.current(e.latlng.lat, e.latlng.lng)
@@ -86,6 +135,12 @@ export default function MapView({
     })
     mapRef.current = map
     return () => {
+      if (tileTimerRef.current) {
+        window.clearTimeout(tileTimerRef.current)
+        tileTimerRef.current = null
+      }
+      tileLayerRef.current = null
+      tileRetryRef.current = 0
       map.remove()
       mapRef.current = null
     }
@@ -157,9 +212,22 @@ export default function MapView({
 
   return (
     <div
-      ref={containerRef}
       className="map-box"
-      style={{ height, width: '100%', borderRadius: 12, zIndex: 0 }}
-    />
+      style={{ position: 'relative', height, width: '100%', borderRadius: 12, zIndex: 0 }}
+    >
+      <div ref={containerRef} style={{ height: '100%', width: '100%' }} />
+      {tiles !== 'ready' && (
+        <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8, background: 'rgba(248,250,252,.92)', borderRadius: 12, zIndex: 500, textAlign: 'center', padding: 12 }}>
+          {tiles === 'loading' ? (
+            <span className="muted">🗺️ جارٍ تحميل الخريطة…</span>
+          ) : (
+            <>
+              <span className="muted">الخريطة مش راضية تتحمل — تحقق من النت ودوس إعادة المحاولة 🔄</span>
+              <button type="button" className="btn small" onClick={retryTiles}>إعادة تحميل الخريطة 🔄</button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
   )
 }

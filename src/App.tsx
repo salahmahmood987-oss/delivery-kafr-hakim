@@ -10,7 +10,7 @@ import type { NavRoute } from './nav'
 import { IconBack, IconBell, IconChat, IconCheck, IconDriver, IconEdit, IconHistory, IconList, IconMic, IconMicOff, IconNav, IconPhone, IconPhoneOff, IconPin, IconSettings, IconShield, IconSwap, IconTrash, IconUser, IconVolume, IconWallet } from './icons'
 import logoUrl from './assets/icon-1024.png'
 import { APP_VERSION, VERSION_URL } from './version'
-import { calcDeliveryFee, calcPromoDiscount, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, deliveredOrdersCommission, displayDriverName, displayNoFor, driverTitle, monthKeyOf, monthLabelAr, pickupCodeFor, promoTotalAfterDiscount, restaurantMonthTotals } from './pricing'
+import { calcDeliveryFee, calcPromoDiscount, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverTitle, monthKeyOf, monthLabelAr, pickupCodeFor, promoTotalAfterDiscount, restaurantMonthTotals } from './pricing'
 import { approvePaymentTx, applyCommissionTx, applyRatingTx, claimRestaurantOrderTx, createRestaurantOrder, createRestaurantOrderWithPromoTx, createSupportTicket, deleteDocById, firebaseEnabled, loadAdminSettings, loadDoc, loadDocChecked, loadLaunch, loadLaunchChecked, loadSupportPhones, markOrderChatRead, nextOrderNumber, nextRestaurantOrderNumber, normalizeSavedAddress, orderChatThreadId, promoRejectMessage, saveAdminSettings, saveMenuItem, savePromoCode, saveRestaurant, saveSupportPhones, sendOrderChatMessage, sendSupportMessage, setFirestoreErrorHandler, subscribeCall, subscribeDrivers, subscribeLaunchWaitlist, subscribeMenuItems, subscribeMySupportTickets, subscribeOrderChat, subscribePassengers, subscribePayments, subscribePromoCodes, subscribeRestaurantOrders, subscribeRestaurants, subscribeRides, subscribeSupportChat, subscribeSupportChats, subscribeSupportPhones, subscribeSupportTickets, subscribeWaitlist, transferRestaurantOrderTx, updateCallDoc, updateRestaurantOrder, updateSupportTicket, uploadImageAsDataUrl, saveDoc, validatePromoCode } from './firebaseDb'
 import { VoiceCall } from './voiceCall'
 import type { VoiceCallEvent } from './voiceCall'
@@ -729,6 +729,20 @@ export default function App() {
     setOtpSent(false)
     setOtpInput('')
     setDriverFormOpen(true)
+    // (v41) حالة واجهة الكونسول بتتصفّر مع الخروج — قبل كده التبويب
+    // النشط («📦 الطلبات») ونص البحث («01550364683») والتذكرة
+    // والطلب المفتوحين كانوا بيفضلوا بعد خروج ودخول تاني.
+    setSupportTab('tickets')
+    setSupportTicketFilter('all')
+    setSupportTicketQuery('')
+    setSupportTicketId(null)
+    setSupportChatPhone(null)
+    setSupportReplyDraft('')
+    setSupportOrderSel(null)
+    setSupportOrderSearch('')
+    setSupportTransferPick(null)
+    setMyTicketSelId(null)
+    setSupportMenu({ view: 'menu' })
     try {
       void getFirebaseAuth()?.signOut()
     } catch {
@@ -3665,6 +3679,9 @@ export default function App() {
           🍽️ {o.restaurantName} — {RESTAURANT_ORDER_LABELS[o.status]}
           <br />الأصناف: {o.items.map((it) => `${it.qty}× ${it.name}`).join('، ')}
           <br />الأكل: {money(o.foodTotal)} — التوصيل: {money(o.deliveryFee)} — الإجمالي: {money(o.foodTotal - (o.discountEgp ?? 0) + o.deliveryFee)}
+          {/* (v41) سطر الكابتن في تفاصيل البلاغ — نفس قاعدة تفاصيل
+              الطلب: مينفعش يظهر «كابتن — —»؛ بيظهر بس لو فيه كابتن. */}
+          {(o.driverName || o.driverPhone || o.driverCode) ? <><br />الكابتن: {displayDriverName({ name: o.driverName, phone: o.driverPhone })} ({displayDriverCode({ code: o.driverCode, phone: o.driverPhone })})</> : null}
         </p>
       )
     }
@@ -3676,6 +3693,7 @@ export default function App() {
           مشوار {r.orderNo} {rideIconFor(r)} — {rideStatusLabel(r.status)}
           <br />من: {r.pickup.label} → إلى: {r.destination.label}
           <br />الأجرة: {money(r.fare)}
+          {(r.driverName || r.driverPhone || r.driverCode) ? <><br />الكابتن: {displayDriverName({ name: r.driverName, phone: r.driverPhone })} ({displayDriverCode({ code: r.driverCode, phone: r.driverPhone })})</> : null}
         </p>
       )
     }
@@ -4486,14 +4504,17 @@ export default function App() {
       {driverFormOpen ? (
         <>
           <div className="grid">
-            <input placeholder="الاسم" value={state.driver.name} onChange={(e) => update({ driver: { ...state.driver, name: e.target.value } })} />
+            {/* (v41) الحقول الفاضية بتبين «مش متسجل» صراحةً — قبل كده
+                كانت بتبان فاضية خالص عشان لون الـ placeholder الافتراضي
+                باهت على خلفية الـ input الكحلية الداكنة. */}
+            <input placeholder="الاسم — مش متسجل" value={state.driver.name} onChange={(e) => update({ driver: { ...state.driver, name: e.target.value } })} />
             <input dir="ltr" placeholder="رقم التليفون" value={state.driver.phone} readOnly={!!verifiedPhones.driver} onChange={(e) => update({ driver: { ...state.driver, phone: e.target.value } })} />
             {verifiedPhones.driver && (
               <p className="muted">رقمك موثق ✓ <button className="btn small soft" onClick={clearDriverVerification}><IconEdit /> تغيير الرقم</button></p>
             )}
-            <input placeholder="رقم اللوحة" value={state.driver.plate} onChange={(e) => update({ driver: { ...state.driver, plate: e.target.value } })} />
-            <input placeholder="اللون" value={state.driver.color} onChange={(e) => update({ driver: { ...state.driver, color: e.target.value } })} />
-            <input placeholder="الموديل" value={state.driver.model} onChange={(e) => update({ driver: { ...state.driver, model: e.target.value } })} />
+            <input placeholder="رقم اللوحة — مش متسجل" value={state.driver.plate} onChange={(e) => update({ driver: { ...state.driver, plate: e.target.value } })} />
+            <input placeholder="اللون — مش متسجل" value={state.driver.color} onChange={(e) => update({ driver: { ...state.driver, color: e.target.value } })} />
+            <input placeholder="الموديل — مش متسجل" value={state.driver.model} onChange={(e) => update({ driver: { ...state.driver, model: e.target.value } })} />
           </div>
           <div className="kh-sec-head"><h3>نوع مركبتك</h3></div>
           {vehiclePickable ? (
@@ -4531,7 +4552,7 @@ export default function App() {
         </>
       ) : (
         <div className="saved-bar">
-          {avatar(effectiveDriver.photoUrl, effectiveDriver.name)} {effectiveDriver.name} — <span dir="ltr">{effectiveDriver.phone}</span> — {VEHICLE_LABELS[effectiveDriver.vehicleType || 'tuk-tuk']} — كودك: <b>{effectiveDriver.code}</b>
+          {avatar(effectiveDriver.photoUrl, effectiveDriver.name)} {effectiveDriver.name || 'مش متسجل'} — <span dir="ltr">{effectiveDriver.phone}</span> — {VEHICLE_LABELS[effectiveDriver.vehicleType || 'tuk-tuk']} — كودك: <b>{effectiveDriver.code}</b>
           {state.driver.idCardUrl && <span> — البطاقة: {idCardStatusLabel(state.driver.idCardStatus)}</span>}
           <button className="btn small" onClick={() => { setVehiclePickable(false); setDriverFormOpen(true) }}><IconEdit /> تعديل بياناتي</button>
         </div>
@@ -5638,7 +5659,10 @@ export default function App() {
             <span className="kh-status">{RESTAURANT_ORDER_LABELS[o.status]}</span>
             <div className="muted">{o.items.map((i) => `${i.name} × ${i.qty}`).join('، ')} — التوصيل: {cleanAddressLabel(o.address)}</div>
             {orderApartmentLine(o) ? <div className="muted">{orderApartmentLine(o)}</div> : null}
-            {o.driverName ? <div className="muted">الكابتن: {displayDriverName({ name: o.driverName, phone: o.driverPhone })} — <a className="phone-chip" href={`tel:${o.driverPhone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {o.driverPhone}</a></div> : null}
+            {/* (v41) سطر الكابتن مينفعش يظهر «كابتن — —» — نفس قاعدة
+                تفاصيل الطلب: اسم بيقع لـ «كابتن-XXXX» + كود مشتق من
+                التليفون، ورابط التليفون مبيظهرش فاضي لو الرقم مش موجود. */}
+            {(o.driverName || o.driverPhone || o.driverCode) ? <div className="muted">الكابتن: {displayDriverName({ name: o.driverName, phone: o.driverPhone })} ({displayDriverCode({ code: o.driverCode, phone: o.driverPhone })}) — {o.driverPhone ? <a className="phone-chip" href={`tel:${o.driverPhone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {o.driverPhone}</a> : '—'}</div> : null}
             <div className="muted">{expanded ? 'التفاصيل ⌃' : 'اضغط للتفاصيل ⌄'}</div>
             {expanded && (
               <div className="box" style={{ marginTop: 8 }} onClick={(e) => e.stopPropagation()}>
@@ -7026,8 +7050,6 @@ export default function App() {
       )}
       {supportMenu.view === 'myTickets' && (
         <>
-          <p className="muted">بلاغاتك — الأحدث أولاً:</p>
-          {myTickets.length === 0 && <p>مفيش تذاكر لسه — لو واجهتك مشكلة اختارها من القايمة وهنحلها معاك.</p>}
           {(() => {
             const sel = myTicketSelId ? myTickets.find((t) => t.id === myTicketSelId) ?? null : null
             if (sel) {
@@ -7047,17 +7069,23 @@ export default function App() {
                 </div>
               )
             }
-            return null
+            {/* (v41) التفاصيل بتبدّل القايمة كلها مش بتتفتح جواها — قبل
+                كده عنوان «بلاغاتك — الأحدث أولاً:» كان بيفضل ظاهر فوق
+                التفاصيل المفتوحة، فكانت بتبان متوسّعة جوه القايمة. */}
+            return (
+              <>
+                <p className="muted">بلاغاتك — الأحدث أولاً:</p>
+                {myTickets.length === 0 && <p>مفيش تذاكر لسه — لو واجهتك مشكلة اختارها من القايمة وهنحلها معاك.</p>}
+                {[...myTickets].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '')).map((t) => (
+                  <div key={t.id} className="ride" style={{ cursor: 'pointer' }} onClick={() => setMyTicketSelId(t.id)}>
+                    <b>{ticketTitleText(t)}</b>
+                    <br /><span className="muted">📝 {ticketDetailFallback(t)}</span>
+                    <br /><span className="muted">{t.status === 'resolved' ? '✅ تم الحل' : '🔴 مفتوح'}{t.createdAt ? ` — ${fmtDate(new Date(t.createdAt).getTime())}` : ''}</span>
+                  </div>
+                ))}
+              </>
+            )
           })()}
-          {/* (v40) التفاصيل بتبدّل القايمة مش بتتفتح فوقها — قبل كده
-              القايمة كانت بتفضل ظاهرة تحت التفاصيل المفتوحة. */}
-          {!myTickets.some((t) => t.id === myTicketSelId) && [...myTickets].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '')).map((t) => (
-            <div key={t.id} className="ride" style={{ cursor: 'pointer' }} onClick={() => setMyTicketSelId(t.id)}>
-              <b>{ticketTitleText(t)}</b>
-              <br /><span className="muted">📝 {ticketDetailFallback(t)}</span>
-              <br /><span className="muted">{t.status === 'resolved' ? '✅ تم الحل' : '🔴 مفتوح'}{t.createdAt ? ` — ${fmtDate(new Date(t.createdAt).getTime())}` : ''}</span>
-            </div>
-          ))}
         </>
       )}
       {supportMenu.view === 'current' && (
@@ -7170,7 +7198,10 @@ export default function App() {
         <div className="box">
           <b>مشوار {r.orderNo}</b> — {rideStatusLabel(r.status)}
           <br />العميل: {r.passengerName} — <a className="phone-chip" href={`tel:${r.passengerPhone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {r.passengerPhone}</a>
-          <br />الكابتن: {displayDriverName({ name: r.driverName, phone: r.driverPhone })} — {r.driverPhone ? <a className="phone-chip" href={`tel:${r.driverPhone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {r.driverPhone}</a> : '—'}
+          {/* (v41) سطر الكابتن مينفعش يظهر «كابتن — —» أبداً — الاسم
+              بيقع لـ «كابتن-XXXX» من التليفون والكود بيشتق من التليفون
+              لو مش متسجّل، ولو مفيش كابتن أصلاً بيتكتب كده صراحةً. */}
+          <br />الكابتن: {(!r.driverCode && !r.driverPhone) ? 'لسه متسندش لكابتن' : <>{displayDriverName({ name: r.driverName, phone: r.driverPhone })} ({displayDriverCode({ code: r.driverCode, phone: r.driverPhone })}) — {r.driverPhone ? <a className="phone-chip" href={`tel:${r.driverPhone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {r.driverPhone}</a> : '—'}</>}
           <br />من: {r.pickup.label} → إلى: {r.destination.label}
           {/* (v26) تفاصيل عنوان الوجهة */}
           {rideDestLine(r) ? <><br />{rideDestLine(r)}</> : null}
@@ -7197,7 +7228,10 @@ export default function App() {
         {orderApartmentLine(o) ? <div className="muted">{orderApartmentLine(o)}</div> : null}
         <br />الأصناف: {o.items.map((it) => `${it.qty}× ${it.name}`).join('، ')}
         <br />الأكل: {money(o.foodTotal)}{(o.discountEgp ?? 0) > 0 ? ` — خصم ${money(o.discountEgp ?? 0)} (كود ${o.promoCode})` : ''} — التوصيل: {money(o.deliveryFee)} — الإجمالي: {money(o.foodTotal - (o.discountEgp ?? 0) + o.deliveryFee)}
-        <br />الكابتن: {displayDriverName({ name: o.driverName, phone: o.driverPhone })} — {o.driverPhone ? <a className="phone-chip" href={`tel:${o.driverPhone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {o.driverPhone}</a> : '—'}
+        {/* (v41) سطر الكابتن مينفعش يظهر «كابتن — —» أبداً — زي فرع
+            المشاوير فوق: الاسم بيقع لـ «كابتن-XXXX» والكود بيشتق من
+            التليفون، ولو مفيش كابتن أصلاً بيتكتب كده صراحةً. */}
+        <br />الكابتن: {(!o.driverCode && !o.driverPhone) ? 'لسه متسندش لكابتن' : <>{displayDriverName({ name: o.driverName, phone: o.driverPhone })} ({displayDriverCode({ code: o.driverCode, phone: o.driverPhone })}) — {o.driverPhone ? <a className="phone-chip" href={`tel:${o.driverPhone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {o.driverPhone}</a> : '—'}</>}
         <div className="row">
           {['new', 'confirmed', 'preparing'].includes(o.status) && <button className="btn" onClick={() => void updateRestaurantOrder(o.id, { status: 'ready' })}>جاهز للتوصيل 🏍️</button>}
           {o.status === 'ready' && <button className="btn" onClick={() => void updateRestaurantOrder(o.id, { status: 'picked_up' })}>الكابتن استلم الطلب 📦</button>}
@@ -7595,7 +7629,7 @@ export default function App() {
         <div className="kh-stat"><div className="lbl">شغالين أوردرات بس</div><div className="val">{adminStats.driversModeOrders}</div></div>
         <div className="kh-stat"><div className="lbl">شغالين مشاوير بس</div><div className="val">{adminStats.driversModeRides}</div></div>
         <div className="kh-stat"><div className="lbl">شغالين الاتنين</div><div className="val">{adminStats.driversModeBoth}</div></div>
-        <div className="kh-stat"><div className="lbl">إجمالي المديونية</div><div className="val red">{money(adminStats.driversDebt)}</div></div>
+        <div className="kh-stat"><div className="lbl">إجمالي مديونية محافظ الكباتن</div><div className="val red">{money(adminStats.driversDebt)}</div></div>
         <div className="kh-stat"><div className="lbl">إجمالي ما سدّدوه</div><div className="val green">{money(adminStats.driversPaid)}</div></div>
       </div>
       {adminStats.topDrivers.length > 0 && (<>
@@ -7615,8 +7649,13 @@ export default function App() {
       <div className="kh-stat-grid">
         <div className="kh-stat"><div className="lbl">كاش يتحصّل (أوردرات اتوصلت)</div><div className="val green">{money(adminStats.cashToCollect)}</div></div>
         <div className="kh-stat"><div className="lbl">عمولات الفترة ({statsPeriodLabel})</div><div className="val purple">{money(adminStats.commissionsPeriod)}</div><div className="muted">مطاعم: {money(adminStats.commissionsPeriodRestaurants)} • مشاوير: {money(adminStats.commissionsPeriodRides)}</div></div>
-        <div className="kh-stat"><div className="lbl">عمولات مستحقة (كل الفترات)</div><div className="val purple">{money(adminStats.commissionsDue)}</div><div className="muted">مطاعم: {money(adminStats.commissionsDueRestaurants)} • مشاوير: {money(adminStats.commissionsDueRides)}</div></div>
-        <div className="kh-stat"><div className="lbl">مديونية الكباتن</div><div className="val red">{money(adminStats.driversDebt)}</div></div>
+        {/* (v41) الرقمين دول مختلفين ومش لازم يطابقوا بعض — «عمولات
+            مستحقة للتحصيل» = عمولة المطاعم اللي اتوصلت + عمولة المشاوير
+            المكتملة (اللي لسه متحصلتش)، و«مديونية محافظ الكباتن» =
+            الرصيد السالب في محافظ الكباتن من عمولة المشاوير. قبل كده
+            التسميتين كانوا بيبانوا متناقضين (0 جنب 33). */}
+        <div className="kh-stat"><div className="lbl">عمولات مستحقة للتحصيل (كل الفترات)</div><div className="val purple">{money(adminStats.commissionsDue)}</div><div className="muted">مطاعم: {money(adminStats.commissionsDueRestaurants)} • مشاوير: {money(adminStats.commissionsDueRides)}</div><div className="muted">عمولة المطاعم اللي اتوصلت + عمولة المشاوير المكتملة — اللي لسه متحصلتش.</div></div>
+        <div className="kh-stat"><div className="lbl">مديونية محافظ الكباتن</div><div className="val red">{money(adminStats.driversDebt)}</div><div className="muted">رصيد سالب في محافظ الكباتن من عمولة المشاوير — غير عمولات التحصيل اللي جنبها.</div></div>
       </div>
       <h3><span className="icon-chip sm">🕐</span>سجل النشاط</h3>
       {adminActivity.length === 0 && <p className="muted">لسه مفيش نشاط.</p>}
@@ -7834,7 +7873,10 @@ export default function App() {
         return (
         <div key={o.id} className="ride" onClick={(e) => { if ((e.target as HTMLElement).closest('a,button')) return; setExpandedAdminOrderId(expanded ? null : o.id) }} style={{ cursor: 'pointer' }}>
           <b>طلب #{displayNoFor(o.orderNo, o.id)}</b> — {o.restaurantName} — {RESTAURANT_ORDER_LABELS[o.status]} — {displayCustomerName(o)} (<span dir="ltr">{o.customerPhone}</span>) — {money(o.foodTotal - (o.discountEgp ?? 0) + o.deliveryFee)} (كاش){(o.discountEgp ?? 0) > 0 ? ` — خصم ${money(o.discountEgp ?? 0)} (كود ${o.promoCode})` : ''} — عمولة: {money(o.commission)}
-          <br />الكابتن: {o.driverName ? displayDriverName({ name: o.driverName, phone: o.driverPhone }) : '—'} — {cleanAddressLabel(o.address)}
+          {/* (v41) سطر الكابتن مينفعش يظهر «كابتن — —» — نفس قاعدة
+              تفاصيل الطلب: اسم بيقع لـ «كابتن-XXXX» + كود مشتق من
+              التليفون، ولو مفيش كابتن أصلاً بيتكتب كده صراحةً. */}
+          <br />الكابتن: {(!o.driverName && !o.driverPhone && !o.driverCode) ? 'لسه متسندش لكابتن' : <>{displayDriverName({ name: o.driverName, phone: o.driverPhone })} ({displayDriverCode({ code: o.driverCode, phone: o.driverPhone })})</>} — {cleanAddressLabel(o.address)}
           {(o.transferCount ?? 0) > 0 && (
             <><br />🔄 اتحوّل {o.transferCount} {o.transferCount === 1 ? 'مرة' : 'مرات'} — آخر سبب: {o.transferReason || '—'} — بواسطة {o.transferredBy || '—'}{o.transferredAt ? ` — ${fmtDate(o.transferredAt)} ${fmtTime(o.transferredAt)}` : ''}</>
           )}
@@ -8425,8 +8467,10 @@ export default function App() {
       {appRole === 'passenger' && role !== 'passenger' && passengerBottomNav}
       {appRole === 'driver' && !isSupport && driverBottomNav}
       {/* (v38) الفوتر بتاع الكابتن مبيظهرش لما الكونسول مفتوح — قبل كده
-          «آخر رحلة» وزرار «أنا كابتن» كانوا بيسرّبوا تحت الكونسول. */}
-      {!(isSupport && !isAdmin && !supportAsCustomer && (role === 'passenger' || role === 'driver')) && (
+          «آخر رحلة» وزرار «أنا كابتن» كانوا بيسرّبوا تحت الكونسول.
+          (v41) وبرضه مبيظهرش لما لوحة الإدارة مفتوحة — سطر «آخر رحلة»
+          كان بيسرّب تحت اللوحة. */}
+      {!(isSupport && !isAdmin && !supportAsCustomer && (role === 'passenger' || role === 'driver')) && role !== 'admin' && (
       <footer className="footer">
         <p>آخر رحلة: {lastRide ? `${lastRide.orderNo} — ${rideStatusLabel(lastRide.status)}` : 'لسه مفيش رحلات'}</p>
         {appRole === 'passenger' && <button className="btn small" onClick={() => { if (myPhoneIsSupport) setSupportAsCustomer(false); switchRoleDirect('driver') }}><IconDriver /> أنا كابتن — دخول السواقين</button>}

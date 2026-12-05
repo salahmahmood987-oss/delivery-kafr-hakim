@@ -1,7 +1,7 @@
 // Node logic test for src/pricing.ts (v37) — run with:
 //   node --experimental-strip-types src/pricing.test.ts   (from the app dir)
 // or: node src/pricing.test.ts  (Node 24 strips types by default)
-import { calcDeliveryFee, calcPromoDiscount, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, deliveredOrdersCommission, displayDriverName, displayNoFor, driverTitle, monthKeyOf, monthLabelAr, pickupCodeFor, promoTotalAfterDiscount, restaurantMonthTotals } from './pricing.ts'
+import { calcDeliveryFee, calcPromoDiscount, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverTitle, monthKeyOf, monthLabelAr, pickupCodeFor, promoTotalAfterDiscount, restaurantMonthTotals } from './pricing.ts'
 
 let failures = 0
 function check(name: string, actual: unknown, expected: unknown) {
@@ -78,6 +78,12 @@ check("'الكابتن' name -> كابتن-4683", displayDriverName({ name: 'ا�
 check("'الكابتن أحمد' -> أحمد", displayDriverName({ name: 'الكابتن أحمد', phone: '+201550364683' }), 'أحمد')
 check("title with 'الكابتن' (no double)", driverTitle({ name: 'الكابتن', phone: '+201550364683' }), 'كابتن-4683')
 check("title with 'الكابتن أحمد'", driverTitle({ name: 'الكابتن أحمد', phone: '+201550364683' }), 'الكابتن أحمد')
+
+// (v41) displayDriverCode — stored code kept, else derived from phone, never blank
+check('stored code kept', displayDriverCode({ code: 'D-201550364683', phone: '+201550364683' }), 'D-201550364683')
+check('missing code derived from phone', displayDriverCode({ code: null, phone: '+201550364683' }), 'D-201550364683')
+check('missing code + missing phone -> —', displayDriverCode({}), '—')
+check('short phone -> —', displayDriverCode({ phone: '123' }), '—')
 
 // (v36) cleanFloorValue strips ALL repeated «الدور» prefixes
 check('الدور الدور الأرضي -> الأرضي', cleanFloorValue('الدور الدور الأرضي'), 'الأرضي')

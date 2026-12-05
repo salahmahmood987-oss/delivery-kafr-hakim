@@ -64,6 +64,22 @@ export function driverTitle(d: {
   return `الكابتن ${n}`
 }
 
+/** (v41) كود الكابتن المعروض — الكود المخزّن لو موجود، وإلا مشتق من
+ *  التليفون (D- + الأرقام، نفس driverCodeForPhone في store.ts) — سطر
+ *  الكابتن في تفاصيل الطلب مينفعش يظهر بكود فاضي أبداً. مثال: طلب
+ *  7551 مخزّن فيه driverName = 'الكابتن' حرفياً ومن غير كود، فكان
+ *  السطر بيظهر «كابتن — —» رغم إن التليفون موجود. */
+export function displayDriverCode(d: {
+  code?: string | null
+  phone?: string | null
+}): string {
+  const c = (d.code ?? '').trim()
+  if (c) return c
+  const digits = (d.phone ?? '').replace(/\D/g, '')
+  if (digits.length >= 4) return `D-${digits}`
+  return '—'
+}
+
 /** (v35) قيمة الدور من غير بادئة «الدور» — المستخدم بيكتب «الدور الأرضي»
  *  أحياناً (الـ placeholder بيقول كده) والبادئة بتتضاف وقت العرض،
  *  فكانت بتتكرر «الدور الدور الأرضي». (v36) بتتشال كل التكرارات
