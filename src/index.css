@@ -231,6 +231,14 @@ label { font-weight: 700; font-size: 14px; }
    شارة الحالة بتكون مختفية. */
 .map-hero-full.full-map { position: fixed; inset: 0; z-index: 60; margin: 0; }
 .map-hero-full.full-map .kh-nav-banner { top: 12px; }
+/* (v53) في وضع الخريطة الكاملة أزرار الخريطة بتفضل ظاهرة — بس بتتحرك
+   عشان اللافتة وكارت العنوان ميغطّوهاش: زرار التحديث بينزل تحت اللافتة
+   (اللافتة في الوضع الكامل بتبقى فوق بعرض الشاشة)، وأزرار تحت (الدعم
+   وإعادة التمركز والبوصلة) بتترفع فوق كارت العنوان اللي تحت. */
+.map-hero-full.full-map .kh-map-fab.right { top: 92px; }
+.map-hero-full.full-map .kh-map-fab.left { bottom: 100px; }
+.map-hero-full.full-map .kh-map-fab.recenter { bottom: 100px; }
+.map-hero-full.full-map .kh-map-fab.compass { bottom: 160px; }
 /* خريطة hero جوه كارت الطلب (الكارت نفسه overflow hidden وpadding صفر) */
 .map-hero-card { position: relative; z-index: 1; }
 .map-hero-card .map-box { border: none; outline: none; border-radius: 0; margin: 0; box-shadow: none; }

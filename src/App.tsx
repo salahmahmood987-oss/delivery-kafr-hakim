@@ -519,6 +519,7 @@ function RestaurantLocationEditor(props: {
           <MapView
             height={200}
             pickup={pickup}
+            pickupKind="restaurant"
             destination={null}
             driver={null}
             pickMode={picking ? 'pickup' : 'view'}
@@ -4820,6 +4821,7 @@ export default function App() {
             <MapView
               height={180}
               pickup={r.pickup}
+              pickupKind={r.serviceKind === 'delivery' ? 'pin' : 'customer'}
               destination={r.destination}
               driver={state.driver.currentLat && state.driver.currentLng ? { lat: state.driver.currentLat, lng: state.driver.currentLng, label: 'أنت', vehicleType: effectiveDriver.vehicleType || 'tuk-tuk' } : null}
               pickMode="view"
@@ -4951,8 +4953,8 @@ export default function App() {
   const driverView = (
     <div className="card kh-dark">
       {/* (v21) الصفحة الرئيسية للكابتن بقت خريطة أولاً — موقعه الحي، ولو
-          فيه طلب مطعم شغال معاه بتظهر علامة المطعم (خضرا) وعنوان العميل
-          (حمرا) على نفس الخريطة. */}
+          فيه طلب مطعم شغال معاه بتظهر علامة المطعم (برتقالي بغطا طبق)
+          وعنوان العميل (شخص أزرق) على نفس الخريطة. */}
       {(() => {
         const active = myActiveRestaurantOrder ?? null
         const rest = active ? restaurantForOrder(active) : null
@@ -4967,7 +4969,9 @@ export default function App() {
             <MapView
               height={fullMapMode ? '100dvh' : '45vh'}
               pickup={pickup}
+              pickupKind="restaurant"
               destination={destination}
+              destinationKind="customer"
               driver={driverPos ? { ...driverPos, label: 'أنت', vehicleType: effectiveDriver.vehicleType || 'tuk-tuk' } : null}
               pickMode="view"
               onPick={() => {}}
@@ -4979,10 +4983,9 @@ export default function App() {
               driverHeading={navHeading}
               driverAsArrow
             />
-            {/* (v22) شارة الحالة فوق الخريطة زي طلبات — الضغطة عليها
-                بتبدّل «متاح/مش متاح» زي زرار التبديل بالظبط. */}
-            {/* (v47) في وضع الخريطة الكاملة شارة الحالة وأزرار الخريطة
-                بتختفي — مفيش غير الخريطة واللافتة وكارت العنوان. */}
+            {/* (v53) في وضع الخريطة الكاملة شارة الحالة بس هي اللي بتختفي —
+                أزرار الخريطة (الدعم والتحديث وإعادة التمركز والبوصلة)
+                بتفضل ظاهرة زي ما هي (مواضعها في الوضع الكامل في CSS). */}
             {!fullMapMode && (
             <button type="button" className={`kh-map-pill${state.driver.online ? '' : ' off'}`} onClick={() => { if (driverProfileLoaded) void goOnlineToggle() }} aria-label={driverProfileLoaded ? (state.driver.online ? 'متاح — دوس عشان تبقى مش متاح' : 'مش متاح — دوس عشان تبقى متاح') : 'جارٍ تحميل الحالة…'}>
               <span className="dot" aria-hidden />
@@ -4990,26 +4993,18 @@ export default function App() {
             </button>
             )}
             {/* (v22) زرار سماعة الدعم + زرار تحديث الموقع فوق الخريطة */}
-            {!fullMapMode && (
             <button type="button" className="kh-map-fab left" onClick={() => setRole('support')} aria-label="الدعم">🎧</button>
-            )}
-            {!fullMapMode && (
             <button type="button" className="kh-map-fab right" onClick={() => void refreshDriverLocation()} aria-label="حدّث موقعي على الخريطة">↻</button>
-            )}
             {/* (v46) إعادة تمركز + بوصلة — تحت على اليمين (بعيد عن اللافتة
                 فوق، وعن الزوم شمال، وعن سماعة الدعم تحت شمال، وعن سطر
                 الحقوق تحت يمين). البوصلة إبرتها بتدور مع اتجاه سيره،
                 والدوسة على أي واحد فيهم بتركّز الخريطة على موقعه وتستأنف المتابعة. */}
-            {!fullMapMode && (
             <button type="button" className="kh-map-fab recenter" onClick={() => handleRecenterClick()} aria-label="إعادة تمركز الخريطة على موقعي">🎯</button>
-            )}
-            {!fullMapMode && (
             <button type="button" className="kh-map-fab compass" onClick={() => void recenterMap()} aria-label="البوصلة — دوس لإعادة التمركز على موقعك">
               <span className="kh-compass-needle" style={{ transform: `rotate(${navHeading ?? 0}deg)` }} aria-hidden>
                 <svg width="26" height="26" viewBox="0 0 24 24"><path d="M12 2 L19 20 L12 16 L5 20 Z" fill="#0f172a" /></svg>
               </span>
             </button>
-            )}
             {/* (v32) لافتة الملاحة السوداء — المناورة الجاية + المسافة
                 لحدها + المتبقي للهدف + زرار «مغادرة». بتظهر بس لما
                 يكون فيه طريق مرسوم وموقع حي.
@@ -5126,6 +5121,7 @@ export default function App() {
             <MapView
               height={340}
               pickup={myCurrentRide.pickup}
+              pickupKind="customer"
               destination={driverArrived ? myCurrentRide.destination : null}
               driver={state.driver.currentLat && state.driver.currentLng ? { lat: state.driver.currentLat, lng: state.driver.currentLng, label: 'أنت', vehicleType: effectiveDriver.vehicleType || 'tuk-tuk' } : null}
               pickMode="view"
@@ -6013,6 +6009,7 @@ export default function App() {
               <MapView
                 height="30vh"
                 pickup={customerLoc ? { ...customerLoc, label: 'أنت' } : null}
+                pickupKind="customer"
                 destination={foodAddrPin ? { ...foodAddrPin, label: 'عنوان التوصيل' } : null}
                 driver={null}
                 pickMode="destination"
@@ -6073,24 +6070,60 @@ export default function App() {
     </div>
   ) : null
 
-  /** (v34) العميل يلغي طلب مطعمه بنفسه — قبل الاستلام بس
-   *  (new/confirmed/preparing/ready). تأكيد جوّه التطبيق + حارس
-   *  ضد الدبل-تاب، وبيتسجل مين اللي لغى وإمتى. قبل كده «عايز ألغي
-   *  الطلب» كان بيبعت بلاغ دعم بس والطلب بيفضل «بيتجهز». */
+  /** (v53) العميل يلغي طلب مطعمه — مفيش إلغاء فوري: الطلب «بيتجهز» فلازم
+   *  يكلم الدعم، والدعم هو اللي يسأله عن السبب في الشات ويقرر يلغي ولا لأ
+   *  (من زر «إلغاء الطلب» في كونسول الدعم — منطق إلغاء الدعم نفسه
+   *  متغيّرش). الدوسة على «إلغاء الطلب» بتفتح رسالة «الطلب بيتجهز، مش
+   *  هينفع تلغيه — كلم الدعم» مع زر «كلم الدعم 🎧» اللي بيعمل تذكرة
+   *  دعم مربوطة بالطلب («عايز ألغي الطلب») وبيفتح شات الدعم الحي.
+   *  لو قفل الرسالة من غير ما يكلم الدعم، الطلب بيفضل زي ما هو — مفيش
+   *  إلغاء. (قبل كده كان بيلغي فوراً من هنا.) */
   async function cancelMyRestaurantOrder(o: RestaurantOrder) {
     if (cancelCustomerOrderBusy) return
     if (!['new', 'confirmed', 'preparing', 'ready'].includes(o.status)) {
       showNotice('الطلب ده مينفعش يتلغي دلوقتي.')
       return
     }
-    const ok = await askConfirm({ title: 'تلغي الطلب؟', message: `تلغي الطلب #${displayNoFor(o.orderNo, o.id)} من ${o.restaurantName}؟`, confirmLabel: 'إلغاء الطلب', danger: true })
-    if (!ok) return
+    const goToSupport = await askConfirm({ title: 'الطلب بيتجهز', message: 'الطلب بيتجهز، مش هينفع تلغيه — كلم الدعم.', confirmLabel: 'كلم الدعم 🎧' })
+    if (!goToSupport) return
+    // (v53) لو فيه بلاغ إلغاء مفتوح لنفس الطلب، منعملش تذكرة مكررة —
+    // نفتح الشات على طول.
+    const alreadyReported = myTickets.some((t) => t.status === 'open' && t.orderId === o.id && t.problemKey === 'عايز ألغي الطلب')
+    if (!mySupportPhone || appRole === null) {
+      showNotice('سجّل برقم تليفونك الأول.')
+      return
+    }
     setCancelCustomerOrderBusy(o.id)
     try {
-      await updateRestaurantOrder(o.id, { status: 'cancelled', cancelledBy: state.passenger?.phone ?? null, cancelledAt: Date.now() })
-      showNotice('الطلب اتلغى ✅')
-    } catch {
-      showNotice('مقدرناش نلغي الطلب — اتأكد من النت وحاول تاني.')
+      if (!alreadyReported) {
+        // (v53) إنشاء التذكرة هنا مباشرة (مش submitSupportTicket) عشان
+        // نعرف نجحت ولا لأ قبل ما نفتح الشات: لو فشلت، تنبيه وبس —
+        // والطلب بيفضل زي ما هو.
+        const item = supportOrderItemForRestaurantOrder(o)
+        const ticketId = await createSupportTicket({
+          reporterPhone: mySupportPhone,
+          reporterRole: appRole,
+          reporterName: mySupportName,
+          kind: 'order',
+          orderId: item.id,
+          orderNo: item.orderNo,
+          orderKind: 'restaurant',
+          stage: supportOrderStage(item),
+          problemKey: 'عايز ألغي الطلب',
+          problemLabel: 'عايز ألغي الطلب',
+        })
+        if (!ticketId) {
+          showNotice('مقدرناش نبعت الطلب للدعم — اتأكد من النت وحاول تاني.')
+          return
+        }
+        await sendSupportMessage({ phone: mySupportPhone, role: appRole, name: mySupportName, sender: 'customer', text: `🎧 بلاغ جديد: عايز ألغي الطلب — طلب #${displayNoFor(o.orderNo, o.id)}` })
+      } else {
+        showNotice('بعت طلب الإلغاء للدعم قبل كده ✅ — كلمهم في الشات')
+      }
+      // (v53) افتح شاشة الدعم على الشات الحي — الطلب ده حالي فالشات
+      // بيتفتح مباشرة (نفس قاعدة v25).
+      setSupportMenu({ view: 'chat' })
+      setRole('support')
     } finally {
       setCancelCustomerOrderBusy(null)
     }
@@ -6404,6 +6437,7 @@ export default function App() {
           <MapView
             height="28vh"
             pickup={customerLoc ? { ...customerLoc, label: 'أنت' } : null}
+            pickupKind="customer"
             destination={addrSheetPin ? { ...addrSheetPin, label: 'عنوان التوصيل' } : null}
             driver={null}
             pickMode="destination"
@@ -6772,6 +6806,7 @@ export default function App() {
             <MapView
               height="46vh"
               pickup={activeRide.pickup}
+              pickupKind="customer"
               destination={activeRide.destination}
               driver={activeRide.driverLat && activeRide.driverLng ? { lat: activeRide.driverLat, lng: activeRide.driverLng, label: displayDriverName({ name: activeRide.driverName, phone: activeRide.driverPhone }), vehicleType: activeRide.vehicleType } : null}
               drivers={onlineRideDrivers}
@@ -6906,6 +6941,7 @@ export default function App() {
             <MapView
               height="54vh"
               pickup={pickup}
+              pickupKind="customer"
               destination={destination}
               driver={null}
               drivers={onlineRideDrivers}

@@ -13,6 +13,11 @@ export type MapDriverPoint = LatLng & { vehicleType?: VehicleType }
 interface MapViewProps {
   pickup: LatLng | null
   destination: LatLng | null
+  /** (v53) نوع نقطة الركوب — العميل شخص أزرق، المطعم دبوس برتقالي،
+   *  وغير كده الدبوس الأخضر زي ما هو. */
+  pickupKind?: MapPointKind
+  /** (v53) نوع الوجهة — نفس الأنواع؛ الافتراضي الدبوس الأحمر. */
+  destinationKind?: MapPointKind
   driver: MapDriverPoint | null
   /** كباتن تانيين على الخريطة (العميل يشوف الكباتن المتاحين حواليه) */
   drivers?: MapDriverPoint[]
@@ -41,18 +46,59 @@ interface MapViewProps {
   driverAsArrow?: boolean
 }
 
-// (v46) سهم اتجاه الكابتن على خريطته هو — بدل أيقونة المركبة تماماً:
-// شارة كحلية بنفس مقاس شارة المركبة، جواها سهم ملاحة كهرماني بيشير
-// لاتجاه سيره وبيدور معاه (0 = شمال = فوق). من غير اتجاه (واقف أو
-// أول قراءة) السهم بيفضل محايد مشير لفوق — مفيش رجوع للأيقونة أبداً.
+// (v53) سهم اتجاه الكابتن على خريطته هو — سهم أزرق لوحده على الخريطة،
+// من غير أي دايرة أو خلفية حواليه (قبل كده كان جوّه شارة كحلية دائرية).
+// بيدور مع اتجاه سيره (0 = شمال = فوق)، وحافّته البيضا بتفصله عن خط
+// الملاحة الأزرق والشوارع. من غير اتجاه (واقف أو أول قراءة) بيفضل
+// محايد مشير لفوق — مفيش رجوع للأيقونة أبداً.
 function driverArrowIcon(heading: number | null): L.DivIcon {
   const rot = heading ?? 0
   return L.divIcon({
     className: 'toktok-pin',
-    html: `<div style="width:52px;height:52px;border-radius:50%;background:#0f172a;border:3px solid #fff;box-shadow:0 4px 12px rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;"><svg width="30" height="30" viewBox="0 0 24 24" style="transform:rotate(${rot}deg)"><path d="M12 2 L19 20 L12 16 L5 20 Z" fill="#fbbf24"/></svg></div>`,
-    iconSize: [52, 52],
-    iconAnchor: [26, 26],
+    html: `<svg width="46" height="46" viewBox="0 0 24 24" style="transform:rotate(${rot}deg);filter:drop-shadow(0 2px 4px rgba(15,23,42,.45))"><path d="M12 2 L19 20 L12 16 L5 20 Z" fill="#1d4ed8" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>`,
+    iconSize: [46, 46],
+    iconAnchor: [23, 23],
   })
+}
+
+// (v53) نقطة العميل على أي خريطة — شخص أزرق (silhouette: راس + كتفين)
+// بدل الدبوس الأخضر. الحافة البيضا بتفصله عن الخريطة.
+function customerIcon(): L.DivIcon {
+  return L.divIcon({
+    className: 'toktok-pin',
+    html: `<svg width="40" height="48" viewBox="0 0 24 28" style="filter:drop-shadow(0 2px 4px rgba(15,23,42,.4))"><circle cx="12" cy="6.5" r="5" fill="#2563eb" stroke="#fff" stroke-width="1.5"/><path d="M2.5 28 C2.5 19.5 7 15 12 15 C17 15 21.5 19.5 21.5 28 Z" fill="#2563eb" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>`,
+    iconSize: [40, 48],
+    iconAnchor: [20, 46],
+  })
+}
+
+// (v53) نقطة المطعم على أي خريطة — دبوس برتقالي دافي جوّاه غطا طبق
+// (cloche) أبيض، عشان يتميّز عن العميل الأزرق والكابتن. اللون الدافي
+// ميتتلخبطش مع الأزرق.
+function restaurantIcon(): L.DivIcon {
+  return L.divIcon({
+    className: 'toktok-pin',
+    html: `<svg width="36" height="48" viewBox="0 0 24 32" xmlns="http://www.w3.org/2000/svg"><path d="M12 0C5.4 0 0 5.4 0 12c0 9 12 20 12 20s12-11 12-20C24 5.4 18.6 0 12 0z" fill="#ea580c" stroke="#fff" stroke-width="1.5"/><circle cx="12" cy="12" r="6" fill="#fff"/><path d="M8.3 12.5 a3.7 3.7 0 0 1 7.4 0 Z" fill="#ea580c"/><circle cx="12" cy="8.2" r="0.9" fill="#ea580c"/><path d="M7.2 14 h9.6" stroke="#ea580c" stroke-width="1.4" stroke-linecap="round"/></svg>`,
+    iconSize: [36, 48],
+    iconAnchor: [18, 46],
+  })
+}
+
+// (v53) نوع نقطة الركوب/الوجهة — عشان الأيقونة الصح تظهر حسب معناها في
+// كل شاشة: العميل شخص أزرق، المطعم دبوس برتقالي بغطا طبق، وغير كده
+// الدبوس الأخضر/الأحمر زي ما هو (محل، وجهة مشوار، دبوس عنوان).
+export type MapPointKind = 'customer' | 'restaurant' | 'pin'
+
+function pickupIconFor(kind: MapPointKind): L.DivIcon {
+  if (kind === 'customer') return customerIcon()
+  if (kind === 'restaurant') return restaurantIcon()
+  return pinIcon('#16a34a')
+}
+
+function destinationIconFor(kind: MapPointKind): L.DivIcon {
+  if (kind === 'customer') return customerIcon()
+  if (kind === 'restaurant') return restaurantIcon()
+  return pinIcon('#dc2626')
 }
 
 
@@ -86,6 +132,8 @@ function vehicleIcon(vehicleType?: VehicleType): L.DivIcon {
 export default function MapView({
   pickup,
   destination,
+  pickupKind = 'pin',
+  destinationKind = 'pin',
   driver,
   drivers = [],
   pickMode,
@@ -206,7 +254,7 @@ export default function MapView({
     markersRef.current = []
     if (pickup) {
       markersRef.current.push(
-        L.marker([pickup.lat, pickup.lng], { icon: pinIcon('#16a34a') })
+        L.marker([pickup.lat, pickup.lng], { icon: pickupIconFor(pickupKind) })
           .addTo(map)
           .bindPopup(`نقطة الركوب: ${pickup.label}`),
       )
@@ -214,7 +262,7 @@ export default function MapView({
     if (destination) {
       markersRef.current.push(
         L.marker([destination.lat, destination.lng], {
-          icon: pinIcon('#dc2626'),
+          icon: destinationIconFor(destinationKind),
         })
           .addTo(map)
           .bindPopup(`الوجهة: ${destination.label}`),
@@ -234,7 +282,7 @@ export default function MapView({
           .bindPopup(`الكابتن: ${d.label}`),
       )
     })
-  }, [pickup, destination, driver, drivers, driverHeading, driverAsArrow])
+  }, [pickup, destination, pickupKind, destinationKind, driver, drivers, driverHeading, driverAsArrow])
 
   // (v46) إعادة تفعيل المتابعة (إعادة تمركز / بقى متاح) بتصفّر «ركّزت مرة» —
   // لازم يتعلن قبل effect المتابعة عشان يتنفذ قبله في نفس الـ commit.
