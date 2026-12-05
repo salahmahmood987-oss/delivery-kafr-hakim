@@ -283,8 +283,12 @@ export type RestaurantOrderStatus =
   | 'cancelled'
 
 export const RESTAURANT_ORDER_LABELS: Record<RestaurantOrderStatus, string> = {
-  new: 'بيتجهز 👨‍🍳',
-  confirmed: 'بيتجهز 👨‍🍳',
+  // (v49) كل حالة ليها تسمية مميزة — قبل كده new وconfirmed وpreparing
+  // التلاتة كانوا «بيتجهز 👨‍🍳»، فشارة الأدمن كانت بتقول «بيتجهز» لطلب
+  // لسه new، وزرار «التالي» كان بيقول «بيتجهز» برضه، وتنبيه التقديم
+  // كان بيطلع نفس النص مرتين رغم إن الحالة اتقدمت فعلاً.
+  new: 'جديد 🆕',
+  confirmed: 'تم التأكيد ✅',
   preparing: 'بيتجهز 👨‍🍳',
   ready: 'جاهز للتوصيل',
   picked_up: 'الكابتن استلمه 📦',

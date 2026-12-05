@@ -720,6 +720,13 @@ export default function App() {
     vehicleType: myDriverServerDoc?.vehicleType ?? state.driver.vehicleType,
     name: state.driver.name || myDriverServerDoc?.name || '',
   }
+  /** (v49) كود السواق بتاعي — مصدر واحد لكل فلاتر «طلباتي» والحجز
+   *  والتحويل: الكود المشتق من الرقم الموثق (مش كود الملف المحلي اللي
+   *  ممكن يبقى قديم D-1001 لحد ما الترحيل يخلص). قبل كده الفلاتر
+   *  كانت بتقرا state.driver.code، فطلب #2991 (مسند لـ D-1001)
+   *  ظهر كارت فعّال كامل — بزرار «تأكيد الاستلام» — لكابتن رقمه
+   *  01550364689 وهو مش سواقه أصلاً. */
+  const myDriverCode = effectiveDriver.code
   const isSupport =
     !isAdmin &&
     (supportPhones.includes(verifiedDriverPhone) || supportPhones.includes(verifiedPassengerPhone))
@@ -899,8 +906,8 @@ export default function App() {
         // فتبويب المشوار كان بيقول «لسه متحددش» رغم وجود عنوان محفوظ.
         const sa = state.passenger?.savedAddress
         if (sa && sa.lat != null && sa.lng != null) {
-          setDestination({ lat: sa.lat, lng: sa.lng, label: sa.label })
-          setDestLabel(sa.label)
+          setDestination({ lat: sa.lat, lng: sa.lng, label: savedAddressLabel(sa) })
+          setDestLabel(savedAddressLabel(sa))
           setAddrStreet(sa.street)
           setAddrBuilding(sa.building ?? '')
           setAddrApartment(sa.apartment ?? '')
@@ -1041,6 +1048,10 @@ export default function App() {
   // (v26) مسودة شيت العنوان — null = الشيت مقفول. بتتعبى عند الفتح
   // (من العنوان الحالي أو من النقطة الجديدة)، وبتتثبت عند الحفظ.
   const [addrDraft, setAddrDraft] = useState<{ street: string; building: string; apartment: string; floor: string; landmark: string } | null>(null)
+  // (v49) دبوس شيت العنوان — إحداثيات العنوان اللي بيتعدّل (من الخريطة
+  // جوه الشيت)، وبيتحفظ مع العنوان. قبل كده الشيت مكانش فيه خريطة أصلاً.
+  // (من غير label — الدبوس نقطة خام، والتسمية بتتحط عند العرض بس.)
+  const [addrSheetPin, setAddrSheetPin] = useState<{ lat: number; lng: number } | null>(null)
   // (v33) خطوة عنوان التوصيل في شيك-أوت المطعم — بتتفتح لما يدوس «اطلب»:
   // عنوان محفوظ متعلم عليه، أو عنوان جديد (دبوس على الخريطة + يدوي).
   const [foodAddrOpen, setFoodAddrOpen] = useState(false)
@@ -1147,7 +1158,7 @@ export default function App() {
   const [orderChatDraft, setOrderChatDraft] = useState('')
   const [orderChatBusy, setOrderChatBusy] = useState(false)
   const orderChatListRef = useRef<HTMLDivElement | null>(null)
-  // (v28) بلاغاتي أنا بس — عشان زرار «لا أستطيع الاتصال بالعميل» ميتكررش
+  // (v28) بلاغاتي أنا بس — عشان زرار «العميل مش بيرد» ميتكررش
   // لنفس الطلب (الكابتن مبيشوفش بلاغات غيره أصلاً)
   const [myTickets, setMyTickets] = useState<SupportTicket[]>([])
   // (v39) البلاغ المفتوح من «تذاكري» — الدوسة على الكارت بتفتح التفاصيل
@@ -1177,6 +1188,10 @@ export default function App() {
   // الاشتراك/التحميل (لقطة جديدة من السيرفر) بدل العرض القديم.
   const [ordersRefreshKey, setOrdersRefreshKey] = useState(0)
   const [driverRefreshKey, setDriverRefreshKey] = useState(0)
+  // (v49) هل اتقرأ ملف السواق من السيرفر؟ شارة الحالة وسطر اللوحة
+  // ميتعرضوش «متوقف» قبل ما نعرف الحالة الحقيقية — قبل كده الشارة
+  // كانت بتقول «متوقف» على الدخول وبعدين تقلب «متاح» لما البيانات توصل.
+  const [driverProfileLoaded, setDriverProfileLoaded] = useState(false)
   const [supportTicketId, setSupportTicketId] = useState<string | null>(null)
   const [supportChatPhone, setSupportChatPhone] = useState<string | null>(null)
   const [supportReplyDraft, setSupportReplyDraft] = useState('')
@@ -1651,7 +1666,7 @@ export default function App() {
     if (appRole === 'driver') {
       if (myCurrentRide) ids.push(orderChatThreadId('ride', myCurrentRide.orderNo))
       for (const o of state.restaurantOrders) {
-        if (o.driverCode === state.driver.code && [...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(o.status)) ids.push(orderChatThreadId('restaurant', o.id))
+        if (o.driverCode === myDriverCode && [...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(o.status)) ids.push(orderChatThreadId('restaurant', o.id))
       }
     } else if (appRole === 'passenger') {
       if (activeRide && activeRide.driverCode && ['matched', 'driver_arrived', 'on_trip'].includes(activeRide.status)) ids.push(orderChatThreadId('ride', activeRide.orderNo))
@@ -1690,7 +1705,7 @@ export default function App() {
     return () => { unsubs.forEach((u) => u()) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [firebaseEnabled, orderChatThreadKey])
-  // (v28) بلاغاتي أنا بس — عشان زرار «لا أستطيع الاتصال بالعميل» يعرف
+  // (v28) بلاغاتي أنا بس — عشان زرار «العميل مش بيرد» يعرف
   // إن البلاغ اتبعت قبل كده من غير ما يشوف بلاغات غيره
   useEffect(() => {
     if (!firebaseEnabled || !mySupportPhone || appRole === null || !verifiedPhones[appRole]) {
@@ -1989,7 +2004,7 @@ export default function App() {
   // التقييم اللي يديه العميل والخصم اللي يعمله الأدمن يوصلوا لملف السواق على جهازه
   useEffect(() => {
     const code = state.driver.code
-    if (!code || !firebaseEnabled) return
+    if (!code || !firebaseEnabled) { setDriverProfileLoaded(true); return }
     let cancelled = false
     // (v48) ترحيل لمرة واحدة من كود قديم (D-1001 أو هاش v47) للكود الجديد
     // المشتق من رقم الهاتف. بينقل المستند القديم للكود الجديد ويمسح القديم —
@@ -2010,6 +2025,7 @@ export default function App() {
             }
           }
           if (!cancelled) update({ driver: { ...stateRef.current.driver, code: want, phone: e164 } })
+          setDriverProfileLoaded(true)
         })()
         return () => {
           cancelled = true
@@ -2017,6 +2033,7 @@ export default function App() {
       }
     }
     void loadDoc('drivers', code).then((doc) => {
+      setDriverProfileLoaded(true)
       if (cancelled || !doc) return
       const cur = stateRef.current.driver
       // v47: المستند ده لو بتاع رقم تاني (سواق تاني)، متسحبش منه حاجة —
@@ -2168,8 +2185,13 @@ export default function App() {
     // بيعرض «30.0830, 31.1089» بعد الضغطة على الخريطة.
     const ll: LatLng = { lat, lng, label: 'نقطة محددة على الخريطة' }
     if (pickMode === 'pickup') {
-      setPickup(ll)
-      setPickupLabel(ll.label)
+      // (v49) اسم المحل المكتوب مبيتمسحش — الدبوس بيحدد المكان بس.
+      // قبل كده الضغطة على الخريطة كانت بتكتب «نقطة محددة على الخريطة»
+      // فوق اسم المحل اللي العميل كتبه في «طلب خاص».
+      const typed = pickupLabel.trim()
+      const keepLabel = typed && typed !== 'موقعي الحالي' && typed !== 'نقطة محددة على الخريطة' ? typed : ll.label
+      setPickup({ ...ll, label: keepLabel })
+      if (!typed) setPickupLabel(ll.label)
     } else if (pickMode === 'destination') {
       setDestination(ll)
       setDestLabel(ll.label)
@@ -2836,6 +2858,7 @@ export default function App() {
             : ((src?.idCardStatus as DriverProfile['idCardStatus']) ?? 'none'),
       }
       update({ driver })
+      setDriverProfileLoaded(true)
       void saveDoc('drivers', driver.code, driver as unknown as Record<string, unknown>)
       void recordDeviceAndIp('drivers', driver.code)
       // (v40) نفس قاعدة مسار العميل: رقم دعم داخل ككابتن بيهبط في
@@ -3086,7 +3109,7 @@ export default function App() {
     if (state.driver.online) {
       // (v19) لو نازل وهو لسه مستلمش طلب مطعم مسند ليه، الطلب بيرجع للمجموعة
       // عشان كابتن تاني ياخده — اللي استلمه فعلاً (picked_up) بيفضل معاه.
-      const pending = state.restaurantOrders.filter((o) => o.driverCode === state.driver.code && CLAIMABLE_RESTAURANT_STATUSES.includes(o.status))
+      const pending = state.restaurantOrders.filter((o) => o.driverCode === myDriverCode && CLAIMABLE_RESTAURANT_STATUSES.includes(o.status))
       for (const o of pending) void updateRestaurantOrder(o.id, { driverCode: null, driverName: null, driverPhone: null })
       update({ driver: { ...state.driver, online: false } })
       // (v48) حالة «متاح» بتتحفظ على السيرفر — قبل كده كانت محلية بس،
@@ -3154,7 +3177,7 @@ export default function App() {
     // بيورّي التنبيه المناسب بنفسه.
     if (pendingReturnRef.current) return false
     if (firebaseEnabled) {
-      const res = await claimRestaurantOrderTx(o.id, state.driver.code, displayDriverName(state.driver), state.driver.phone)
+      const res = await claimRestaurantOrderTx(o.id, myDriverCode, displayDriverName(effectiveDriver), effectiveDriver.phone)
       if (res.ok) {
         setState((s) => ({
           ...s,
@@ -3196,13 +3219,13 @@ export default function App() {
    *  زي ما هي (الطلب بيرجع للمجموعة غير مسند). */
   async function transferOrder(o: RestaurantOrder, reason: string): Promise<boolean> {
     if (firebaseEnabled) {
-      const res = await transferRestaurantOrderTx(o.id, state.driver.code, reason)
+      const res = await transferRestaurantOrderTx(o.id, myDriverCode, reason)
       if (res.ok) {
         setState((s) => ({
           ...s,
           restaurantOrders: s.restaurantOrders.map((x) =>
             x.id === o.id
-              ? { ...x, driverCode: null, driverName: null, driverPhone: null, transferReason: reason, transferredBy: state.driver.code, transferredAt: Date.now(), transferCount: (x.transferCount ?? 0) + 1, transferReasons: [...(x.transferReasons ?? []), reason], ...(o.status === 'picked_up' ? { status: 'ready' as RestaurantOrderStatus } : {}) }
+              ? { ...x, driverCode: null, driverName: null, driverPhone: null, transferReason: reason, transferredBy: myDriverCode, transferredAt: Date.now(), transferCount: (x.transferCount ?? 0) + 1, transferReasons: [...(x.transferReasons ?? []), reason], ...(o.status === 'picked_up' ? { status: 'ready' as RestaurantOrderStatus } : {}) }
               : x,
           ),
         }))
@@ -3214,7 +3237,7 @@ export default function App() {
       ...s,
       restaurantOrders: s.restaurantOrders.map((x) =>
         x.id === o.id
-          ? { ...x, driverCode: null, driverName: null, driverPhone: null, transferReason: reason, transferredBy: state.driver.code, transferredAt: Date.now(), transferCount: (x.transferCount ?? 0) + 1, transferReasons: [...(x.transferReasons ?? []), reason], ...(o.status === 'picked_up' ? { status: 'ready' as RestaurantOrderStatus } : {}) }
+          ? { ...x, driverCode: null, driverName: null, driverPhone: null, transferReason: reason, transferredBy: myDriverCode, transferredAt: Date.now(), transferCount: (x.transferCount ?? 0) + 1, transferReasons: [...(x.transferReasons ?? []), reason], ...(o.status === 'picked_up' ? { status: 'ready' as RestaurantOrderStatus } : {}) }
           : x,
       ),
     }))
@@ -3276,7 +3299,7 @@ export default function App() {
       showNotice('الطلب ده مش موجود دلوقتي.')
       return
     }
-    if (o.driverCode !== state.driver.code) {
+    if (o.driverCode !== myDriverCode) {
       showNotice('الطلب ده مش مسند ليك دلوقتي.')
       return
     }
@@ -3322,12 +3345,12 @@ export default function App() {
 
   // (v19) طلب مطعم شغال معايا دلوقتي — مسند ليّا ولسه بيتجهز/جاهز، أو
   // استلمته فعلاً وبوصّله. طول ما فيه واحد شغال مفيش إسناد تلقائي جديد.
-  const myActiveRestaurantOrder = state.restaurantOrders.find((o) => o.driverCode === state.driver.code && [...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(o.status))
+  const myActiveRestaurantOrder = state.restaurantOrders.find((o) => o.driverCode === myDriverCode && [...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(o.status))
 
   // (v45) طلب معلّق إرجاعه — اتلغى بعد ما الكابتن استلم الأكل ودفع تمنه
   // كاش، ولسه مرجّعش الأكل للمطعم. طول ما فيه واحد معلّق مفيش إسناد
   // تلقائي جديد ولا حجز يدوي — لازم يرجّع الأكل الأول.
-  const myPendingReturnOrder = state.restaurantOrders.find((o) => o.driverCode === state.driver.code && o.returnRequired === true && !o.returnedAt)
+  const myPendingReturnOrder = state.restaurantOrders.find((o) => o.driverCode === myDriverCode && o.returnRequired === true && !o.returnedAt)
 
   // (v48) مرآة لأحدث إرجاع معلّق — الحجز ممكن يتنده من effect بـ closure
   // قديم (الإسناد التلقائي)، فالـ ref ده بيتحدّث كل render وبيتفحص
@@ -3339,7 +3362,7 @@ export default function App() {
   // قابل للحجز (القايمة التانية مخفية لو وضع الشغل «مشاوير بس»).
   // بيتحكم في إخفاء سطر «مفيش طلبات دلوقتي.» لما يكون فيه طلب مطعم.
   const hasVisibleRestaurantOrder =
-    state.restaurantOrders.some((o) => o.driverCode === state.driver.code && [...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(o.status)) ||
+    state.restaurantOrders.some((o) => o.driverCode === myDriverCode && [...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(o.status)) ||
     !!myPendingReturnOrder ||
     ((state.driver.workMode || 'both') !== 'rides' && state.restaurantOrders.some((o) => o.status === 'ready' && !o.driverCode))
 
@@ -3405,7 +3428,7 @@ export default function App() {
   // للكابتن من اشتراكه — غير كده مكنش هيعرف إن طلبه اتلغى.)
   useEffect(() => {
     if (appRole !== 'driver') return
-    const mineIds = new Set(state.restaurantOrders.filter((o) => o.driverCode === state.driver.code && [...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(o.status)).map((o) => o.id))
+    const mineIds = new Set(state.restaurantOrders.filter((o) => o.driverCode === myDriverCode && [...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(o.status)).map((o) => o.id))
     for (const id of [...myAssignedOrderIdsRef.current]) {
       if (mineIds.has(id)) continue
       const o = state.restaurantOrders.find((x) => x.id === id)
@@ -3423,13 +3446,13 @@ export default function App() {
     }
     for (const id of mineIds) myAssignedOrderIdsRef.current.add(id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appRole, state.restaurantOrders, state.driver.code])
+  }, [appRole, state.restaurantOrders, myDriverCode])
 
   // الصفحة الرئيسية للكابتن (v6) — لوحة داكنة على شبه الديمو: حالة العمل + نوع المركبة + مكسب اليوم + الطلبات
   // مكسب اليوم من رحلات الكابتن نفسه بس (محسوب هنا قبل التعريف لأن حسابات المحفظة بتيجي بعده في الملف)
   const driverToday = (() => {
     const start = periodStartMs('day')
-    const done = state.rides.filter((r) => r.driverCode === state.driver.code && r.status === 'completed' && walletRideTime(r) >= start)
+    const done = state.rides.filter((r) => r.driverCode === myDriverCode && r.status === 'completed' && walletRideTime(r) >= start)
     return {
       count: done.length,
       earnings: done.reduce((s, r) => s + r.fare, 0),
@@ -3902,6 +3925,11 @@ export default function App() {
     return landmark.trim() ? `${base} — جنب ${landmark.trim()}` : base
   }
 
+  /** (v49) عنوان محفوظ للعرض — بيتكوّن من أجزائه كل مرة بدل الاعتماد
+   *  على الـ label المخزّن، عشان لو الـ label قديم (اتحفظ قبل تعديل
+   *  الشارع) الشارع الجديد يبان صح في كل الشاشات. */
+  const savedAddressLabel = (s: SavedAddress): string => cleanAddressLabel(composeAddress(s.street, s.building ?? '', s.apartment ?? '', s.floor ?? '', s.landmark ?? ''))
+
   /** (v26) سطر تفاصيل العنوان للعرض على الكروت — «🏢 عمارة 12، شقة 101،
    *  الدور الأرضي — جنب مزار مول»؛ null لو مفيش أي تفاصيل. */
   const addressDetailsLine = (parts: { building?: string | null; apartment?: string | null; floor?: string | null; landmark?: string | null }): string | null => {
@@ -4075,31 +4103,45 @@ export default function App() {
     // العنوان المحفوظ من غير ما تتكتب في الحقول)، التعديل بيتعبى من
     // العنوان المحفوظ نفسه — قبل كده الشيت كان بيفتح فاضي.
     const editOrSaved = (cur: string, sv: string | null | undefined) => (cur.trim() ? cur : (sv ?? ''))
+    // (v49) وضع «تعديل» بيتعبى من العنوان المحفوظ أولاً — حقول تبويب
+    // المشوار ممكن تبقى قديمة (بتتمسح مع كل كتابة في خانة الوجهة)،
+    // فكانت بترجّع الشارع القديم فوق الجديد.
+    const editSaved = (sv: string | null | undefined, cur: string) =>
+      sv != null && sv.trim() ? sv : editOrSaved(cur, sv)
     setAddrDraft({
       street:
         mode === 'edit'
-          ? editOrSaved(addrStreet, saved?.street)
+          ? editSaved(saved?.street, addrStreet)
           : streetPrefill && streetPrefill.trim()
             ? streetPrefill
             : fromSaved(saved?.street),
-      building: mode === 'edit' ? editOrSaved(addrBuilding, saved?.building) : fromSaved(saved?.building),
-      apartment: mode === 'edit' ? editOrSaved(addrApartment, saved?.apartment) : fromSaved(saved?.apartment),
-      floor: mode === 'edit' ? editOrSaved(addrFloor, saved?.floor) : fromSaved(saved?.floor),
-      landmark: mode === 'edit' ? editOrSaved(addrLandmark, saved?.landmark) : fromSaved(saved?.landmark),
+      building: mode === 'edit' ? editSaved(saved?.building, addrBuilding) : fromSaved(saved?.building),
+      apartment: mode === 'edit' ? editSaved(saved?.apartment, addrApartment) : fromSaved(saved?.apartment),
+      floor: mode === 'edit' ? editSaved(saved?.floor, addrFloor) : fromSaved(saved?.floor),
+      landmark: mode === 'edit' ? editSaved(saved?.landmark, addrLandmark) : fromSaved(saved?.landmark),
     })
+    // (v49) دبوس الشيت — من النقطة الجديدة، وإلا الوجهة الحالية، وإلا
+    // العنوان المحفوظ. العميل يقدر يصححه من الخريطة جوه الشيت نفسه.
+    setAddrSheetPin(at ?? destination ?? (saved?.lat != null && saved?.lng != null ? { lat: saved.lat, lng: saved.lng } : null))
   }
 
   /** (v26) حفظ شيت العنوان — الشارع إجباري. بيكوّن العنوان، ويثبّت
    *  الإحداثيات + التفاصيل، وبيحفظ العنوان في ملف العميل (على السيرفر
-   *  ومحلياً) عشان يتعبى تلقائياً في الطلب الجاي. */
-  function saveAddressSheet() {
+   *  ومحلياً) عشان يتعبى تلقائياً في الطلب الجاي.
+   *  (v49) الإحداثيات من دبوس الشيت نفسه (العميل يقدر يصححه من الخريطة
+   *  جوه الشيت)، والحفظ بيتأكد على السيرفر قبل ما نقول «اتحفظ» — قبل
+   *  كده النجاح كان بيتعرض حتى لو الكتابة موصلتش، والشارع القديم كان
+   *  بيرجع بعد التحديث. */
+  async function saveAddressSheet() {
     if (!addrDraft) return
     const street = addrDraft.street.trim()
     if (!street) {
       showNotice('اكتب اسم الشارع أو المنطقة الأول.')
       return
     }
-    if (!destination) {
+    // (v49) الدبوس هو الأساس للإحداثيات — الوجهة الحالية احتياطي بس.
+    const coords = addrSheetPin ?? destination
+    if (!coords) {
       showNotice('حدد النقطة على الخريطة الأول.')
       return
     }
@@ -4111,21 +4153,30 @@ export default function App() {
       apartment: addrDraft.apartment.trim() || null,
       floor: cleanFloorValue(addrDraft.floor) || null,
       landmark: addrDraft.landmark.trim() || null,
-      lat: destination.lat,
-      lng: destination.lng,
+      lat: coords.lat,
+      lng: coords.lng,
+    }
+    if (state.passenger) {
+      await saveDoc('passengers', state.passenger.phone, { savedAddress: saved })
+      // (v49) تأكيد إن الشارع اتحفظ على السيرفر فعلاً قبل ما نقول «اتحفظ»
+      // ونقفل الشيت — لو القراءة رجعت شارع مختلف، الكتابة موصلتش.
+      const check = await loadDoc('passengers', state.passenger.phone)
+      const stored = check ? normalizeSavedAddress(check.savedAddress) : null
+      if (stored && stored.street !== street) {
+        showNotice('مقدرناش نحفظ العنوان — اتأكد من النت وحاول تاني.')
+        return
+      }
+      update({ passenger: { ...state.passenger, savedAddress: saved } })
     }
     setAddrStreet(street)
     setAddrBuilding(addrDraft.building)
     setAddrApartment(addrDraft.apartment)
     setAddrFloor(addrDraft.floor)
     setAddrLandmark(addrDraft.landmark)
-    setDestination({ ...destination, label: cleanAddressLabel(composed) })
+    setDestination({ lat: coords.lat, lng: coords.lng, label: cleanAddressLabel(composed) })
     setDestLabel(cleanAddressLabel(composed))
     setAddrDraft(null)
-    if (state.passenger) {
-      update({ passenger: { ...state.passenger, savedAddress: saved } })
-      void saveDoc('passengers', state.passenger.phone, { savedAddress: saved })
-    }
+    setAddrSheetPin(null)
     showNotice('عنوانك اتحفظ ✅ — هيتعبى تلقائياً في طلباتك الجاية.')
   }
 
@@ -4134,8 +4185,8 @@ export default function App() {
   function applySavedAddress() {
     const saved = state.passenger?.savedAddress
     if (!saved || saved.lat == null || saved.lng == null) return
-    setDestination({ lat: saved.lat, lng: saved.lng, label: saved.label })
-    setDestLabel(saved.label)
+    setDestination({ lat: saved.lat, lng: saved.lng, label: savedAddressLabel(saved) })
+    setDestLabel(savedAddressLabel(saved))
     setAddrStreet(saved.street)
     setAddrBuilding(saved.building ?? '')
     setAddrApartment(saved.apartment ?? '')
@@ -4180,25 +4231,27 @@ export default function App() {
    *  والمشوار: العنوان المكوَّن + سطر التفاصيل + زرار «تغيير» بيفتح
    *  شيت العنوان. ولو مفيش عنوان: زرار «موقعي الحالي». */
   const deliveryAddressCard = () => {
+    const saved = state.passenger?.savedAddress
+    // (v49) مصدر واحد لعنوان التوصيل في كل التبويبات — العنوان المحفوظ
+    // أولاً (نفس اللي بتعرضه الرئيسية)، والوجهة الحالية احتياطي بس لو
+    // مفيش عنوان محفوظ. قبل كده الكارت ده كان بيعرض الوجهة الحالية
+    // (لقطة تبويب) فكان بيختلف عن الرئيسية.
+    if (saved) {
+      const savedDetails = addressDetailsLine({ building: saved.building, apartment: saved.apartment, floor: saved.floor, landmark: saved.landmark })
+      return (
+        <div className="kh-addr-card">
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <b>📍 عنوان التوصيل</b>
+            <div>{savedAddressLabel(saved)}</div>
+            {savedDetails ? <div className="muted">{savedDetails}</div> : null}
+          </div>
+          <button type="button" className="btn small" onClick={applySavedAddress}>✓ استخدم ده</button>
+          <button type="button" className="btn small soft" onClick={() => openAddressSheet('edit')}>✏️ تغيير</button>
+        </div>
+      )
+    }
     const details = addressDetailsLine({ building: addrBuilding, apartment: addrApartment, floor: addrFloor, landmark: addrLandmark })
     if (!destination) {
-      const saved = state.passenger?.savedAddress
-      // (v36) فيه عنوان محفوظ بس الوجهة لسه متطبقتش — الكارت بيعرضه
-      // وبيعرض زرار استخدامه، بدل «لسه متحددش» اللي كان بيظهر في المنيو
-      // رغم وجود العنوان المحفوظ.
-      if (saved) {
-        const savedDetails = addressDetailsLine({ building: saved.building, apartment: saved.apartment, floor: saved.floor, landmark: saved.landmark })
-        return (
-          <div className="kh-addr-card">
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <b>📍 عنوان التوصيل</b>
-              <div>{cleanAddressLabel(saved.label)}</div>
-              {savedDetails ? <div className="muted">{savedDetails}</div> : null}
-            </div>
-            <button type="button" className="btn small" onClick={applySavedAddress}>✓ استخدم ده</button>
-          </div>
-        )
-      }
       return (
         <div className="kh-addr-card empty">
           <div style={{ flex: 1, minWidth: 0 }}>
@@ -4258,7 +4311,7 @@ export default function App() {
       <div className="kh-addr-card">
         <div style={{ flex: 1, minWidth: 0 }}>
           <b>📍 عنوان التوصيل</b>
-          <div>{cleanAddressLabel(saved.label)}</div>
+          <div>{savedAddressLabel(saved)}</div>
           {details ? <div className="muted">{details}</div> : null}
         </div>
         <button type="button" className="btn small soft" onClick={() => openAddressSheet('edit')}>✏️ تغيير</button>
@@ -4453,7 +4506,7 @@ export default function App() {
               <p className="warn">📍 لازم توصل لمكان العميل الأول — على بعد {distToCustomerM < 1000 ? `${Math.round(distToCustomerM)} متر` : `${distanceKm(driverPos, custPos)} كم`} منك</p>
             )}
             {/* (v28) العميل مش بيرد — بلاغ للدعم مربوط بالطلب، مرة واحدة بس */}
-            <button type="button" className="btn soft" style={{ width: '100%', marginTop: 10 }} onClick={() => void reportCustomerUnreachable({ kind: 'restaurant', orderId: o.id, orderNo: orderDisplayNo(o) })}>📵 لا أستطيع الاتصال بالعميل</button>
+            <button type="button" className="btn soft" style={{ width: '100%', marginTop: 10 }} onClick={() => void reportCustomerUnreachable({ kind: 'restaurant', orderId: o.id, orderNo: orderDisplayNo(o) })}>📵 العميل مش بيرد</button>
           </>
         )}
         {stage === 'claimable' && (
@@ -4552,7 +4605,7 @@ export default function App() {
       {/* (v36) زرار «جرّب صوت التنبيه» جنب سطر الحالة — قبل كده كان سطر
           لوحده تحت، والكابتن مكنش بيلاقيه بسرعة. */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <p className="muted" style={{ flex: 1, margin: 0 }}>{state.driver.online ? '🟢 متاح لقبول الطلبات — بدّل من زرار الحالة فوق الخريطة' : '⚪ مش متاح للعمل — بدّل من زرار الحالة فوق الخريطة'}</p>
+        <p className="muted" style={{ flex: 1, margin: 0 }}>{!driverProfileLoaded ? '⏳ جارٍ تحميل حالة التوفر…' : state.driver.online ? '🟢 متاح لقبول الطلبات — بدّل من زرار الحالة فوق الخريطة' : '⚪ مش متاح للعمل — بدّل من زرار الحالة فوق الخريطة'}</p>
         <button className="btn small" onClick={ring}><IconBell /> جرّب صوت التنبيه</button>
       </div>
       {/* (v19) وضع الشغل الحالي + زرار تغيير — بيفتح نفس قايمة الاختيار */}
@@ -4780,9 +4833,9 @@ export default function App() {
             {/* (v47) في وضع الخريطة الكاملة شارة الحالة وأزرار الخريطة
                 بتختفي — مفيش غير الخريطة واللافتة وكارت العنوان. */}
             {!fullMapMode && (
-            <button type="button" className={`kh-map-pill${state.driver.online ? '' : ' off'}`} onClick={() => void goOnlineToggle()} aria-label={state.driver.online ? 'متاح — دوس عشان تبقى مش متاح' : 'مش متاح — دوس عشان تبقى متاح'}>
+            <button type="button" className={`kh-map-pill${state.driver.online ? '' : ' off'}`} onClick={() => { if (driverProfileLoaded) void goOnlineToggle() }} aria-label={driverProfileLoaded ? (state.driver.online ? 'متاح — دوس عشان تبقى مش متاح' : 'مش متاح — دوس عشان تبقى متاح') : 'جارٍ تحميل الحالة…'}>
               <span className="dot" aria-hidden />
-              <span><small>الحالة</small><b>{state.driver.online ? 'يعمل' : 'متوقف'}</b></span>
+              <span><small>الحالة</small><b>{driverProfileLoaded ? (state.driver.online ? 'يعمل' : 'متوقف') : '…'}</b></span>
             </button>
             )}
             {/* (v22) زرار سماعة الدعم + زرار تحديث الموقع فوق الخريطة */}
@@ -4873,15 +4926,15 @@ export default function App() {
       })()}
       {/* (v22) طلباتي المسندة والمستلمة — شيت أبيض فوق الخريطة زي طلبات.
           بيظهر دايماً حتى لو غيّرت وضعي لمشاوير بس في النص. */}
-      {!fullMapMode && ((state.restaurantOrders.some((o) => o.driverCode === state.driver.code && [...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(o.status))) || state.restaurantOrders.some((o) => o.driverCode === state.driver.code && o.returnRequired === true && !o.returnedAt)) && (
+      {!fullMapMode && ((state.restaurantOrders.some((o) => o.driverCode === myDriverCode && [...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(o.status))) || state.restaurantOrders.some((o) => o.driverCode === myDriverCode && o.returnRequired === true && !o.returnedAt)) && (
         <div className="kh-order-sheets">
           {/* (v48) بطاقة الإرجاع المعلّق أولاً ومتثبّتة — بتفضل باينة على
               طول لحد ما الكابتن يأكد الإرجاع؛ أي طلب جديد بييجي وراها
               ومبيزحّهاش أبداً (دي كانت المشكلة: شيت الطلب الجديد كان
               بياخد مكانها فتختفي من الشاشة). */}
-          {state.restaurantOrders.filter((o) => o.driverCode === state.driver.code && o.returnRequired === true && !o.returnedAt).map((o) => returnOrderCard(o))}
-          {state.restaurantOrders.filter((o) => o.driverCode === state.driver.code && CLAIMABLE_RESTAURANT_STATUSES.includes(o.status)).map((o) => restaurantOrderSheet(o, 'assigned'))}
-          {state.restaurantOrders.filter((o) => o.status === 'picked_up' && o.driverCode === state.driver.code).map((o) => restaurantOrderSheet(o, 'pickedUp'))}
+          {state.restaurantOrders.filter((o) => o.driverCode === myDriverCode && o.returnRequired === true && !o.returnedAt).map((o) => returnOrderCard(o))}
+          {state.restaurantOrders.filter((o) => o.driverCode === myDriverCode && CLAIMABLE_RESTAURANT_STATUSES.includes(o.status)).map((o) => restaurantOrderSheet(o, 'assigned'))}
+          {state.restaurantOrders.filter((o) => o.status === 'picked_up' && o.driverCode === myDriverCode).map((o) => restaurantOrderSheet(o, 'pickedUp'))}
         </div>
       )}
       {/* (v47) بطاقة الوصول الجديدة بتتكتم في وضع الخريطة الكاملة —
@@ -4987,7 +5040,7 @@ export default function App() {
           </div>
           {/* (v28) العميل مش بيرد وأنا في الطريق ليه — بلاغ للدعم مربوط بالرحلة، مرة واحدة بس */}
           {myCurrentRide.status === 'on_trip' && (
-            <button type="button" className="btn soft" style={{ width: '100%', marginTop: 10 }} onClick={() => void reportCustomerUnreachable({ kind: 'ride', orderId: myCurrentRide.orderNo, orderNo: myCurrentRide.orderNo })}>📵 لا أستطيع الاتصال بالعميل</button>
+            <button type="button" className="btn soft" style={{ width: '100%', marginTop: 10 }} onClick={() => void reportCustomerUnreachable({ kind: 'ride', orderId: myCurrentRide.orderNo, orderNo: myCurrentRide.orderNo })}>📵 العميل مش بيرد</button>
           )}
           {cancelTarget === myCurrentRide.orderNo && (
             <div className="box">
@@ -5114,6 +5167,20 @@ export default function App() {
     </div>
   )
 
+  /** (v49) مطاعم التطبيق كمصدر اقتراحات لخانة «هتجيب منين؟» — Nominatim
+   *  ميعرفش مطاعمنا، فكتابة «كشري ابو اسلام» كانت بترجع «مفيش نتائج». */
+  const restaurantMatchesFor = (q: string): PlaceSuggestion[] => {
+    const needle = q.trim().toLowerCase()
+    if (needle.length < 3) return []
+    return state.restaurants
+      .filter((r) => r.approved && r.lat != null && r.lng != null && r.name.toLowerCase().includes(needle))
+      .map((r) => ({ label: r.name, lat: r.lat as number, lng: r.lng as number }))
+  }
+  const mergePlaceSuggestions = (local: PlaceSuggestion[], remote: PlaceSuggestion[]): PlaceSuggestion[] => [
+    ...local,
+    ...remote.filter((s) => !local.some((m) => m.label === s.label)),
+  ]
+
   // اقتراحات العناوين أثناء الكتابة — بعد 500ms من آخر حرف (من غير ما نضرب السيرفر مع كل حرف)
   // (v35) كل حقل ليه كنترولر إلغاء وحالة تحميل/فراغ لوحده — الكنترولر
   // المشترك كان بيخلي كتابة الوجهة تلغي بحث الركوب (والعكس)، فمكنش
@@ -5122,6 +5189,10 @@ export default function App() {
   useEffect(() => {
     const q = pickupLabel.trim()
     if (q.length < 3 || (pickup && pickup.label === q)) { resetPickupSugg(); return }
+    // (v49) مطاعم التطبيق بتظهر فوراً من غير ما نستنى Nominatim.
+    const restMatches = restaurantMatchesFor(q)
+    setPickupSugg(restMatches)
+    setPickupSuggEmpty(false)
     const t = setTimeout(() => {
       pickupAbortRef.current?.abort()
       const ctrl = new AbortController()
@@ -5130,16 +5201,18 @@ export default function App() {
       setPickupSuggEmpty(false)
       void searchPlaces(q, ctrl.signal).then((res) => {
         if (ctrl.signal.aborted) return
-        setPickupSugg(res)
+        const merged = mergePlaceSuggestions(restMatches, res)
+        setPickupSugg(merged)
         setPickupSuggLoading(false)
-        setPickupSuggEmpty(res.length === 0)
+        setPickupSuggEmpty(merged.length === 0)
       }).catch(() => {
         if (ctrl.signal.aborted) return
         setPickupSuggLoading(false)
+        setPickupSuggEmpty(restMatches.length === 0)
       })
     }, 500)
     return () => clearTimeout(t)
-  }, [pickupLabel])
+  }, [pickupLabel, state.restaurants])
   useEffect(() => {
     const q = destLabel.trim()
     if (q.length < 3 || (destination && destination.label === q)) { resetDestSugg(); return }
@@ -5171,6 +5244,9 @@ export default function App() {
     const list = which === 'pickup' ? pickupSugg : destSugg
     const loading = which === 'pickup' ? pickupSuggLoading : destSuggLoading
     if (label.length < 3 || (place && place.label === label) || list.length > 0 || loading) return
+    // (v49) مطاعم التطبيق بتظهر فوراً على الفوكس — قبل ما نستنى Nominatim.
+    const restMatches = which === 'pickup' ? restaurantMatchesFor(label) : []
+    if (which === 'pickup' && restMatches.length > 0) setPickupSugg(restMatches)
     const ctrl = new AbortController()
     if (which === 'pickup') {
       pickupAbortRef.current?.abort()
@@ -5185,11 +5261,11 @@ export default function App() {
     }
     void searchPlaces(label, ctrl.signal).then((res) => {
       if (ctrl.signal.aborted) return
-      if (which === 'pickup') { setPickupSugg(res); setPickupSuggLoading(false); setPickupSuggEmpty(res.length === 0) }
+      if (which === 'pickup') { const merged = mergePlaceSuggestions(restMatches, res); setPickupSugg(merged); setPickupSuggLoading(false); setPickupSuggEmpty(merged.length === 0) }
       else { setDestSugg(res); setDestSuggLoading(false); setDestSuggEmpty(res.length === 0) }
     }).catch(() => {
       if (ctrl.signal.aborted) return
-      if (which === 'pickup') setPickupSuggLoading(false)
+      if (which === 'pickup') { setPickupSuggLoading(false); setPickupSuggEmpty(restMatches.length === 0) }
       else setDestSuggLoading(false)
     })
   }
@@ -5206,8 +5282,8 @@ export default function App() {
       return
     }
     savedAddrAppliedRef.current = true
-    setDestination({ lat: saved.lat, lng: saved.lng, label: saved.label })
-    setDestLabel(saved.label)
+    setDestination({ lat: saved.lat, lng: saved.lng, label: savedAddressLabel(saved) })
+    setDestLabel(savedAddressLabel(saved))
     setAddrStreet(saved.street)
     setAddrBuilding(saved.building ?? '')
     setAddrApartment(saved.apartment ?? '')
@@ -5241,9 +5317,8 @@ export default function App() {
     const list = which === 'pickup' ? pickupSugg : destSugg
     const loading = which === 'pickup' ? pickupSuggLoading : destSuggLoading
     const empty = which === 'pickup' ? pickupSuggEmpty : destSuggEmpty
-    if (loading) return (
-      <div className="suggest-list"><div className="suggest-item">🔍 جارٍ البحث…</div></div>
-    )
+    // (v49) النتائج المتاحة (مطاعم التطبيق) بتظهر فوراً حتى لو بحث
+    // Nominatim لسه شغال — قبل كده صف «جارٍ البحث» كان بيخفيها.
     if (list.length > 0) return (
       <div className="suggest-list">
         {list.map((s) => (
@@ -5251,7 +5326,11 @@ export default function App() {
             <IconPin /> {s.label}
           </button>
         ))}
+        {loading && <div className="suggest-item">🔍 جارٍ البحث…</div>}
       </div>
+    )
+    if (loading) return (
+      <div className="suggest-list"><div className="suggest-item">🔍 جارٍ البحث…</div></div>
     )
     if (empty) return (
       <div className="suggest-list"><div className="suggest-item">مفيش نتائج مطابقة — جرّب اسم أوضح أو حدّد على الخريطة 📍</div></div>
@@ -5628,8 +5707,8 @@ export default function App() {
         showNotice('مفيش عنوان محفوظ — اختار «عنوان جديد».')
         return
       }
-      setDestination({ lat: saved.lat, lng: saved.lng, label: saved.label })
-      setDestLabel(saved.label)
+      setDestination({ lat: saved.lat, lng: saved.lng, label: savedAddressLabel(saved) })
+      setDestLabel(savedAddressLabel(saved))
       setAddrStreet(saved.street)
       setAddrBuilding(saved.building ?? '')
       setAddrApartment(saved.apartment ?? '')
@@ -5670,7 +5749,14 @@ export default function App() {
     setAddrDraft(null)
     if (state.passenger) {
       update({ passenger: { ...state.passenger, savedAddress: saved } })
-      void saveDoc('passengers', state.passenger.phone, { savedAddress: saved })
+      await saveDoc('passengers', state.passenger.phone, { savedAddress: saved })
+      // (v49) تأكيد إن الشارع اتحفظ على السيرفر فعلاً — لو الكتابة
+      // موصلتش، نبّه بدل ما الطلب يكمل بعنوان قديم في الملف.
+      const check = await loadDoc('passengers', state.passenger.phone)
+      const stored = check ? normalizeSavedAddress(check.savedAddress) : null
+      if (stored && stored.street !== street) {
+        showNotice('مقدرناش نحفظ العنوان الجديد — الطلب هيتبعت بالعنوان اللي كتبته، بس حدّث عنوانك المحفوظ تاني من «تغيير».')
+      }
     }
     setFoodAddrOpen(false)
     await placeRestaurantOrder(saved)
@@ -5709,7 +5795,7 @@ export default function App() {
             >
               <div style={{ flex: 1, minWidth: 0 }}>
                 <b>🏠 عنواني المحفوظ {foodAddrChoice === 'saved' ? '✅' : ''}</b>
-                <div>{state.passenger.savedAddress.label}</div>
+                <div>{savedAddressLabel(state.passenger.savedAddress)}</div>
                 {addressDetailsLine({ building: state.passenger.savedAddress.building, apartment: state.passenger.savedAddress.apartment, floor: state.passenger.savedAddress.floor, landmark: state.passenger.savedAddress.landmark }) ? (
                   <div className="muted">{addressDetailsLine({ building: state.passenger.savedAddress.building, apartment: state.passenger.savedAddress.apartment, floor: state.passenger.savedAddress.floor, landmark: state.passenger.savedAddress.landmark })}</div>
                 ) : null}
@@ -6116,6 +6202,24 @@ export default function App() {
           <p>اكتب العنوان بالتفصيل عشان الكابتن يوصل للباب الصح — زي طلبات</p>
         </div>
         <div className="kh-sheet-body">
+          {/* (v49) خريطة الشيت — الدبوس هو مكان العنوان وبيتحفظ معاه.
+              قبل كده الشيت مكانش فيه خريطة، والعميل اللي عنوانه المحفوظ
+              غلط (زي وسط البلد بدل كفر حكيم) مكانش عنده أي طريقة يصلحه. */}
+          <p className="muted">📍 الدبوس هو مكانك — الكابتن هيمشي عليه. دوس على الخريطة أو «موقعي الحالي» لو المكان غلط.</p>
+          <MapView
+            height="28vh"
+            pickup={customerLoc ? { ...customerLoc, label: 'أنت' } : null}
+            destination={addrSheetPin ? { ...addrSheetPin, label: 'عنوان التوصيل' } : null}
+            driver={null}
+            pickMode="destination"
+            onPick={(lat, lng) => setAddrSheetPin({ lat, lng })}
+          />
+          <div className="row">
+            <button type="button" className="btn small" onClick={() => { navigator.geolocation?.getCurrentPosition((pos) => setAddrSheetPin({ lat: pos.coords.latitude, lng: pos.coords.longitude }), () => showNotice('مش قادر أوصل للـ GPS — حدد الدبوس على الخريطة.'), { enableHighAccuracy: true }) }}>
+              <IconPin /> موقعي الحالي
+            </button>
+            {addrSheetPin ? <span className="muted">✅ الدبوس متحدد</span> : <span className="warn">⚠️ لازم تحدد الدبوس على الخريطة الأول</span>}
+          </div>
           <div>
             <label>العنوان / الشارع *</label>
             <input placeholder="مثال: الشيخ زايد، الحي ال16، المجاورة ال2" value={addrDraft.street} onChange={(e) => setAddrDraft({ ...addrDraft, street: e.target.value })} />
@@ -6468,6 +6572,7 @@ export default function App() {
     <>
       {activeRide ? (
         <>
+          {passengerHeader}
           <div className="map-hero-full">
             <MapView
               height="46vh"
@@ -6562,6 +6667,7 @@ export default function App() {
               </div>
             )}
           </div>
+          {passengerBottomNav}
         </>
       ) : (
         <>
@@ -6832,18 +6938,23 @@ export default function App() {
   // ومفيش رحلة لسواق تاني تظهر هنا أبداً.
   const walletStart = periodStartMs(walletPeriod)
   const walletMyRides = state.rides
-    .filter((r) => r.driverCode === state.driver.code && (r.status === 'completed' || r.status === 'cancelled'))
+    .filter((r) => r.driverCode === myDriverCode && (r.status === 'completed' || r.status === 'cancelled'))
     .filter((r) => walletRideTime(r) >= walletStart)
     .sort((a, b) => walletRideTime(b) - walletRideTime(a))
   const walletCompleted = walletMyRides.filter((r) => r.status === 'completed')
   const walletCancelled = walletMyRides.filter((r) => r.status === 'cancelled')
   // المكسب = مجموع أجرة الرحلات المكتملة بس — الملغاة مكسبها صفر ومبتدخلش هنا
   const walletEarnings = walletCompleted.reduce((s, r) => s + r.fare, 0)
-  // العمولة = مجموع 5% لكل رحلة مكتملة لوحدها — نفس تقريب الخصم اللي بيتسجل
+  // العمولة = مجموع نسبة الأدمن المخزنة لكل رحلة مكتملة لوحدها — نفس تقريب الخصم اللي بيتسجل
   // على السيرفر عند إنهاء الرحلة (commissionFor)، فالرقم المعروض مطابق للمديونية
   const walletCommission = walletCompleted.reduce((s, r) => s + commissionFor(r.fare, state.admin.rideCommissionRate), 0)
   const walletNet = Math.round((walletEarnings - walletCommission) * 100) / 100
   const walletShown = walletFilter === 'completed' ? walletCompleted : walletFilter === 'cancelled' ? walletCancelled : walletMyRides
+
+  // (v49) نسبة العمولة المعروضة من إعدادات الأدمن المخزنة (settings/admin)
+  // مش رقم ثابت — المال نفسه كان بيتحسب بيها أصلاً (commissionFor)، بس
+  // التسميات كانت مكتوبة «5%» يدوياً وهي 10% فعلاً على السيرفر.
+  const rideRatePct = Math.round(state.admin.rideCommissionRate * 100)
 
   const walletView = (
     <div className="card">
@@ -6863,17 +6974,17 @@ export default function App() {
       <div className="wallet-hero">
         <div className="wallet-hero-label">{`مكسبك ${walletPeriod === 'day' ? 'النهارده' : walletPeriod === 'week' ? 'الأسبوع ده' : 'الشهر ده'}`}</div>
         <div className="wallet-hero-value">{money(walletEarnings)}</div>
-        <div className="wallet-hero-net">صافي مكسبك بعد العمولة (5%):{' '}<b>{money(walletNet)}</b></div>
+        <div className="wallet-hero-net">صافي مكسبك بعد العمولة ({rideRatePct}%):{' '}<b>{money(walletNet)}</b></div>
       </div>
       <div className="grid wallet-stats">
         <div className="stat-card"><div className="stat-num">{effectiveDriver.vehicleType === 'motorcycle' ? '🏍️' : '🛺'} {walletCompleted.length}</div><div className="stat-label">رحلة مكتملة</div></div>
-        <div className="stat-card"><div className="stat-num">💸 {money(walletCommission)}</div><div className="stat-label">عمولة 5%</div></div>
+        <div className="stat-card"><div className="stat-num">💸 {money(walletCommission)}</div><div className="stat-label">عمولة {rideRatePct}%</div></div>
         <div className="stat-card"><div className="stat-num">❌ {walletCancelled.length}</div><div className="stat-label">رحلة ملغاة (0 ج.م)</div></div>
         <div className="stat-card"><div className="stat-num">💰 {money(state.driver.totalPaid)}</div><div className="stat-label">إجمالي ما سددته</div></div>
       </div>
       <p>المديونية الحالية:{' '}<b>{money(state.driver.debt)}</b>{' '}من حد أقصى{' '}{money(MAX_DEBT_EGP)}</p>
       <div className="progress"><div className="progress-fill" style={{ width: `${Math.min(100, (state.driver.debt / MAX_DEBT_EGP) * 100)}%` }} /></div>
-      <p>رصيدك في المحفظة:{' '}<b style={{ color: 'var(--green)' }}>{money(state.driver.balance ?? 0)}</b>{' '}— لو حوّلت أكتر من مديونيتك الزيادة بتتحفظ هنا، وعمولات الرحلات الجاية (5%) بتتخصم من الرصيد ده الأول قبل ما تتسجل مديونية.</p>
+      <p>رصيدك في المحفظة:{' '}<b style={{ color: 'var(--green)' }}>{money(state.driver.balance ?? 0)}</b>{' '}— لو حوّلت أكتر من مديونيتك الزيادة بتتحفظ هنا، وعمولات الرحلات الجاية ({rideRatePct}%) بتتخصم من الرصيد ده الأول قبل ما تتسجل مديونية.</p>
       {isDebtBlocked(state.driver.debt) && <p className="warn">⛔ وصلت للحد الأقصى — مش هتستقبل رحلات جديدة لحد ما تسدد.</p>}
       <div className="kh-sec-head"><h3>حوّل للإدارة</h3></div>
       <p>محفظة الإدارة: <b>{state.admin.walletNumber || 'لم يحددها الأدمن بعد'}</b>{state.admin.walletName ? ` (${state.admin.walletName})` : ''}</p>
@@ -6908,8 +7019,8 @@ export default function App() {
         </div>
       ))}
       <div className="kh-sec-head"><h3>طلباتي</h3></div>
-      {state.payments.filter((p) => p.driverCode === state.driver.code).length === 0 && <p className="muted">مفيش طلبات تحويل لسه.</p>}
-      {state.payments.filter((p) => p.driverCode === state.driver.code).map((p) => (
+      {state.payments.filter((p) => p.driverCode === myDriverCode).length === 0 && <p className="muted">مفيش طلبات تحويل لسه.</p>}
+      {state.payments.filter((p) => p.driverCode === myDriverCode).map((p) => (
         <div key={p.id} className="kh-order-card">
           <span className="kh-ord-ic">💸</span>
           <div className="kh-ord-info">
@@ -7221,7 +7332,7 @@ export default function App() {
   // طلب حالي (مشوار نشط أو أوردر مطعم نشط). البلاغات شغالة دايماً من غير قيد.
   const myPassengerActiveRestaurantOrders = state.restaurantOrders.filter((o) => passengerPhone !== null && o.customerPhone === passengerPhone && ['new', 'confirmed', 'preparing', 'ready', 'picked_up'].includes(o.status))
   const hasCurrentOrder = appRole === 'driver'
-    ? (!!myCurrentRide || !!myActiveRestaurantOrder || state.rides.some((r) => r.driverCode === state.driver.code && ['searching', 'matched', 'driver_arrived', 'on_trip'].includes(r.status)))
+    ? (!!myCurrentRide || !!myActiveRestaurantOrder || state.rides.some((r) => r.driverCode === myDriverCode && ['searching', 'matched', 'driver_arrived', 'on_trip'].includes(r.status)))
     : (!!activeRide || myPassengerActiveRestaurantOrders.length > 0)
 
   /** سطر واحد لطلب في قوايم الدعم — مشوار أو أوردر مطعم */
@@ -7325,7 +7436,7 @@ export default function App() {
     }
   }
 
-  /** (v28) زرار «لا أستطيع الاتصال بالعميل» — بلاغ «العميل مش بيرد» مربوط
+  /** (v28) زرار «العميل مش بيرد» — بلاغ «العميل مش بيرد» مربوط
    *  بالطلب، مرة واحدة بس: لو بلاغ مفتوح لنفس الطلب والمشكلة موجود أصلاً
    *  بيقول «تم الإبلاغ قبل كده» من غير بلاغ مكرر. */
   async function reportCustomerUnreachable(order: { kind: 'ride' | 'restaurant'; orderId: string; orderNo: string }) {
@@ -8223,7 +8334,11 @@ export default function App() {
    *  الشغل الطبيعي: جديد ← مؤكد ← بيتجهز ← جاهز ← اتستلم ← اتوصّل. */
   async function adminAdvanceOrder(o: RestaurantOrder) {
     const next: Record<string, RestaurantOrderStatus> = { new: 'confirmed', confirmed: 'preparing', preparing: 'ready', ready: 'picked_up', picked_up: 'delivered' }
-    const ns = next[o.status]
+    // (v49) الحالة من أحدث نسخة في state مش من الـ o اللي جاي من الصف —
+    // قبل كده الدوسة التانية كانت بتقرا حالة قديمة، فالتنبيه كان بيطلع
+    // نفس النص مرتين رغم إن الحالة اتقدمت فعلاً.
+    const latest = stateRef.current.restaurantOrders.find((x) => x.id === o.id) ?? o
+    const ns = next[latest.status]
     if (!ns || adminOrderBusy) return
     setAdminOrderBusy(o.id)
     try {
@@ -8824,6 +8939,8 @@ export default function App() {
       {devTools && (
       <button className="btn danger" onClick={() => void (async () => { if (!devToolsEnabled()) return; const ok = await askConfirm({ title: 'مسح البيانات التجريبية؟', message: 'متأكد؟ هيمسح كل البيانات المحلية التجريبية.', confirmLabel: 'امسحها', danger: true }); if (ok) { update(defaultState()); setCart({}); setPromoApplied(null); setPromoInput(''); setPromoMsg(''); clearAllPersistedCarts() } })()}><IconTrash /> مسح البيانات التجريبية</button>
       )}
+      {/* (v49) تذييل الإصدار — اللوحة بتغطي الشاشة كلها ومكانش فيها إصدار. */}
+      <p className="muted" style={{ textAlign: 'center', marginTop: 16 }}>اطلبنا — الإصدار {APP_VERSION}</p>
       </>)}
     </div>
   )
