@@ -556,6 +556,64 @@ function sameIdentityPhones(prev: Record<string, string>, role: 'passenger' | 'd
   return next
 }
 
+/** (v43) السلة المحفوظة على الجهاز — عشان السلة متضيعش لو الصفحة
+ *  اتحدّثت أو التطبيق اتقفل واتفتح. بتتحفظ الأصناف (صنف → كمية) +
+ *  الكود المطبق، في مفتاح منفصل لكل رقم عميل (E.164) عشان سلة عميل
+ *  متظهرش لعميل تاني على نفس الجهاز ومتتمسحش بدخوله. القيم بتتنضّف
+ *  عند القراءة (كميات صحيحة موجبة بس) وأي ملف بايظ بيتجاهل وبيبدأ
+ *  من فاضي. مفيش بيانات قديمة للترحيل — دي أول نسخة بتحفظ السلة. */
+const CART_STORAGE_KEY_PREFIX = 'deliverykafrhakim-cart:'
+interface PersistedCart { v: 1; items: Record<string, number>; promoCode: string | null }
+function cartKeyFor(phone: string): string {
+  return `${CART_STORAGE_KEY_PREFIX}${phone}`
+}
+function loadPersistedCart(phone: string | null): PersistedCart {
+  const empty: PersistedCart = { v: 1, items: {}, promoCode: null }
+  if (!phone) return empty
+  try {
+    const raw = localStorage.getItem(cartKeyFor(phone))
+    if (!raw) return empty
+    const parsed = JSON.parse(raw) as Partial<PersistedCart>
+    const items: Record<string, number> = {}
+    if (parsed.items && typeof parsed.items === 'object') {
+      for (const [id, q] of Object.entries(parsed.items)) {
+        const qty = Math.floor(Number(q))
+        if (id && Number.isFinite(qty) && qty > 0) items[id] = Math.min(qty, 99)
+      }
+    }
+    const promoCode = typeof parsed.promoCode === 'string' && parsed.promoCode.trim()
+      ? parsed.promoCode.trim().toUpperCase()
+      : null
+    return { v: 1, items, promoCode }
+  } catch {
+    return empty
+  }
+}
+function savePersistedCart(phone: string, c: PersistedCart) {
+  try {
+    localStorage.setItem(cartKeyFor(phone), JSON.stringify(c))
+  } catch {
+    // بعض المتصفحات الداخلية تحظر التخزين — نكمل بدون حفظ
+  }
+}
+function clearPersistedCart(phone: string | null) {
+  try {
+    if (phone) localStorage.removeItem(cartKeyFor(phone))
+  } catch {
+    // تجاهل
+  }
+}
+function clearAllPersistedCarts() {
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i)
+      if (k && k.startsWith(CART_STORAGE_KEY_PREFIX)) localStorage.removeItem(k)
+    }
+  } catch {
+    // تجاهل
+  }
+}
+
 export default function App() {
   const [state, setState] = useState<AppState>(() => loadState())
   const [role, setRole] = useState<Role>(() => {
@@ -4829,6 +4887,114 @@ export default function App() {
     setCart({ ...cart, [m.id]: (cart[m.id] ?? 0) + 1 })
   }
 
+  // (v43) السلة المحفوظة — 3 حاجات:
+  // (أ) استرجاع السلة عند الدخول: السلة بتترجع من التخزين المحلي بس
+  // لما الرقم الموثّق كعميل يبقى نفس رقم صاحب السلة — لو رقم تاني
+  // دخل على نفس الجهاز (أو اتعمل خروج) السلة اللي في الذاكرة بتتفضّى
+  // فوراً، والنسخة المحفوظة بتفضل لصاحبها لفتحته الجاية. الاستعادة
+  // بتستنى لحد ما الرقم يتعرف؛ وcartItems أصلاً مشتقة من المنيو الحي
+  // (اللي بييجي من الاشتراك بعد الفتح)، فمفيش وميض بأصناف قديمة.
+  // (ب) إعادة التحقق من الكود المحفوظ بعد ما المنيو يتحمّل — بنفس
+  // فحص زرار «تطبيق» بالظبط (موجود؟ مفعّل؟ منتهي؟ خلص؟ اتاخد على
+  // الجهاز ده؟ أول طلب؟). لو مبقاش صالح بنشيله وبننبّه، والأصناف
+  // زي ما هي. لو المنيو متحملش (أوفلاين) مبنفحصش أصلاً — الكود
+  // بيفضل محفوظ للفتحة الجاية بدل ما يتشال ظلم بسبب الشبكة.
+  // (ج) حفظ السلة عند كل تغيير — من غير ما نكتب فوق سلة محفوظة
+  // لصاحبها لما مفيش رقم موثّق (خروج)، ومن غير ما نمسح الكود
+  // المعلّق قبل ما يتعاد التحقق منه.
+  const cartOwnerRef = useRef<string | null>(null)
+  const cartPersistReadyRef = useRef(false)
+  const promoRestoreRef = useRef<string | null>(null)
+  const promoRestoreTriedRef = useRef(false)
+  useEffect(() => {
+    const phone = toE164Phone(verifiedPhones.passenger ?? '') ?? null
+    if (!phone) {
+      // خروج أو دخول ككابتن بس: السلة اللي في الذاكرة بتتفضّى عشان
+      // اللي يدخل بعد كده ميشوفش سلة اللي قبله — والنسخة المحفوظة
+      // بتفضل في مفتاح رقم صاحبها لفتحته الجاية.
+      setCart({})
+      setPromoApplied(null)
+      setPromoInput('')
+      setPromoMsg('')
+      cartOwnerRef.current = null
+      cartPersistReadyRef.current = false
+      promoRestoreRef.current = null
+      promoRestoreTriedRef.current = false
+      return
+    }
+    if (cartOwnerRef.current !== phone) {
+      cartOwnerRef.current = phone
+      const stored = loadPersistedCart(phone)
+      if (Object.keys(stored.items).length > 0) {
+        setCart(stored.items)
+        promoRestoreRef.current = stored.promoCode
+        promoRestoreTriedRef.current = false
+        if (stored.promoCode) setPromoInput(stored.promoCode)
+      } else {
+        setCart({})
+        promoRestoreRef.current = null
+        promoRestoreTriedRef.current = false
+        setPromoApplied(null)
+        setPromoInput('')
+        setPromoMsg('')
+      }
+    }
+    cartPersistReadyRef.current = true
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [verifiedPhones.passenger])
+  useEffect(() => {
+    const code = promoRestoreRef.current
+    if (!code || promoRestoreTriedRef.current) return
+    if (promoApplied?.code === code) {
+      promoRestoreRef.current = null
+      promoRestoreTriedRef.current = true
+      return
+    }
+    const phone = state.passenger?.phone ?? verifiedPhones.passenger
+    if (!phone) return
+    // المنيو لسه متحملش (القوائم بتيجي من الاشتراكات الحية مش من
+    // التخزين) — قيمة الخصم هتتحسب صفر لو فحصنا دلوقتي، فنستنى.
+    if (state.menuItems.length === 0) return
+    // الأصناف المحفوظة مش موجودة في المنيو الحالي (اتمسحت/اتوقفت) —
+    // السلة فعلياً فاضية؛ نستنى يمكن المنيو يتحدّث، والكود بيفضل محفوظ.
+    if (cartItems.length === 0) return
+    promoRestoreTriedRef.current = true
+    const phoneE164 = toE164Phone(phone) ?? phone
+    void (async () => {
+      try {
+        const deviceId = await getDeviceId()
+        const res = await validatePromoCode(code, deviceId, phoneE164, cartFoodTotal)
+        promoRestoreRef.current = null
+        if (res.ok) {
+          setPromoApplied({ code: res.code.id, discountPct: res.code.discountPct, maxDiscountEgp: res.code.maxDiscountEgp })
+          setPromoInput(res.code.id)
+          setPromoMsg(`تمام ✅ خصم ${money(res.discountEgp)} بالكود ${res.code.id} — هيتخصم من تمن الأكل.`)
+        } else {
+          setPromoApplied(null)
+          showNotice(`الكود ${code} مبقاش صالح (${promoRejectMessage(res.reason)}) — اتشال من السلة، والأصناف زي ما هي.`)
+        }
+      } catch {
+        // فشل الشبكة/القراءة: منشيلش الكود — هيفضل محفوظ ويتعاد
+        // التحقق منه لما المنيو يتحدّث أو في الفتحة الجاية.
+        promoRestoreTriedRef.current = false
+      }
+    })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.passenger?.phone, state.menuItems.length, cartFoodTotal, cartItems.length, promoApplied])
+  useEffect(() => {
+    if (!cartPersistReadyRef.current) return
+    const phone = toE164Phone(state.passenger?.phone ?? '') ?? toE164Phone(verifiedPhones.passenger ?? '') ?? null
+    // من غير رقم موثّق منكتبش حاجة — عشان مسح السلة من الذاكرة عند
+    // الخروج ميمسحش النسخة المحفوظة لصاحبها.
+    if (!phone) return
+    const promoCode = promoApplied?.code ?? promoRestoreRef.current
+    if (Object.keys(cart).length === 0 && !promoCode) {
+      clearPersistedCart(phone)
+      return
+    }
+    savePersistedCart(phone, { v: 1, items: cart, promoCode })
+  }, [cart, promoApplied, state.passenger?.phone, verifiedPhones.passenger])
+
   // مزامنة طلبات المطاعم — الأدمن يشوف الكل، العميل يشوف طلباته + طلبات
   // مطاعمه (لو صاحب مطعم)، وكابتن الموتوسيكل يشوف الجاهزة للتوصيل
   useEffect(() => {
@@ -8127,7 +8293,7 @@ export default function App() {
           فحص تاني جوه الـ handler — الزرار مينفعش يظهر ولا يتنفذ
           من غير البوابة في أي مسار رسم. */}
       {devTools && (
-      <button className="btn danger" onClick={() => void (async () => { if (!devToolsEnabled()) return; const ok = await askConfirm({ title: 'مسح البيانات التجريبية؟', message: 'متأكد؟ هيمسح كل البيانات المحلية التجريبية.', confirmLabel: 'امسحها', danger: true }); if (ok) update(defaultState()) })()}><IconTrash /> مسح البيانات التجريبية</button>
+      <button className="btn danger" onClick={() => void (async () => { if (!devToolsEnabled()) return; const ok = await askConfirm({ title: 'مسح البيانات التجريبية؟', message: 'متأكد؟ هيمسح كل البيانات المحلية التجريبية.', confirmLabel: 'امسحها', danger: true }); if (ok) { update(defaultState()); setCart({}); setPromoApplied(null); setPromoInput(''); setPromoMsg(''); clearAllPersistedCarts() } })()}><IconTrash /> مسح البيانات التجريبية</button>
       )}
       </>)}
     </div>
