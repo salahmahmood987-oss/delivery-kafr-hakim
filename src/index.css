@@ -470,7 +470,10 @@ textarea:focus { outline: none; border-color: var(--navy); box-shadow: 0 0 0 3px
    white-space: nowrap) + شريط تمرير رفيع باين — قبل كده «المزيد»
    كان بيتقصّ عند حافة الشاشة على موبايلات ضيقة ومفيش أي علامة
    إن الصف بيتمرّر. */
-.kh-admin-tabs { display: flex; gap: 6px; overflow-x: auto; padding: 4px 0 12px; scrollbar-width: thin; }
+/* (v40) صف التبويبات بيلف لسطر تاني بدل ما يقصّ آخر تبويب —
+   قبل كده «المزيد» كان بيبان «المزي…» في العرض الافتراضي لحد ما
+   المستخدم يكتشف التمرير الأفقي. */
+.kh-admin-tabs { display: flex; gap: 6px; overflow-x: auto; padding: 4px 0 12px; scrollbar-width: thin; flex-wrap: wrap; }
 .kh-admin-tabs::-webkit-scrollbar { height: 4px; }
 .kh-admin-tabs::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
 .kh-admin-tabs button { flex: 0 0 auto; white-space: nowrap; padding: 8px 14px; border-radius: 12px; border: none; background: #1e293b; color: #94a3b8; font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
