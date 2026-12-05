@@ -1066,7 +1066,7 @@ export default function App() {
   const navReroutePrevPosRef = useRef<{ lat: number; lng: number } | null>(null)
   // (v46) متابعة خريطة الكابتن لموقعه + إعادة التمركز: mapFollow = الخريطة
   // مركّزة عليه؛ mapFollowKey بيتغيّر مع كل تفعيل جديد (إعادة تمركز /
-  // بقى متاح)؛ captainMapRef = نسخة Leaflet للتحكم المباشر.
+  // بقى متاح)؛ captainMapRef = مقبض MapView للتحكم المباشر.
   const [mapFollow, setMapFollow] = useState(false)
   const [mapFollowKey, setMapFollowKey] = useState(0)
   const captainMapRef = useRef<{ setView: (latlng: [number, number], zoom: number) => void; getZoom: () => number; invalidateSize: () => void } | null>(null)
@@ -3872,7 +3872,7 @@ export default function App() {
   }, [state.restaurants, state.restaurantOrders, state.rides])
 
   // (v58) الخريطة ورا شيت الطلب النشط كانت بتفضل رمادية >12 ثانية
-  // لحد تفاعل إضافي (تدقيق v57) — Leaflet مبيعرفش إن التخطيط اتغيّر
+  // لحد تفاعل إضافي (تدقيق v57) — محرك الخريطة مبيعرفش إن التخطيط اتغيّر
   // لما الشيت يتفتح، فالبلاطات مبتترسمش. invalidateSize بعد ما
   // التخطيط يستقر (150ms) كل ما الشيتات الظاهرة أو وضع الخريطة
   // الكاملة يتغيّروا.

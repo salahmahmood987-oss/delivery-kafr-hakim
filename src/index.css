@@ -148,7 +148,7 @@ label { font-weight: 700; font-size: 14px; }
 .phone-chip .ic { width: 15px; height: 15px; }
 .map-box { border: 2px solid #fff; outline: 1px solid var(--line); margin: 10px 0; border-radius: 20px; overflow: hidden; box-shadow: 0 1px 0 rgba(255,255,255,.9) inset, 0 20px 40px rgba(15, 23, 42, 0.18), 0 6px 14px rgba(15, 23, 42, 0.12); }
 /* (v59) زرار تبديل طبقة الخريطة (شوارع/قمر صناعي) — فوق يسار الخريطة
-   تحت أزرار زوم Leaflet (الزوم ~66px + هامش 10px). */
+   تحت أزرار الزوم (الزوم ~66px + هامش 10px). */
 .kh-basemap-toggle { position: absolute; top: 84px; left: 10px; z-index: 600; background: #fff; color: #0f172a; border: none; border-radius: 999px; padding: 7px 12px; font-size: 13px; font-weight: 800; font-family: inherit; cursor: pointer; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.35); }
 .footer { text-align: center; color: var(--muted); font-size: 13px; }
 .toktok-pin { background: transparent; border: none; }

@@ -1,6 +1,1 @@
-{
-  "version": 60,
-  "apk": "delivery-kafr-hakim-latest.apk",
-  "sha256": "338516a44eff7aa8b173799810ac8eacaf134ab352a2a503d23ceb164452ec7d",
-  "notes": "التطبيق بقى يعرف إنك وصلت للعميل، ومصاريف التوصيل بقت في مكسبك اليومي."
-}
+{"apkUrl": "https://raw.githubusercontent.com/salahmahmood987-oss/delivery-kafr-hakim/main/delivery-kafr-hakim-latest.apk", "notes": "الشات بيفتح على طول من إلغاء الطلب + إخفاء زر الإلغاء بعد الاستلام ✅", "sha256": "49b4f0dac28965ec05b9db3f4511e8a75997f74076168c3dfbf355186002b5a6", "version": 54}
