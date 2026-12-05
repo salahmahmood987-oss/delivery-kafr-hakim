@@ -1,1 +1,6 @@
-{"apkUrl": "https://raw.githubusercontent.com/salahmahmood987-oss/delivery-kafr-hakim/main/delivery-kafr-hakim-latest.apk", "notes": "الشات بيفتح على طول من إلغاء الطلب + إخفاء زر الإلغاء بعد الاستلام ✅", "sha256": "49b4f0dac28965ec05b9db3f4511e8a75997f74076168c3dfbf355186002b5a6", "version": 54}
+{
+  "version": 58,
+  "apk": "delivery-kafr-hakim-latest.apk",
+  "sha256": "140f0187400dc6446028ac1cc5c6a92c8de03fe6b3af6cc86f72e326ef6c8b67",
+  "notes": "المناطق الحمراء بقت للطلبات المستنية بس، وزر خريطة جديد في كونسول الدعم."
+}
