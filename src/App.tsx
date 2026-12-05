@@ -972,6 +972,15 @@ export default function App() {
   const [adminOrderBusy, setAdminOrderBusy] = useState<string | null>(null)
   // (v21) نافذة الإسناد التلقائي — بتظهر 3 ثواني وتختفي لوحدها
   const [assignedPopup, setAssignedPopup] = useState<{ orderId: string; restaurantName: string; fee: number } | null>(null)
+  // (v46) تنبيه الوصول الجديد على الرئيسية — قوايم الطلبات الواردة
+  // اتنقلت للملف الشخصي، فالطلب الجديد لازم يوصله على الرئيسية:
+  // كل id جديد (مش متشاف قبل كده في الجلسة) بيدخل الطابور مرة واحدة
+  // بس، والكارت بيعرض الأحدث مع عدّ الباقي، وبيفضل لحد ما يتصرف فيه
+  // أو يتجاهله — مش بيختفي لوحده أبداً.
+  type ArrivalItem = { kind: 'ride' | 'restaurant'; id: string }
+  const seenArrivalIdsRef = useRef<Set<string>>(new Set())
+  const [arrivalQueue, setArrivalQueue] = useState<ArrivalItem[]>([])
+  const dismissArrival = (id: string) => setArrivalQueue((q) => q.filter((x) => x.id !== id))
   // (v32) الملاحة جوه التطبيق للكابتن — خط السير + لافتة المناورة الجاية.
   // navOffFor = مفتاح الهدف اللي الكابتن داس «مغادرة» عليه (الملاحة بتفضل
   // مطفية للهدف ده بس، وبترجع لوحدها لما الهدف يتغير — مطعم ← عميل).
@@ -3032,6 +3041,33 @@ export default function App() {
       return distanceKm(driverPos, a.pickup) - distanceKm(driverPos, b.pickup)
     })
 
+  // (v46) رصد الوصول الجديد للتنبيه على الرئيسية — أي طلب مشوار أو
+  // طلب مطعم جاهز يظهر لأول مرة وهو متاح بيدخل طابور التنبيه (مرة
+  // واحدة بس لكل id في الجلسة، عبر seenArrivalIdsRef). المفتاح النصي
+  // عشان الـ effect ميتشغلش مع كل render (availableRides مصفوفة
+  // جديدة كل مرة). والتنظيف بيشيل من الطابور اللي اتاخد أو اتلغى.
+  const arrivalKey = [
+    ...availableRides.map((r) => `r:${r.orderNo}`),
+    ...state.restaurantOrders.filter((o) => o.status === 'ready' && !o.driverCode).map((o) => `o:${o.id}`),
+  ].sort().join('|')
+  useEffect(() => {
+    if (!state.driver.online) return
+    const current: ArrivalItem[] = [
+      ...availableRides.map((r) => ({ kind: 'ride' as const, id: r.orderNo })),
+      ...state.restaurantOrders.filter((o) => o.status === 'ready' && !o.driverCode).map((o) => ({ kind: 'restaurant' as const, id: o.id })),
+    ]
+    const currentIds = new Set(current.map((x) => x.id))
+    setArrivalQueue((q) => {
+      const pruned = q.filter((x) => currentIds.has(x.id))
+      return pruned.length === q.length ? q : pruned
+    })
+    const fresh = current.filter((x) => !seenArrivalIdsRef.current.has(x.id))
+    if (fresh.length === 0) return
+    fresh.forEach((x) => seenArrivalIdsRef.current.add(x.id))
+    setArrivalQueue((q) => [...q, ...fresh])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arrivalKey, state.driver.online])
+
   // الكابتن مينفعش يبقى متاح من غير موقع حقيقي — لازم GPS شغال وإذن الموقع متوافق عليه
   // (v19) زرار «متاح»: لو متاح بيقفل على طول؛ لو مش متاح بيفتح قايمة
   // اختيار وضع الشغل الأول، والاختيار نفسه هو اللي بيشغّل الـ GPS ويبقى متاح.
@@ -4432,6 +4468,212 @@ export default function App() {
     )
   }
 
+  // (v46) لوحة عمل السائقين — اتنقلت من الرئيسية للملف الشخصي: كل
+  // اللي كان تحت كارت الأوردر على الرئيسية (الاسم والمركبة والحالة
+  // وزرار التنبيه ووضع الشغل وإحصائيات اليوم وقوايم الطلبات الواردة
+  // و«آخر رحلة») بقى هنا. نفس الأزرار ونفس الأفعال، من غير أي تغيير.
+  const driverDashboardSection = (
+    <>
+      <div className="kh-drv-head">
+        <div>
+          <span className="lbl">لوحة عمل السائقين {effectiveDriver.vehicleType === 'motorcycle' ? '🏍️' : '🛺'}</span>
+          <b>{driverTitle(effectiveDriver)} ({VEHICLE_LABELS[effectiveDriver.vehicleType || 'tuk-tuk']})</b>
+        </div>
+      </div>
+      {/* (v34) زرار التبديل المكرر اتشال — زرار الحالة فوق الخريطة هو
+          اللي بيبدّل، وده سطر حالة بس مش زرار. */}
+      {/* (v36) زرار «جرّب صوت التنبيه» جنب سطر الحالة — قبل كده كان سطر
+          لوحده تحت، والكابتن مكنش بيلاقيه بسرعة. */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <p className="muted" style={{ flex: 1, margin: 0 }}>{state.driver.online ? '🟢 متاح لقبول الطلبات — بدّل من زرار الحالة فوق الخريطة' : '⚪ مش متاح للعمل — بدّل من زرار الحالة فوق الخريطة'}</p>
+        <button className="btn small" onClick={ring}><IconBell /> جرّب صوت التنبيه</button>
+      </div>
+      {/* (v19) وضع الشغل الحالي + زرار تغيير — بيفتح نفس قايمة الاختيار */}
+      {state.driver.online && (
+        <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span>شغال: <b>{WORK_MODE_LABELS[state.driver.workMode || 'both']}</b></span>
+          <button className="btn small" onClick={() => setWorkModePickerOpen(true)}>تغيير</button>
+        </div>
+      )}
+      {/* (v14) مركبة الكابتن ثابتة من التسجيل — مفيش تبديل بين توكتوك
+          وموتوسيكل هنا: كل كابتن بيشوف نوع مركبته هو بس. */}
+      <div className="kh-veh" style={{ marginTop: 10 }}>
+        <span className="kh-veh-only">مركبتك: {VEHICLE_LABELS[effectiveDriver.vehicleType || 'tuk-tuk']} — {(state.driver.workMode || 'both') === 'both' ? 'مشاوير ركاب + دليفري + مطاعم' : WORK_MODE_LABELS[state.driver.workMode || 'both']}</span>
+      </div>
+      <div className="kh-drv-earn">
+        <div>
+          <div className="lbl">مشاوير اليوم المكتملة</div>
+          <div className="val">{driverToday.count} مشاوير ({money(driverToday.earnings)})</div>
+        </div>
+        <div style={{ textAlign: 'left' }}>
+          <div className="lbl">عمولة المنظومة</div>
+          <div className="val green">{money(driverToday.commission)}</div>
+        </div>
+      </div>
+      <div className="kh-sec-head"><h3>طلبات المشاوير الواردة حالياً</h3></div>
+      {state.driver.online && (state.driver.currentLat == null || state.driver.currentLng == null) && (
+        <p className="warn">⚠️ موقعك مش واصل — شغّل الـ GPS عشان المسافات والطلبات تظهر صح.</p>
+      )}
+      {isDebtBlocked(state.driver.debt) && (
+        <p className="warn">⛔ وصلت لحد المديونية ({money(MAX_DEBT_EGP)}) — مش هتستقبل رحلات جديدة لحد ما تسدد.</p>
+      )}
+      {availableRides.length === 0 && <p className="muted">مفيش طلبات مشاوير دلوقتي.</p>}
+      {/* (v14) طلبات المطاعم الجاهزة لكل الكباتن — التوكتوك بقى يوصّل
+          زي الموتوسيكل، بنفس زرار «اتجه للمطعم» (v12) والأجرة الثابتة (v13).
+          (v19) القايمة دي بتختفي لو وضع الشغل «مشاوير ركاب بس» — بس طلباتي
+          المسندة ليّا بتفضل ظاهرة دايماً حتى لو غيّرت الوضع في النص. */}
+      {(
+        <div>
+          {(state.driver.workMode || 'both') !== 'rides' && (
+            <>
+              <div className="kh-sec-head"><h3>🍽️ طلبات مطاعم جاهزة للتوصيل</h3></div>
+              {state.restaurantOrders.filter((o) => o.status === 'ready' && !o.driverCode).length === 0 && <p className="muted">مفيش طلبات مطاعم جاهزة دلوقتي.</p>}
+              {state.restaurantOrders.filter((o) => o.status === 'ready' && !o.driverCode).map((o) => restaurantOrderSheet(o, 'claimable'))}
+            </>
+          )}
+          {/* (v22) طلباتي المسندة والمستلمة بتظهر كشيت أبيض فوق الخريطة
+              (تحت خريطة الكابتن مباشرة) — مش هنا. */}
+        </div>
+      )}
+      {availableRides.map((r) => (
+        <div key={r.orderNo} className="request-card">
+          <div className="request-head">
+            {avatar(r.passengerPhotoUrl, r.passengerName)}
+            <div className="who">
+              <b>{r.passengerName}</b> <span className="code">({r.passengerCode})</span>
+              <div className="stars-line">★ {r.passengerRating}</div>
+            </div>
+            <span className="order-badge">{r.orderNo}</span>
+          </div>
+          <div className="map-hero-card">
+            <MapView
+              height={180}
+              pickup={r.pickup}
+              destination={r.destination}
+              driver={state.driver.currentLat && state.driver.currentLng ? { lat: state.driver.currentLat, lng: state.driver.currentLng, label: 'أنت', vehicleType: effectiveDriver.vehicleType || 'tuk-tuk' } : null}
+              pickMode="view"
+              onPick={() => {}}
+              driverHeading={navHeading}
+              driverAsArrow
+            />
+          </div>
+          <div className="request-route">
+            <div className="route-row">
+              <span className="route-ic gray"><IconPin /></span>
+              <div>
+                <div className="route-label">{r.serviceKind === 'delivery' ? 'هتجيب منين (المحل)' : 'نقطة الركوب'}</div>
+                <div className="route-value">{r.pickup.label}</div>
+                {state.driver.currentLat && state.driver.currentLng && (
+                  <div className="muted">على بعد {distanceKm({ lat: state.driver.currentLat, lng: state.driver.currentLng }, r.pickup)} كم منك</div>
+                )}
+              </div>
+            </div>
+            <div className="route-row">
+              <span className="route-ic orange"><IconPin /></span>
+              <div>
+                <div className="route-label">{r.serviceKind === 'delivery' ? 'عنوان التوصيل' : 'الوجهة'}</div>
+                <div className="route-value">{r.destination.label}</div>
+                {/* (v26) تفاصيل عنوان الوجهة — عمارة/شقة/دور/علامة */}
+                {rideDestLine(r) ? <div className="muted">{rideDestLine(r)}</div> : null}
+                <div className="muted">المسافة من العميل للوجهة: {distanceKm(r.pickup, r.destination)} كم</div>
+              </div>
+            </div>
+          </div>
+          <p><b>{SERVICE_LABELS[r.serviceKind || 'ride_tuktuk']}</b>{r.serviceKind === 'delivery' && r.deliveryNote ? ` — «${r.deliveryNote}»` : ''}{r.serviceKind === 'restaurant' && r.restaurantName ? ` — ${r.restaurantName}` : ''} — الدفع كاش عند الاستلام 💵</p>
+          <div className="request-fare">
+            <span className="fare-label">السعر المقترح</span>
+            <span className="fare-value">{money(r.fare)}</span>
+          </div>
+          <div className="request-actions">
+            {r.offers.filter((o) => o.driverCode === state.driver.code).map((o) => (
+              <p key={o.id} className="muted">عرضك: <b>{money(o.price)}</b> — مستني العميل يختار.</p>
+            ))}
+            <div className="row">
+              <input
+                className="fare-number"
+                inputMode="numeric"
+                style={{ width: 90 }}
+                value={offerPrices[r.orderNo] ?? String(r.fare)}
+                onChange={(e) => setOfferPrices({ ...offerPrices, [r.orderNo]: e.target.value.replace(/[^0-9]/g, '') })}
+                aria-label="سعرك"
+              />
+              <span>جنيه</span>
+              <button className="btn" disabled={isDebtBlocked(state.driver.debt) || !state.driver.online} onClick={() => sendDriverOffer(r, Math.min(FARE_MAX, Math.max(FARE_MIN, parseInt(offerPrices[r.orderNo] || String(r.fare), 10) || r.fare)))}>ابعت عرضي</button>
+            </div>
+            <button className="btn" disabled={isDebtBlocked(state.driver.debt) || !state.driver.online} onClick={() => sendDriverOffer(r, r.fare)}>اقبل بالسعر ({money(r.fare)})</button>
+          </div>
+          <p className="muted request-time">وقت الطلب: {fmtTime(r.createdAt)}</p>
+        </div>
+      ))}
+      {/* (v46) «آخر رحلة» اتنقلت هنا من فوتر الرئيسية — الفوتر نفسه
+          مبيظهرش سطرها للسواق (للراكب بس)، والملف الشخصي تبويب منفصل
+          عن لوحة الإدارة والكونسول فمش هتسرّب تحتهم أبداً. */}
+      <p>آخر رحلة: {lastRide ? `${lastRide.orderNo} — ${rideStatusLabel(lastRide.status)}` : 'لسه مفيش رحلات'}</p>
+    </>
+  )
+
+  // (v46) كارت تنبيه الوصول الجديد على الرئيسية — بيعرض الأحدث في
+  // الطابور مع عدّ الباقي، وبيفضل لحد ما الكابتن يقبل/يحجز أو يتجاهله
+  // (مش بيختفي لوحده). مكانه فوق الشيتات مباشرة تحت الخريطة.
+  const newArrivalCard = (() => {
+    if (arrivalQueue.length === 0) return null
+    const item = arrivalQueue[arrivalQueue.length - 1]
+    const rest = arrivalQueue.length - 1
+    if (item.kind === 'ride') {
+      const r = availableRides.find((x) => x.orderNo === item.id)
+      if (!r) return null
+      const myOffer = r.offers.find((o) => o.driverCode === state.driver.code)
+      const blocked = isDebtBlocked(state.driver.debt) || !state.driver.online
+      return (
+        <div className="kh-order-sheet kh-arrival-card">
+          <div className="kh-order-head">
+            <div>
+              <b style={{ fontSize: 18 }}>🆕 طلب مشوار جديد</b>
+              <div className="muted">{r.passengerName} — {SERVICE_LABELS[r.serviceKind || 'ride_tuktuk']}</div>
+            </div>
+            <button type="button" className="btn small soft" onClick={() => dismissArrival(item.id)} aria-label="تجاهل الطلب">✕</button>
+          </div>
+          <div>📍 {r.pickup.label}</div>
+          {state.driver.currentLat && state.driver.currentLng && (
+            <div className="muted">على بعد {distanceKm({ lat: state.driver.currentLat, lng: state.driver.currentLng }, r.pickup)} كم منك</div>
+          )}
+          <div>🏁 {r.destination.label}</div>
+          <div className="muted">المسافة من العميل للوجهة: {distanceKm(r.pickup, r.destination)} كم</div>
+          <div className="request-fare">
+            <span className="fare-label">السعر المقترح</span>
+            <span className="fare-value">{money(r.fare)}</span>
+          </div>
+          {rest > 0 && <p className="muted">+{rest} طلبات تانية مستنية — الأحدث معروض هنا.</p>}
+          {myOffer ? (
+            <p className="muted">عرضك: <b>{money(myOffer.price)}</b> — مستني العميل يختار.</p>
+          ) : (
+            <button className="kh-black-btn" disabled={blocked} onClick={() => { dismissArrival(item.id); void sendDriverOffer(r, r.fare) }}>اقبل بالسعر ({money(r.fare)})</button>
+          )}
+        </div>
+      )
+    }
+    const o = state.restaurantOrders.find((x) => x.id === item.id)
+    if (!o) return null
+    return (
+      <div className="kh-order-sheet kh-arrival-card">
+        <div className="kh-order-head">
+          <div>
+            <b style={{ fontSize: 18 }}>🆕 طلب مطعم جاهز</b>
+            <div className="muted">{o.restaurantName}</div>
+          </div>
+          <button type="button" className="btn small soft" onClick={() => dismissArrival(item.id)} aria-label="تجاهل الطلب">✕</button>
+        </div>
+        {driverRestaurantLoc(o)}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 10, flexWrap: 'wrap' }}>
+          <span className="kh-window-code">🪟 شباك {orderPickupCode(o)} — طلب #{orderDisplayNo(o)}</span>
+        </div>
+        <div style={{ marginTop: 8 }}>أجرتك: <b>{money(o.deliveryFee)}</b> — الدفع كاش عند الاستلام 💵</div>
+        {rest > 0 && <p className="muted">+{rest} طلبات تانية مستنية — الأحدث معروض هنا.</p>}
+        <button className="btn" style={{ marginTop: 8 }} onClick={() => { dismissArrival(item.id); void claimOrderClick(o) }}>هوصّل الطلب ده {effectiveDriver.vehicleType === 'tuk-tuk' ? '🛺' : '🏍️'}</button>
+      </div>
+    )
+  })()
+
   const driverView = (
     <div className="card kh-dark">
       {/* (v21) الصفحة الرئيسية للكابتن بقت خريطة أولاً — موقعه الحي، ولو
@@ -4535,143 +4777,12 @@ export default function App() {
           {state.restaurantOrders.filter((o) => o.driverCode === state.driver.code && o.returnRequired === true && !o.returnedAt).map((o) => returnOrderCard(o))}
         </div>
       )}
-      <div className="kh-drv-head">
-        <div>
-          <span className="lbl">لوحة عمل السائقين {effectiveDriver.vehicleType === 'motorcycle' ? '🏍️' : '🛺'}</span>
-          <b>{driverTitle(effectiveDriver)} ({VEHICLE_LABELS[effectiveDriver.vehicleType || 'tuk-tuk']})</b>
-        </div>
-      </div>
-      {/* (v34) زرار التبديل المكرر اتشال — زرار الحالة فوق الخريطة هو
-          اللي بيبدّل، وده سطر حالة بس مش زرار. */}
-      {/* (v36) زرار «جرّب صوت التنبيه» جنب سطر الحالة — قبل كده كان سطر
-          لوحده تحت، والكابتن مكنش بيلاقيه بسرعة. */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <p className="muted" style={{ flex: 1, margin: 0 }}>{state.driver.online ? '🟢 متاح لقبول الطلبات — بدّل من زرار الحالة فوق الخريطة' : '⚪ مش متاح للعمل — بدّل من زرار الحالة فوق الخريطة'}</p>
-        <button className="btn small" onClick={ring}><IconBell /> جرّب صوت التنبيه</button>
-      </div>
-      {/* (v19) وضع الشغل الحالي + زرار تغيير — بيفتح نفس قايمة الاختيار */}
-      {state.driver.online && (
-        <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span>شغال: <b>{WORK_MODE_LABELS[state.driver.workMode || 'both']}</b></span>
-          <button className="btn small" onClick={() => setWorkModePickerOpen(true)}>تغيير</button>
-        </div>
-      )}
-      {/* (v14) مركبة الكابتن ثابتة من التسجيل — مفيش تبديل بين توكتوك
-          وموتوسيكل هنا: كل كابتن بيشوف نوع مركبته هو بس. */}
-      <div className="kh-veh" style={{ marginTop: 10 }}>
-        <span className="kh-veh-only">مركبتك: {VEHICLE_LABELS[effectiveDriver.vehicleType || 'tuk-tuk']} — {(state.driver.workMode || 'both') === 'both' ? 'مشاوير ركاب + دليفري + مطاعم' : WORK_MODE_LABELS[state.driver.workMode || 'both']}</span>
-      </div>
-      <div className="kh-drv-earn">
-        <div>
-          <div className="lbl">مشاوير اليوم المكتملة</div>
-          <div className="val">{driverToday.count} مشاوير ({money(driverToday.earnings)})</div>
-        </div>
-        <div style={{ textAlign: 'left' }}>
-          <div className="lbl">عمولة المنظومة</div>
-          <div className="val green">{money(driverToday.commission)}</div>
-        </div>
-      </div>
+      {newArrivalCard}
       {/* (v21) مؤشر البحث — متاح ومفيش رحلة ولا طلب مطعم شغال معاه
           دلوقتي. مؤشر بس، مش زرار. */}
       {state.driver.online && !myCurrentRide && !myActiveRestaurantOrder && !myPendingReturnOrder && (
         <div className="kh-searching">🔍 جاري البحث عن طلبات…</div>
       )}
-      <div className="kh-sec-head"><h3>طلبات المشاوير الواردة حالياً</h3></div>
-      {state.driver.online && (state.driver.currentLat == null || state.driver.currentLng == null) && (
-        <p className="warn">⚠️ موقعك مش واصل — شغّل الـ GPS عشان المسافات والطلبات تظهر صح.</p>
-      )}
-      {isDebtBlocked(state.driver.debt) && (
-        <p className="warn">⛔ وصلت لحد المديونية ({money(MAX_DEBT_EGP)}) — مش هتستقبل رحلات جديدة لحد ما تسدد.</p>
-      )}
-      {availableRides.length === 0 && <p className="muted">مفيش طلبات مشاوير دلوقتي.</p>}
-      {/* (v14) طلبات المطاعم الجاهزة لكل الكباتن — التوكتوك بقى يوصّل
-          زي الموتوسيكل، بنفس زرار «اتجه للمطعم» (v12) والأجرة الثابتة (v13).
-          (v19) القايمة دي بتختفي لو وضع الشغل «مشاوير ركاب بس» — بس طلباتي
-          المسندة ليّا بتفضل ظاهرة دايماً حتى لو غيّرت الوضع في النص. */}
-      {(
-        <div>
-          {(state.driver.workMode || 'both') !== 'rides' && (
-            <>
-              <div className="kh-sec-head"><h3>🍽️ طلبات مطاعم جاهزة للتوصيل</h3></div>
-              {state.restaurantOrders.filter((o) => o.status === 'ready' && !o.driverCode).length === 0 && <p className="muted">مفيش طلبات مطاعم جاهزة دلوقتي.</p>}
-              {state.restaurantOrders.filter((o) => o.status === 'ready' && !o.driverCode).map((o) => restaurantOrderSheet(o, 'claimable'))}
-            </>
-          )}
-          {/* (v22) طلباتي المسندة والمستلمة بتظهر كشيت أبيض فوق الخريطة
-              (تحت خريطة الكابتن مباشرة) — مش هنا. */}
-        </div>
-      )}
-      {availableRides.length === 0 && !hasVisibleRestaurantOrder && <p>مفيش طلبات دلوقتي.</p>}
-      {availableRides.map((r) => (
-        <div key={r.orderNo} className="request-card">
-          <div className="request-head">
-            {avatar(r.passengerPhotoUrl, r.passengerName)}
-            <div className="who">
-              <b>{r.passengerName}</b> <span className="code">({r.passengerCode})</span>
-              <div className="stars-line">★ {r.passengerRating}</div>
-            </div>
-            <span className="order-badge">{r.orderNo}</span>
-          </div>
-          <div className="map-hero-card">
-            <MapView
-              height={180}
-              pickup={r.pickup}
-              destination={r.destination}
-              driver={state.driver.currentLat && state.driver.currentLng ? { lat: state.driver.currentLat, lng: state.driver.currentLng, label: 'أنت', vehicleType: effectiveDriver.vehicleType || 'tuk-tuk' } : null}
-              pickMode="view"
-              onPick={() => {}}
-              driverHeading={navHeading}
-              driverAsArrow
-            />
-          </div>
-          <div className="request-route">
-            <div className="route-row">
-              <span className="route-ic gray"><IconPin /></span>
-              <div>
-                <div className="route-label">{r.serviceKind === 'delivery' ? 'هتجيب منين (المحل)' : 'نقطة الركوب'}</div>
-                <div className="route-value">{r.pickup.label}</div>
-                {state.driver.currentLat && state.driver.currentLng && (
-                  <div className="muted">على بعد {distanceKm({ lat: state.driver.currentLat, lng: state.driver.currentLng }, r.pickup)} كم منك</div>
-                )}
-              </div>
-            </div>
-            <div className="route-row">
-              <span className="route-ic orange"><IconPin /></span>
-              <div>
-                <div className="route-label">{r.serviceKind === 'delivery' ? 'عنوان التوصيل' : 'الوجهة'}</div>
-                <div className="route-value">{r.destination.label}</div>
-                {/* (v26) تفاصيل عنوان الوجهة — عمارة/شقة/دور/علامة */}
-                {rideDestLine(r) ? <div className="muted">{rideDestLine(r)}</div> : null}
-                <div className="muted">المسافة من العميل للوجهة: {distanceKm(r.pickup, r.destination)} كم</div>
-              </div>
-            </div>
-          </div>
-          <p><b>{SERVICE_LABELS[r.serviceKind || 'ride_tuktuk']}</b>{r.serviceKind === 'delivery' && r.deliveryNote ? ` — «${r.deliveryNote}»` : ''}{r.serviceKind === 'restaurant' && r.restaurantName ? ` — ${r.restaurantName}` : ''} — الدفع كاش عند الاستلام 💵</p>
-          <div className="request-fare">
-            <span className="fare-label">السعر المقترح</span>
-            <span className="fare-value">{money(r.fare)}</span>
-          </div>
-          <div className="request-actions">
-            {r.offers.filter((o) => o.driverCode === state.driver.code).map((o) => (
-              <p key={o.id} className="muted">عرضك: <b>{money(o.price)}</b> — مستني العميل يختار.</p>
-            ))}
-            <div className="row">
-              <input
-                className="fare-number"
-                inputMode="numeric"
-                style={{ width: 90 }}
-                value={offerPrices[r.orderNo] ?? String(r.fare)}
-                onChange={(e) => setOfferPrices({ ...offerPrices, [r.orderNo]: e.target.value.replace(/[^0-9]/g, '') })}
-                aria-label="سعرك"
-              />
-              <span>جنيه</span>
-              <button className="btn" disabled={isDebtBlocked(state.driver.debt) || !state.driver.online} onClick={() => sendDriverOffer(r, Math.min(FARE_MAX, Math.max(FARE_MIN, parseInt(offerPrices[r.orderNo] || String(r.fare), 10) || r.fare)))}>ابعت عرضي</button>
-            </div>
-            <button className="btn" disabled={isDebtBlocked(state.driver.debt) || !state.driver.online} onClick={() => sendDriverOffer(r, r.fare)}>اقبل بالسعر ({money(r.fare)})</button>
-          </div>
-          <p className="muted request-time">وقت الطلب: {fmtTime(r.createdAt)}</p>
-        </div>
-      ))}
       {/* (v21) نافذة الإسناد التلقائي — 3 ثواني وتختفي لوحدها، والضغطة
           عليها بتقفلها بدري. بتظهر بس على الإسناد التلقائي مش اليدوي. */}
       {assignedPopup && (
@@ -4886,6 +4997,9 @@ export default function App() {
           <button className="btn small" onClick={() => { setVehiclePickable(false); setDriverFormOpen(true) }}><IconEdit /> تعديل بياناتي</button>
         </div>
       )}
+      {/* (v46) لوحة عمل السائقين — اتنقلت هنا من الرئيسية. */}
+      <div className="kh-sec-head"><h3>لوحة عمل السائقين</h3></div>
+      {driverDashboardSection}
       <p className="muted">📍 موقعك بيشارك تلقائياً وانت متاح لقبول الطلبات — لازم عشان تشوف المسافة للعميل والعملاء يشوفوك على الخريطة، ومش هتقدر تبقى متاح والموقع مقفول.</p>
       <button className="btn danger" onClick={clearDriverVerification}>تسجيل خروج</button>
     </div>
@@ -8997,7 +9111,9 @@ export default function App() {
           كان بيسرّب تحت اللوحة. */}
       {!(isSupport && !isAdmin && !supportAsCustomer && (role === 'passenger' || role === 'driver')) && role !== 'admin' && (
       <footer className="footer">
-        <p>آخر رحلة: {lastRide ? `${lastRide.orderNo} — ${rideStatusLabel(lastRide.status)}` : 'لسه مفيش رحلات'}</p>
+        {/* (v46) سطر «آخر رحلة» بقى في لوحة عمل السائقين جوه الملف
+            الشخصي للسواق — الفوتر بيوريه للراكب بس دلوقتي. */}
+        {appRole === 'passenger' && <p>آخر رحلة: {lastRide ? `${lastRide.orderNo} — ${rideStatusLabel(lastRide.status)}` : 'لسه مفيش رحلات'}</p>}
         {appRole === 'passenger' && <button className="btn small" onClick={() => { if (myPhoneIsSupport) setSupportAsCustomer(false); switchRoleDirect('driver') }}><IconDriver /> أنا كابتن — دخول السواقين</button>}
         {appRole === 'driver' && (
           <div className="footer-links">

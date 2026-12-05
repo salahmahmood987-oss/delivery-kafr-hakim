@@ -586,6 +586,8 @@ textarea:focus { outline: none; border-color: var(--navy); box-shadow: 0 0 0 3px
 /* (v22) شيت طلب المطعم الأبيض على شكل طلبات — ورقة بحواف مدوّرة فوق الخريطة */
 .kh-order-sheets { margin-top: -26px; position: relative; z-index: 2; }
 .kh-order-sheet { background: #fff; color: #0f172a; border-radius: 26px; padding: 12px 16px 16px; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.25); margin-bottom: 12px; }
+/* (v46) كارت تنبيه الوصول الجديد — نفس شيت الطلب بس بإطار كهرماني عشان يبان إنه جديد */
+.kh-arrival-card { border: 2px solid #f59e0b; }
 .kh-dark .kh-order-sheet .muted { color: #64748b; }
 .kh-order-sheet .kh-money-box { margin-top: 10px; }
 .kh-order-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
