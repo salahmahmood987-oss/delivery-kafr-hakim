@@ -213,6 +213,40 @@ export default function MapView({
   const tilesLoadedRef = useRef(false)
   const tileRetryRef = useRef(0)
   const tileTimerRef = useRef<number | null>(null)
+  /** (v59) طبقة الخريطة — شوارع (Esri، الافتراضي) أو قمر صناعي
+   *  (Esri World Imagery + طبقة أسماء شفافة فوقها). الاختيار
+   *  بيتحفظ على الجهاز فبيفضل زي ما هو بين الخرايط والفتحات. */
+  const [basemap, setBasemap] = useState<'street' | 'satellite'>(() => {
+    try {
+      return localStorage.getItem('otlobna-basemap') === 'satellite' ? 'satellite' : 'street'
+    } catch {
+      return 'street'
+    }
+  })
+  const refLayerRef = useRef<L.TileLayer | null>(null)
+  /** (v59) معالجات تحميل/فشل البلاطات — مشتركة بين طبقتي الشوارع
+   *  والقمر الصناعي (نفس المنطق اللي كان جوّه إفكت الفتح). */
+  const attachTileHandlers = (layer: L.TileLayer) => {
+    layer.on('tileload', () => {
+      if (tilesLoadedRef.current) return
+      tilesLoadedRef.current = true
+      if (tileTimerRef.current) {
+        window.clearTimeout(tileTimerRef.current)
+        tileTimerRef.current = null
+      }
+      setTiles('ready')
+    })
+    layer.on('tileerror', () => {
+      // بلاطة فشلت — إعادة محاولة تلقائية واحدة بعد ثانيتين (بحد
+      // أقصى محاولتين)، وبعدها المؤقت بيحوّل الحالة لـ «فشلت» لو
+      // مفيش ولا بلاطة تحملت لحد 10 ثواني من الفتح.
+      if (tilesLoadedRef.current || tileRetryRef.current >= 2) return
+      tileRetryRef.current += 1
+      window.setTimeout(() => {
+        if (mapRef.current) tileLayerRef.current?.redraw()
+      }, 2000)
+    })
+  }
   /** (v46) كولباكات الأب في refs — عشان الـ effects متعيدش الربط مع كل ريندر. */
   const onUserPanRef = useRef(onUserPan)
   onUserPanRef.current = onUserPan
@@ -238,39 +272,8 @@ export default function MapView({
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return
     const map = L.map(containerRef.current).setView(DEFAULT_CENTER, 14)
-    // (v57) بلاطات Esri World Street Map — بدل CARTO Voyager اللي
-    // طلعت بتطلب مفتاح API (كل بلاطة علامة مائية «API KEY REQUIRED»
-    // على خلفية بيضا، والخريطة فاضية). Esri من غير مفتاح ومن غير
-    // حساب. انتبه: ترتيب الإحداثيات هنا {z}/{y}/{x} (y قبل x) —
-    // مش زي OSM ({z}/{x}/{y}).
-    const layer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
-      attribution: 'Tiles © Esri — Source: Esri, DeLorme, NAVTEQ, USGS, Intermap, iPC, NRCAN, Esri Japan, METI, Esri China (Hong Kong), Esri (Thailand), MapmyIndia, © OpenStreetMap contributors, and the GIS User Community',
-      maxZoom: 19,
-    })
-    tileLayerRef.current = layer
-    layer.on('tileload', () => {
-      if (tilesLoadedRef.current) return
-      tilesLoadedRef.current = true
-      if (tileTimerRef.current) {
-        window.clearTimeout(tileTimerRef.current)
-        tileTimerRef.current = null
-      }
-      setTiles('ready')
-    })
-    layer.on('tileerror', () => {
-      // بلاطة فشلت — إعادة محاولة تلقائية واحدة بعد ثانيتين (بحد
-      // أقصى محاولتين)، وبعدها المؤقت بيحوّل الحالة لـ «فشلت» لو
-      // مفيش ولا بلاطة حملت لحد 10 ثواني من الفتح.
-      if (tilesLoadedRef.current || tileRetryRef.current >= 2) return
-      tileRetryRef.current += 1
-      window.setTimeout(() => {
-        if (mapRef.current) tileLayerRef.current?.redraw()
-      }, 2000)
-    })
-    layer.addTo(map)
-    tileTimerRef.current = window.setTimeout(() => {
-      if (!tilesLoadedRef.current) setTiles('failed')
-    }, 10000)
+    // (v59) طبقات البلاطات (شوارع/قمر صناعي) بيتملكها إفكت الطبقة
+    // اللي تحت — بيشتغل على الفتح وعند كل تبديل.
     map.on('click', (e: L.LeafletMouseEvent) => {
       if (pickModeRef.current !== 'view') {
         onPickRef.current(e.latlng.lat, e.latlng.lng)
@@ -289,11 +292,58 @@ export default function MapView({
         tileTimerRef.current = null
       }
       tileLayerRef.current = null
+      refLayerRef.current = null
       tileRetryRef.current = 0
       map.remove()
       mapRef.current = null
     }
   }, [])
+
+  /** (v59) تبديل طبقة الخريطة — شوارع أو قمر صناعي. بيشتغل على الفتح
+   *  وعند كل تبديل: بيشيل الطبقة القديمة، ويبني الجديدة بنفس معالجات
+   *  التحميل/الفشل، ولو قمر صناعي بيضيف طبقة الأسماء الشفافة
+   *  (Esri Reference — أسماء أماكن وطرق وحدود؛ مش مضمون فيها اسم
+   *  كل مدرسة ولا رقم كل عمارة). ترتيب الإحداثيات في كل روابط
+   *  Esri دي {z}/{y}/{x} (y قبل x) — زي خريطة الشوارع. */
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    if (tileLayerRef.current) { tileLayerRef.current.remove(); tileLayerRef.current = null }
+    if (refLayerRef.current) { refLayerRef.current.remove(); refLayerRef.current = null }
+    tilesLoadedRef.current = false
+    tileRetryRef.current = 0
+    setTiles('loading')
+    if (tileTimerRef.current) window.clearTimeout(tileTimerRef.current)
+    tileTimerRef.current = window.setTimeout(() => {
+      if (!tilesLoadedRef.current) setTiles('failed')
+    }, 10000)
+    const layer = L.tileLayer(
+      basemap === 'satellite'
+        ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+        : 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+      {
+        attribution:
+          basemap === 'satellite'
+            ? 'Tiles © Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community'
+            : 'Tiles © Esri — Source: Esri, DeLorme, NAVTEQ, USGS, Intermap, iPC, NRCAN, Esri Japan, METI, Esri China (Hong Kong), Esri (Thailand), MapmyIndia, © OpenStreetMap contributors, and the GIS User Community',
+        maxZoom: 19,
+      },
+    )
+    attachTileHandlers(layer)
+    tileLayerRef.current = layer
+    layer.addTo(map)
+    if (basemap === 'satellite') {
+      const ref = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
+        attribution: '© Esri, HERE, Garmin, OpenStreetMap contributors',
+        maxZoom: 19,
+      })
+      refLayerRef.current = ref
+      ref.addTo(map)
+    }
+    return () => {
+      if (tileTimerRef.current) { window.clearTimeout(tileTimerRef.current); tileTimerRef.current = null }
+    }
+  }, [basemap])
 
   // (v58) الخريطة بتفضل رمادية لما حجم حاويتها يتغيّر (شيت طلب بيتفتح،
   // دخول/خروج وضع الخريطة الكاملة) من غير ما Leaflet يعرف — البلاطات
@@ -456,6 +506,21 @@ export default function MapView({
       style={{ position: 'relative', height, width: '100%', borderRadius: 12, zIndex: 0 }}
     >
       <div ref={containerRef} style={{ height: '100%', width: '100%' }} />
+      {/* (v59) زرار تبديل طبقة الخريطة — شوارع / قمر صناعي. فوق يسار
+          الخريطة تحت أزرار الزوم، وفوق طبقة «جارٍ التحميل» (z 600)
+          عشان يفضل قابل للدوس حتى والبلاطات لسه بتحمّل. */}
+      <button
+        type="button"
+        className="kh-basemap-toggle"
+        onClick={() => {
+          const next = basemap === 'satellite' ? 'street' : 'satellite'
+          setBasemap(next)
+          try { localStorage.setItem('otlobna-basemap', next) } catch { /* تجاهل */ }
+        }}
+        aria-label={basemap === 'satellite' ? 'بدّل لخريطة الشوارع' : 'بدّل لصور القمر الصناعي'}
+      >
+        {basemap === 'satellite' ? '🗺️ شوارع' : '🛰️ قمر صناعي'}
+      </button>
       {tiles !== 'ready' && (
         <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8, background: 'rgba(248,250,252,.92)', borderRadius: 12, zIndex: 500, textAlign: 'center', padding: 12 }}>
           {tiles === 'loading' ? (

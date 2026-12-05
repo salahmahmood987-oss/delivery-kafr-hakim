@@ -628,7 +628,10 @@ export default function App() {
     return saved === 'driver' || saved === 'passenger' ? saved : null
   })
   function chooseRole(r: 'passenger' | 'driver') {
-    localStorage.setItem('deliverykafrhakim-app-role', r)
+    // (v59) الكتابة محمية — لو التخزين المحلي امتلأ (QuotaExceeded)
+    // الاستثناء كان بيقتل المعالج قبل setAppRole/setRole، فزرار
+    // «تبديل» كان بيموت بصمت بعد يوم استخدام طويل.
+    try { localStorage.setItem('deliverykafrhakim-app-role', r) } catch { /* تجاهل — الدور اتبدّل في الذاكرة */ }
     setAppRole(r)
     setRole(r)
   }
@@ -661,7 +664,8 @@ export default function App() {
   })
   function saveVerifiedPhones(v: Record<string, string>) {
     setVerifiedPhones(v)
-    localStorage.setItem('deliverykafrhakim-auth', JSON.stringify(v))
+    // (v59) نفس حماية chooseRole — رمية Quota مينفعش تقتل التبديل.
+    try { localStorage.setItem('deliverykafrhakim-auth', JSON.stringify(v)) } catch { /* تجاهل */ }
   }
   // (v25) أرقام موظفين الدعم — من مستند settings/support على السيرفر
   // (الأدمن بيديرها من لوحة الإدارة). بتتزامن حياً لما يكون فيه دخول موثق.
@@ -985,6 +989,8 @@ export default function App() {
   const [returnConfirmBusy, setReturnConfirmBusy] = useState<string | null>(null)
   // (v52) حارس دبل-تاب لزرار «تأكيد الاستلام» — شوف confirmPickupOrder تحت.
   const [pickupBusyId, setPickupBusyId] = useState<string | null>(null)
+  // (v59) حارس دبل-تاب لزرار «تم التوصيل» — زي pickupBusyId للاستلام.
+  const [deliveredBusyId, setDeliveredBusyId] = useState<string | null>(null)
   // (v34) حارس أزرار إدارة السواقين — الكود اللي بيتعدّل دلوقتي؛
   // الزرار بيتقفل لحد ما الحفظ يخلص.
   const [adminDriverBusy, setAdminDriverBusy] = useState<string | null>(null)
@@ -1015,6 +1021,12 @@ export default function App() {
   // الخريطة). «مغادرة» في اللافتة بتخرج من الوضع ده بس، من غير ما
   // تطفي الملاحة.
   const [fullMapMode, setFullMapMode] = useState(false)
+  // (v59) ارتفاع لافتة التوجيهات الحي في وضع الخريطة الكاملة — النص
+  // العربي بيلف سطرين وتلاتة على الموبايل فاللافتة بتكبر وبتغطي زراري
+  // ☰ و↻ اللي كانوا على ارتفاع ثابت (92/152). بنقيس الارتفاع
+  // (ResizeObserver) والزرارين بينزلوا تحته على طول مهما كبر.
+  const navBannerRef = useRef<HTMLDivElement | null>(null)
+  const [navBannerH, setNavBannerH] = useState(0)
   // (v33-د) إعادة التوجيه: navRerouting = بنجلب طريق جديد بعد خروج عن الطريق؛
   // navHeading = اتجاه سير الكابتن (آخر نقطتين GPS) للمناورة حسب الاتجاه.
   const [navRerouting, setNavRerouting] = useState(false)
@@ -1269,7 +1281,26 @@ export default function App() {
   const stateRef = useRef(state)
   stateRef.current = state
 
-  useEffect(() => saveState(state), [state])
+  // (v59) حفظ مثبّط للحالة — بعد إعادة التحميل كل الاشتراكات بتضرب
+  // دفعة واحدة، وكل تغيير كان بيعمل JSON.stringify كامل للحالة
+  // (ممكن ميجات مع الطلبات والشاتات) فالخيط الرئيسي بيتشبع والواجهة
+  // بتحس إنها مجمّدة. دلوقتي الحفظ مرة واحدة بعد 1.5 ثانية هدوء
+  // (دايماً بآخر نسخة)، وبيتفلّش عند إزالة المكوّن.
+  const saveStateTimerRef = useRef<number | null>(null)
+  useEffect(() => {
+    if (saveStateTimerRef.current) return
+    saveStateTimerRef.current = window.setTimeout(() => {
+      saveStateTimerRef.current = null
+      saveState(stateRef.current)
+    }, 1500)
+  }, [state])
+  useEffect(() => () => {
+    if (saveStateTimerRef.current) {
+      window.clearTimeout(saveStateTimerRef.current)
+      saveStateTimerRef.current = null
+      saveState(stateRef.current)
+    }
+  }, [])
 
   const fare = Math.max(
     FARE_MIN,
@@ -2050,11 +2081,21 @@ export default function App() {
     // كانت بتعرض قيمة محلية قديمة (متوقف) على إنها محمّلة، وبعدين تقلب
     // «يعمل» لوحدها لما finishAuth يرجّع online=true من السيرفر.
     setDriverProfileLoaded(false)
+    // (v59) شبكة أمان: لو أي خطوة في الاستعادة علّقت (GPS معلّق، قراءة
+    // معلّقة)، الحبة مبتفضلش «…» للأبد — بعد 15 ثانية بنعتبر الملف
+    // محمّل باللي معانا والكابتن يقدر يبدّل حالته بنفسه. بتتلغي لو
+    // الاستعادة خلصت قبلها.
+    const loadedFallback = window.setTimeout(() => { if (!cancelled) setDriverProfileLoaded(true) }, 15000)
     // (v48) ترحيل لمرة واحدة من كود قديم (D-1001 أو هاش v47) للكود الجديد
     // المشتق من رقم الهاتف. بينقل المستند القديم للكود الجديد ويمسح القديم —
     // بس لو المستند القديم بتاع رقمي أنا (لو بتاع سواق تاني ميتلمسش خالص).
     // بعد الترحيل الكود المحلي بيتغير والإفكت ده بيرجع يشتغل على الكود الجديد.
-    const curPhone = stateRef.current.driver.phone
+    // (v59) الرقم الموثق هو أساس الكود المطلوب — مش الملف المحلي:
+    // بعد التبديل بين حساب وآخر في نفس التبويب (من غير إعادة تحميل)
+    // الرقم الموثق بيتغيّر والملف المحلي لسه برقم الكابتن السابق،
+    // فحقل «رقم التليفون» في الملف كان بيحتفظ بالرقم القديم. دلوقتي
+    // الإفكت بيرجع يشتغل على الرقم الموثق الجديد وبيقرا ملفه هو.
+    const curPhone = verifiedDriverPhone || stateRef.current.driver.phone
     if (curPhone) {
       const e164 = toE164Phone(curPhone) ?? curPhone
       const want = driverCodeForPhone(e164)
@@ -2066,6 +2107,12 @@ export default function App() {
             if (oldDoc && (oldDoc.phone as string) === e164) {
               await saveDoc('drivers', want, { ...(oldDoc as Record<string, unknown>), code: want, phone: e164 })
               await deleteDocById('drivers', code)
+            } else if (verifiedDriverPhone) {
+              // (v59) الرقم الموثق ملوش ملف سواق أصلاً — مينفعش نورّث
+              // اسم ولوحة وبطاقة الرقم القديم للرقم الجديد؛ ملف
+              // افتراضي بالرقم الجديد، والكابتن يملا بياناته.
+              if (!cancelled) update({ driver: { ...defaultDriver(), code: want, phone: e164 } })
+              return
             }
           }
           if (!cancelled) update({ driver: { ...stateRef.current.driver, code: want, phone: e164 } })
@@ -2122,9 +2169,10 @@ export default function App() {
     })
     return () => {
       cancelled = true
+      window.clearTimeout(loadedFallback)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.driver.code, driverRefreshKey])
+  }, [state.driver.code, driverRefreshKey, verifiedDriverPhone])
 
   // مشاركة موقع السواق إجبارية وهو متاح — من غير موقع حقيقي مفيش طلبات ولا مسافات
   // (v48) الموقع بيوصل للسيرفر فعلاً: كل 10 ثواني لمستند الرحلة الحالية
@@ -3200,7 +3248,17 @@ export default function App() {
     if (cached && cached.code === code) return cached.promise
     const p = (async (): Promise<{ ok: boolean; lat: number | null; lng: number | null }> => {
       try {
-        const pos = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 })
+        // (v59) مهلة صارمة 12 ثانية حوالين طلب GPS — مهلة المتصفح
+        // نفسها مبتعدّش والمطالبة بالإذن لسه معلّقة (Chromium)، فمن
+        // غيرها الوعد ممكن يفضل معلّق للأبد والملف مبيتحمّلش أبداً
+        // بعد إعادة التحميل (تجمّد تدقيق v58: الحبة بتفضل «…» والزرار
+        // ميت). المهلة بتفشل بأمان والكابتن بيبقى متوقف بدل ما
+        // الواجهة تفضل معلّقة. الدخول الجديد مكنش بيتأثر لأن ملف
+        // السيرفر كان «متوقف» وقتها فمفيش طلب GPS أصلاً.
+        const pos = await Promise.race([
+          Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }),
+          new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error('gps-timeout')), 12000)),
+        ])
         const lat = pos.coords.latitude
         const lng = pos.coords.longitude
         update({ driver: { ...stateRef.current.driver, currentLat: lat, currentLng: lng } })
@@ -3897,6 +3955,22 @@ export default function App() {
       navDisplayRef.current = next
     }
   }, [navNext, navRoute])
+
+  // (v59) قياس ارتفاع لافتة التوجيهات الحي في وضع الخريطة الكاملة —
+  // النص العربي بيلف سطرين وتلاتة على الموبايل فاللافتة بتكبر وبتغطي
+  // زراري ☰ و↻ اللي كانوا على ارتفاع ثابت (92/152 — بلاغ صلاح من
+  // موبايله على v57). ResizeObserver بيحدّث الارتفاع مع أي تغيير
+  // (مناورة جديدة، تدوير الشاشة)، والزرارين بينزلوا تحته على طول.
+  useEffect(() => {
+    const el = navBannerRef.current
+    if (!fullMapMode || !el || typeof ResizeObserver === 'undefined') { setNavBannerH(0); return }
+    const updateH = () => setNavBannerH(el.offsetHeight)
+    updateH()
+    const ro = new ResizeObserver(updateH)
+    ro.observe(el)
+    return () => ro.disconnect()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fullMapMode, navTarget?.key, !!navRoute, !!navNext])
 
   /** (v47) كارت العنوان المدمج في وضع الخريطة الكاملة — الهدف الحالي
    *  للملاحة، سطرين بالكتير زي طلبات: المطعم قبل الاستلام (أو عند
@@ -4691,7 +4765,12 @@ export default function App() {
         )}
         {stage === 'pickedUp' && (
           <>
-            <button className="kh-black-btn" disabled={deliveredBlocked} onClick={() => void updateRestaurantOrder(o.id, { status: 'delivered' })}>تم التوصيل ✅ — استلمت الكاش</button>
+            {/* (v59) تأكيد قبل التسليم — دوسة غلط على «تم التوصيل» كانت
+                بتسلّم الطلب فوراً؛ دلوقتي شيت تأكيد جوّه التطبيق أولاً
+                (askConfirm — أبداً confirm() الأصلية)، والتأكيد بس هو
+                اللي يكمّل الكتابة. بوابة الـ 200 متر زي ما هي
+                (الزرار مقفول أصلاً لو بعيد). */}
+            <button className="kh-black-btn" disabled={deliveredBlocked || deliveredBusyId === o.id} onClick={() => void (async () => { if (deliveredBusyId) return; const ok = await askConfirm({ title: 'سلّمت الطلب؟', message: `متأكد إنك سلّمت طلب #${orderDisplayNo(o)} للعميل واستلمت الكاش؟`, confirmLabel: 'أيوه، سلّمته ✅' }); if (!ok) return; setDeliveredBusyId(o.id); try { await updateRestaurantOrder(o.id, { status: 'delivered' }) } finally { setDeliveredBusyId(null) } })()}>{deliveredBusyId === o.id ? 'بيتسلّم…' : 'تم التوصيل ✅ — استلمت الكاش'}</button>
             {deliveredBlocked && custPos && driverPos && (
               <p className="warn">📍 لازم توصل لمكان العميل الأول — على بعد {distToCustomerM < 1000 ? `${Math.round(distToCustomerM)} متر` : `${distanceKm(driverPos, custPos)} كم`} منك</p>
             )}
@@ -5059,10 +5138,13 @@ export default function App() {
             )}
             {/* (v22) زرار سماعة الدعم + زرار تحديث الموقع فوق الخريطة */}
             <button type="button" className="kh-map-fab left" onClick={() => setRole('support')} aria-label="الدعم">🎧</button>
-            <button type="button" className="kh-map-fab right" onClick={() => void refreshDriverLocation()} aria-label="حدّث موقعي على الخريطة">↻</button>
+            {/* (v59) في وضع الخريطة الكاملة الزرارين بينزلوا تحت اللافتة
+                على طول حسب ارتفاعها الحي (navBannerH) — من غير لافتة
+                بتفضل قيم CSS الثابتة. */}
+            <button type="button" className="kh-map-fab right" onClick={() => void refreshDriverLocation()} aria-label="حدّث موقعي على الخريطة" style={fullMapMode && navBannerH > 0 ? { top: navBannerH + 84 } : undefined}>↻</button>
             {/* (v55) زرار القايمة ☰ فوق على اليمين زي طلبات — بيفتح شيت فيه
                 الوجهات الموجودة أصلاً (ملف/محفظة/دعم/وضع عمل/إدارة). */}
-            <button type="button" className="kh-map-fab menu" onClick={() => setCaptainMenuOpen(true)} aria-label="القايمة">☰</button>
+            <button type="button" className="kh-map-fab menu" onClick={() => setCaptainMenuOpen(true)} aria-label="القايمة" style={fullMapMode && navBannerH > 0 ? { top: navBannerH + 24 } : undefined}>☰</button>
             {/* (v46) إعادة تمركز + بوصلة — تحت على اليمين (بعيد عن اللافتة
                 فوق، وعن الزوم شمال، وعن سماعة الدعم تحت شمال، وعن سطر
                 الحقوق تحت يمين). البوصلة إبرتها بتدور مع اتجاه سيره،
@@ -5079,7 +5161,7 @@ export default function App() {
                 (v46) المسافات من navShown المُلسّاء مش من navNext الخام —
                 عشان الأرقام متتنططش مع كل اهتزازة GPS. */}
             {navTarget && navRoute && navNext && (
-              <div className="kh-nav-banner" dir="rtl">
+              <div className="kh-nav-banner" dir="rtl" ref={navBannerRef}>
                 <span className="kh-nav-arrow" aria-hidden>{navNext.arrow}</span>
                 <div className="kh-nav-text">
                   <b>{navNext.text}</b>
@@ -5157,17 +5239,18 @@ export default function App() {
       {/* (v21) مؤشر البحث — متاح ومفيش رحلة ولا طلب مطعم شغال معاه
           دلوقتي. مؤشر بس، مش زرار. */}
       {state.driver.online && !myCurrentRide && !myActiveRestaurantOrder && !myPendingReturnOrder && (
-        <>
-          <div className="kh-searching">🔍 جاري البحث عن طلبات…</div>
-          {/* (v55) تلميح المناطق الحمراء — بيظهر بس لما يكون فيه مناطق
-              فعلاً على الخريطة؛ ⓘ بتفتح شرح قصير. */}
-          {captainHotZones.length > 0 && (
-            <div className="kh-hotzone-tip">
-              يمكنك الحصول على الطلبات بشكل أسرع في المناطق الحمراء
-              <button type="button" className="kh-hotzone-info" onClick={() => setHotZoneInfoOpen(true)} aria-label="يعني إيه المناطق الحمراء؟">ⓘ</button>
-            </div>
-          )}
-        </>
+        <div className="kh-searching">🔍 جاري البحث عن طلبات…</div>
+      )}
+      {/* (v59) تلميح المناطق الحمراء — برّه شرط الإتاحة: الكابتن المتوقف
+          شايف السداسيات على الخريطة (الضغط الحي مش مرتبط بحالته هو)،
+          فالشرح لازم يظهر له زي المتاح بالظبط — كل ما فيه مناطق على
+          الخريطة. قبل كده كان جوّه بلوك `state.driver.online` فالمتوقف
+          كان بيشوف الأحمر من غير أي تفسير (ملحوظة تدقيق v58). */}
+      {captainHotZones.length > 0 && (
+        <div className="kh-hotzone-tip">
+          يمكنك الحصول على الطلبات بشكل أسرع في المناطق الحمراء
+          <button type="button" className="kh-hotzone-info" onClick={() => setHotZoneInfoOpen(true)} aria-label="يعني إيه المناطق الحمراء؟">ⓘ</button>
+        </div>
       )}
       {/* (v21) نافذة الإسناد التلقائي — 3 ثواني وتختفي لوحدها، والضغطة
           عليها بتقفلها بدري. بتظهر بس على الإسناد التلقائي مش اليدوي. */}
@@ -5336,7 +5419,11 @@ export default function App() {
                 كانت بتبان فاضية خالص عشان لون الـ placeholder الافتراضي
                 باهت على خلفية الـ input الكحلية الداكنة. */}
             <input placeholder="الاسم — مش متسجل" value={state.driver.name} onChange={(e) => update({ driver: { ...state.driver, name: e.target.value } })} />
-            <input dir="ltr" placeholder="رقم التليفون" value={state.driver.phone} readOnly={!!verifiedPhones.driver} onChange={(e) => update({ driver: { ...state.driver, phone: e.target.value } })} />
+            {/* (v59) الرقم المعروض هو الرقم الموثق (effectiveDriver) —
+                مش الملف المحلي اللي ممكن يبقى برقم الكابتن السابق بعد
+                تبديل الحساب في نفس التبويب. الحقل readOnly أصلاً لما
+                يكون فيه رقم موثق، فده عرض بس. */}
+            <input dir="ltr" placeholder="رقم التليفون" value={effectiveDriver.phone} readOnly={!!verifiedPhones.driver} onChange={(e) => update({ driver: { ...state.driver, phone: e.target.value } })} />
             {verifiedPhones.driver && (
               <p className="muted">رقمك موثق ✓ <button className="btn small soft" onClick={clearDriverVerification}><IconEdit /> تغيير الرقم</button></p>
             )}

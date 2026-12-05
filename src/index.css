@@ -147,6 +147,9 @@ label { font-weight: 700; font-size: 14px; }
 .kh-icon-wrap { position: relative; display: inline-flex; }
 .phone-chip .ic { width: 15px; height: 15px; }
 .map-box { border: 2px solid #fff; outline: 1px solid var(--line); margin: 10px 0; border-radius: 20px; overflow: hidden; box-shadow: 0 1px 0 rgba(255,255,255,.9) inset, 0 20px 40px rgba(15, 23, 42, 0.18), 0 6px 14px rgba(15, 23, 42, 0.12); }
+/* (v59) زرار تبديل طبقة الخريطة (شوارع/قمر صناعي) — فوق يسار الخريطة
+   تحت أزرار زوم Leaflet (الزوم ~66px + هامش 10px). */
+.kh-basemap-toggle { position: absolute; top: 84px; left: 10px; z-index: 600; background: #fff; color: #0f172a; border: none; border-radius: 999px; padding: 7px 12px; font-size: 13px; font-weight: 800; font-family: inherit; cursor: pointer; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.35); }
 .footer { text-align: center; color: var(--muted); font-size: 13px; }
 .toktok-pin { background: transparent; border: none; }
 .lock-note { display: inline-flex; align-items: center; gap: 6px; background: #f1f5f9; border: 1px dashed #94a3b8; color: #475569; border-radius: 10px; padding: 6px 10px; font-size: 13px; font-weight: 700; }
@@ -234,7 +237,9 @@ label { font-weight: 700; font-size: 14px; }
 /* (v53) في وضع الخريطة الكاملة أزرار الخريطة بتفضل ظاهرة — بس بتتحرك
    عشان اللافتة وكارت العنوان ميغطّوهاش: زرار التحديث بينزل تحت اللافتة
    (اللافتة في الوضع الكامل بتبقى فوق بعرض الشاشة)، وأزرار تحت (الدعم
-   وإعادة التمركز والبوصلة) بتترفع فوق كارت العنوان اللي تحت. */
+   وإعادة التمركز والبوصلة) بتترفع فوق كارت العنوان اللي تحت.
+   (v59) قيم top دي احتياطية بس — الارتفاع الحي للافتة بيتقاس
+   (navBannerH) و☰ و↻ بينزلوا تحته على طول من الـ inline style. */
 .map-hero-full.full-map .kh-map-fab.right { top: 92px; }
 .map-hero-full.full-map .kh-map-fab.left { bottom: 100px; }
 .map-hero-full.full-map .kh-map-fab.recenter { bottom: 100px; }
