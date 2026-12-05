@@ -82,9 +82,12 @@ function hexagonPoints(lat: number, lng: number, radiusM: number): L.LatLngExpre
 }
 
 const HOT_ZONE_STYLE: Record<1 | 2 | 3, L.PolylineOptions> = {
-  1: { color: '#dc2626', weight: 1, opacity: 0.4, fillColor: '#ef4444', fillOpacity: 0.18 },
-  2: { color: '#dc2626', weight: 1, opacity: 0.6, fillColor: '#ef4444', fillOpacity: 0.35 },
-  3: { color: '#b91c1c', weight: 1.5, opacity: 0.8, fillColor: '#dc2626', fillOpacity: 0.55 },
+  // (v57) أحمر أوضح بكتير من v55 — التدقيق قال السداسيات كانت وردي
+  // باهت (fillOpacity 0.18/0.35/0.55) ومبتتقراش حمرا. دلوقتي تعبئة
+  // أغمق وأقوى عشان السداسي يتقرأ أحمر واضح على الخريطة.
+  1: { color: '#b91c1c', weight: 1.5, opacity: 0.7, fillColor: '#dc2626', fillOpacity: 0.35 },
+  2: { color: '#b91c1c', weight: 1.5, opacity: 0.8, fillColor: '#dc2626', fillOpacity: 0.5 },
+  3: { color: '#991b1b', weight: 2, opacity: 0.9, fillColor: '#b91c1c', fillOpacity: 0.7 },
 }
 
 // (v53) سهم اتجاه الكابتن على خريطته هو — سهم أزرق لوحده على الخريطة،
@@ -201,8 +204,8 @@ export default function MapView({
   /** (v41) حالة بلاطات الخريطة — Leaflet بيبدأ بحاوية رمادية فاضية
    *  والبلاطات بتيجي بعدها؛ لو البلاطات بطيئة أو فشلت (حصل مرتين في
    *  مراجعات v39/v40: الخريطة رمادية من غير بلاطات) مكنش فيه لا
-   *  مؤشر تحميل ولا إعادة محاولة. السيرفر نفسه سليم (basemaps.cartocdn.com
-   *  — CARTO Voyager، بيرد 200) — المشكلة في التحميل البطيء/
+   *  مؤشر تحميل ولا إعادة محاولة. السيرفر نفسه سليم (server.arcgisonline.com
+   *  — Esri World Street Map، بيرد 200) — المشكلة في التحميل البطيء/
    *  الفاشل في متصفح الاختبار، فالحل مؤشر + إعادة محاولة، مش تغيير
    *  مصدر البلاطات ولا إعادة تصميم الخريطة. */
   const [tiles, setTiles] = useState<'loading' | 'ready' | 'failed'>('loading')
@@ -235,8 +238,13 @@ export default function MapView({
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return
     const map = L.map(containerRef.current).setView(DEFAULT_CENTER, 14)
-    const layer = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-      attribution: '© OpenStreetMap contributors © CARTO',
+    // (v57) بلاطات Esri World Street Map — بدل CARTO Voyager اللي
+    // طلعت بتطلب مفتاح API (كل بلاطة علامة مائية «API KEY REQUIRED»
+    // على خلفية بيضا، والخريطة فاضية). Esri من غير مفتاح ومن غير
+    // حساب. انتبه: ترتيب الإحداثيات هنا {z}/{y}/{x} (y قبل x) —
+    // مش زي OSM ({z}/{x}/{y}).
+    const layer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+      attribution: 'Tiles © Esri — Source: Esri, DeLorme, NAVTEQ, USGS, Intermap, iPC, NRCAN, Esri Japan, METI, Esri China (Hong Kong), Esri (Thailand), MapmyIndia, © OpenStreetMap contributors, and the GIS User Community',
       maxZoom: 19,
     })
     tileLayerRef.current = layer
