@@ -100,3 +100,19 @@ export async function verifyOtpWithWorker(
     attemptsLeft: asNumber(data.attemptsLeft),
   }
 }
+
+/** (v39) الـ IP الظاهر للعميل من الـ Worker (GET /my-ip) — بيتسجل
+ *  مرة واحدة عند التسجيل كـ lastRegisterIp على الحساب: إشارة مساعدة
+ *  للأدمن (كام حساب شير نفس الـ IP)، مش قفل. null لو الـ Worker مش
+ *  مضبوط أو الطلب فشل. */
+export async function fetchMyRegisterIp(): Promise<string | null> {
+  if (!WORKER_URL) return null
+  try {
+    const res = await fetch(`${WORKER_URL}/my-ip`, { method: 'GET' })
+    if (!res.ok) return null
+    const data = await res.json() as { ok?: boolean; ip?: string | null }
+    return typeof data.ip === 'string' && data.ip ? data.ip : null
+  } catch {
+    return null
+  }
+}

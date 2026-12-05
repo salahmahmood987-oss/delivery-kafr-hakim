@@ -95,10 +95,14 @@ label { font-weight: 700; font-size: 14px; }
 /* (v38) كروت قايمة الدعم — مضغوطة ومليانة: أيقونة على الشمال +
    عنوان ووصف على اليمين. قبل كده كانت .ride فاضية من فوق
    (عنوان صغير في آخر كارت أبيض كبير). */
-.kh-support-card { display: flex; align-items: center; gap: 12px; border: 1px solid var(--line); border-radius: 18px; padding: 12px 14px; margin: 10px 0; background: #fff; box-shadow: var(--shadow-3d-sm); cursor: pointer; }
+/* (v39) لون نص صريح على الكارت نفسه — قبل كده العنوان كان بيورث
+   لون أبيض من .kh-dark (جذر قايمة الدعم عند الكابتن) فكان بيختفي
+   على الخلفية البيضا (أبيض على أبيض)، والوصف الرمادي بس اللي كان
+   باين. دلوقتي العنوان كحلي غامق دايماً في الدورين. */
+.kh-support-card { display: flex; align-items: center; gap: 12px; border: 1px solid var(--line); border-radius: 18px; padding: 12px 14px; margin: 10px 0; background: #fff; color: #0f172a; box-shadow: var(--shadow-3d-sm); cursor: pointer; }
 .kh-support-card-ic { flex: 0 0 auto; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; font-size: 22px; line-height: 1; background: linear-gradient(180deg, #fef3c7, #fde68a); border: 1px solid #fbbf24; border-radius: 14px; }
 .kh-support-card-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.kh-support-card-body b { font-size: 16px; }
+.kh-support-card-body b { font-size: 16px; color: #0f172a; }
 .kh-support-card-body .muted { font-size: 13px; }
 .offer { border: 1.5px solid #0B2B4B; border-radius: 18px; padding: 14px 16px; margin: 10px 0; background: linear-gradient(180deg, #ffffff, #F4F6F8); box-shadow: var(--shadow-3d-sm); }
 .progress { height: 12px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
@@ -462,9 +466,14 @@ textarea:focus { outline: none; border-color: var(--navy); box-shadow: 0 0 0 3px
 .kh-drv-earn .val.green { color: #34d399; }
 
 /* تبويبات الأدمن الفرعية + إحصائيات */
-.kh-admin-tabs { display: flex; gap: 6px; overflow-x: auto; padding: 4px 0 12px; scrollbar-width: none; }
-.kh-admin-tabs::-webkit-scrollbar { display: none; }
-.kh-admin-tabs button { flex-shrink: 0; padding: 8px 14px; border-radius: 12px; border: none; background: #1e293b; color: #94a3b8; font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+/* (v39) الزرار مبيتقلّصش ومبيتكسرش سطرين أبداً (flex: 0 0 auto +
+   white-space: nowrap) + شريط تمرير رفيع باين — قبل كده «المزيد»
+   كان بيتقصّ عند حافة الشاشة على موبايلات ضيقة ومفيش أي علامة
+   إن الصف بيتمرّر. */
+.kh-admin-tabs { display: flex; gap: 6px; overflow-x: auto; padding: 4px 0 12px; scrollbar-width: thin; }
+.kh-admin-tabs::-webkit-scrollbar { height: 4px; }
+.kh-admin-tabs::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+.kh-admin-tabs button { flex: 0 0 auto; white-space: nowrap; padding: 8px 14px; border-radius: 12px; border: none; background: #1e293b; color: #94a3b8; font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
 .kh-admin-tabs button.active { background: var(--kh-amber); color: #0f172a; font-weight: 800; }
 .kh-stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .kh-stat { background: #1e293b; border: 1px solid #334155; border-radius: 18px; padding: 14px; }

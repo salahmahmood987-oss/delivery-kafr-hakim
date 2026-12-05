@@ -193,6 +193,34 @@ export interface SupportMessageTicketRef {
   orderKind: 'ride' | 'restaurant' | null
 }
 
+// ---------------------------------------------------------------------------
+//  أكواد الخصم (v39) — الخصم على تمن الأكل بس (أجرة التوصيل بتاعة
+//  الكابتن مبتتخصمش)، وعمولة المطعم بتفضل على تمن الأكل الكامل
+//  (صلاح بيتحمّل الخصم).
+// ---------------------------------------------------------------------------
+
+/** (v39) قيمة الخصم بالجنيه: min(تمن الأكل × النسبة%، السقف) —
+ *  السقف null يعني من غير سقف. الخصم بيتقرّب لأقرب جنيه (الدفع كاش). */
+export function calcPromoDiscount(
+  foodTotal: number,
+  discountPct: number,
+  maxDiscountEgp: number | null,
+): number {
+  const raw = Math.round((foodTotal * discountPct) / 100)
+  const capped = maxDiscountEgp != null ? Math.min(raw, maxDiscountEgp) : raw
+  return Math.max(0, capped)
+}
+
+/** (v39) الإجمالي اللي العميل هيدفعه مع كود خصم: (الأكل − الخصم) + التوصيل.
+ *  التوصيل برّه الخصم تماماً. */
+export function promoTotalAfterDiscount(
+  foodTotal: number,
+  deliveryFee: number,
+  discountEgp: number,
+): number {
+  return Math.max(0, foodTotal - discountEgp) + deliveryFee
+}
+
 /** (v35) تنظيف نص رسالة دعم قديمة وقت العرض — الرسايل اللي اتخزنت قبل
  *  v33 فيها «طلب #» فاضي أو المعرّف الخام «طلب #RO-…». بنبدّلهم برقم
  *  العرض (7551) من غير ما نغيّر المخزّن. التذكرة بتتعرف من نص المشكلة

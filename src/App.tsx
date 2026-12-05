@@ -10,13 +10,15 @@ import type { NavRoute } from './nav'
 import { IconBack, IconBell, IconChat, IconCheck, IconDriver, IconEdit, IconHistory, IconList, IconMic, IconMicOff, IconNav, IconPhone, IconPhoneOff, IconPin, IconSettings, IconShield, IconSwap, IconTrash, IconUser, IconVolume, IconWallet } from './icons'
 import logoUrl from './assets/icon-1024.png'
 import { APP_VERSION, VERSION_URL } from './version'
-import { calcDeliveryFee, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, deliveredOrdersCommission, displayDriverName, displayNoFor, driverTitle, monthKeyOf, monthLabelAr, pickupCodeFor, restaurantMonthTotals } from './pricing'
-import { approvePaymentTx, applyCommissionTx, applyRatingTx, claimRestaurantOrderTx, createRestaurantOrder, createSupportTicket, deleteDocById, firebaseEnabled, loadAdminSettings, loadDoc, loadDocChecked, loadLaunch, loadLaunchChecked, markOrderChatRead, nextOrderNumber, nextRestaurantOrderNumber, normalizeSavedAddress, orderChatThreadId, saveAdminSettings, saveMenuItem, saveRestaurant, saveSupportPhones, sendOrderChatMessage, sendSupportMessage, setFirestoreErrorHandler, subscribeCall, subscribeDrivers, subscribeLaunchWaitlist, subscribeMenuItems, subscribeMySupportTickets, subscribeOrderChat, subscribePassengers, subscribePayments, subscribeRestaurantOrders, subscribeRestaurants, subscribeRides, subscribeSupportChat, subscribeSupportChats, subscribeSupportPhones, subscribeSupportTickets, subscribeWaitlist, transferRestaurantOrderTx, updateCallDoc, updateRestaurantOrder, updateSupportTicket, uploadImageAsDataUrl, saveDoc } from './firebaseDb'
+import { calcDeliveryFee, calcPromoDiscount, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, deliveredOrdersCommission, displayDriverName, displayNoFor, driverTitle, monthKeyOf, monthLabelAr, pickupCodeFor, promoTotalAfterDiscount, restaurantMonthTotals } from './pricing'
+import { approvePaymentTx, applyCommissionTx, applyRatingTx, claimRestaurantOrderTx, createRestaurantOrder, createRestaurantOrderWithPromoTx, createSupportTicket, deleteDocById, firebaseEnabled, loadAdminSettings, loadDoc, loadDocChecked, loadLaunch, loadLaunchChecked, loadSupportPhones, markOrderChatRead, nextOrderNumber, nextRestaurantOrderNumber, normalizeSavedAddress, orderChatThreadId, promoRejectMessage, saveAdminSettings, saveMenuItem, savePromoCode, saveRestaurant, saveSupportPhones, sendOrderChatMessage, sendSupportMessage, setFirestoreErrorHandler, subscribeCall, subscribeDrivers, subscribeLaunchWaitlist, subscribeMenuItems, subscribeMySupportTickets, subscribeOrderChat, subscribePassengers, subscribePayments, subscribePromoCodes, subscribeRestaurantOrders, subscribeRestaurants, subscribeRides, subscribeSupportChat, subscribeSupportChats, subscribeSupportPhones, subscribeSupportTickets, subscribeWaitlist, transferRestaurantOrderTx, updateCallDoc, updateRestaurantOrder, updateSupportTicket, uploadImageAsDataUrl, saveDoc, validatePromoCode } from './firebaseDb'
 import { VoiceCall } from './voiceCall'
 import type { VoiceCallEvent } from './voiceCall'
 import { getFirebaseAuth } from './firebaseApp'
-import { where } from 'firebase/firestore'
+import { arrayUnion, where } from 'firebase/firestore'
 import { sendOtpCode, toE164Phone, verifyOtpCode } from './otp'
+import { fetchMyRegisterIp } from './otpWorker'
+import { getDeviceId } from './deviceId'
 import {
   ADMIN_PHONES,
   clientCodeForPhone,
@@ -43,7 +45,7 @@ import {
   vehicleCanServe,
   workModeAllows,
 } from './types'
-import type { AdminSettings, DriverProfile, LatLng, LaunchSettings, MenuItem, Offer, OrderChat, PaymentRequest, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, Role, SavedAddress, ServiceKind, SupportChat, SupportTicket, VehicleType, WorkMode } from './types'
+import type { AdminSettings, DriverProfile, LatLng, LaunchSettings, MenuItem, Offer, OrderChat, PaymentRequest, PromoCode, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, Role, SavedAddress, ServiceKind, SupportChat, SupportTicket, VehicleType, WorkMode } from './types'
 
 function stars(value: number, onRate?: (n: number) => void) {
   return (
@@ -676,44 +678,52 @@ export default function App() {
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  /** يلغي توثيق رقم الكابتن — بيرجع شاشة التليفون والكود تاني.
-   *  (v36) تسجيل الخروج بيمسح ملف الكابتن المحلي كمان — قبل كده الملف
-   *  كان بيفضل على الجهاز، والدخول برقم جديد كان بيورثه (اسم ومركبة
-   *  ولوحة وبطاقة الرقم القديم) وبيتكتب على السيرفر تحت الكود الجديد. */
-  function clearDriverVerification() {
-    const next = { ...verifiedPhones }
-    const myPhone = next.driver
-    delete next.driver
-    // (v38) لو فيه توثيق عميل برقم مختلف (جلسة قديمة مختلطة) بيتمسح
-    // معاه — رقمين مختلفين مينفعش يفضلوا في نفس الجلسة.
-    if (myPhone && next.passenger && (toE164Phone(next.passenger) ?? next.passenger) !== (toE164Phone(myPhone) ?? myPhone)) {
-      delete next.passenger
-    }
-    saveVerifiedPhones(next)
-    update({ driver: defaultDriver() })
+  /** (v39) تسجيل خروج كامل — كتابة واحدة ذرّية بتمسح توثيق الدورين
+   *  مع بعض، وبتصفّر الدور (فتظهر شاشة اختيار الدور فوراً من غير
+   *  تحديث صفحة) وبتمسح الملفين المحليين وبتسجّل خروج Firebase Auth.
+   *  قبل كده كل دالة كانت بتقرا verifiedPhones القديمة وبتعيد حفظها،
+   *  فاستدعاء الاتنين ورا بعض (زرار خروج الكونسول) كان التاني بيرجّع
+   *  اللي الأول مسحه — والكونسول كان بيرجع من غير تليفون وكود. */
+  function clearAllVerification() {
+    saveVerifiedPhones({})
+    update({ driver: defaultDriver(), passenger: null })
     localStorage.removeItem('deliverykafrhakim-app-role')
+    setAppRole(null)
+    setRole('passenger')
+    setSupportAsCustomer(false)
     setRegPhone('')
     setOtpSent(false)
     setOtpInput('')
     setDriverFormOpen(true)
-  }
-  /** يلغي توثيق رقم العميل — بيرجع لشاشة التليفون والكود خطوة بخطوة.
-   *  (v36) زي الكابتن: ملف العميل المحلي بيتمسح عشان رقم جديد ميرثش
-   *  اسم وصورة وعنوان وتقييم الرقم القديم. */
-  function clearPassengerVerification() {
-    const next = { ...verifiedPhones }
-    const myPhone = next.passenger
-    delete next.passenger
-    // (v38) زي السواق: توثيق سواق برقم مختلف بيتمسح معاه.
-    if (myPhone && next.driver && (toE164Phone(next.driver) ?? next.driver) !== (toE164Phone(myPhone) ?? myPhone)) {
-      delete next.driver
+    try {
+      void getFirebaseAuth()?.signOut()
+    } catch {
+      /* تجاهل — الخروج المحلي هو الأساس */
     }
+  }
+  /** يلغي توثيق رقم الكابتن — بيرجع شاشة اختيار الدور (تسجيل خروج
+   *  كامل، v39: مفيش هوية بتفضل لأي دور). */
+  function clearDriverVerification() {
+    clearAllVerification()
+  }
+  /** يلغي توثيق رقم العميل — زي الكابتن بالظبط (تسجيل خروج كامل). */
+  function clearPassengerVerification() {
+    clearAllVerification()
+  }
+  /** (v39) تبديل مباشر بين الدورين من غير إعادة دخول — نفس الرقم
+   *  موثّق أصلاً، فبننسخ توثيق الدور الحالي للدور التاني لو مش
+   *  موجود وبنقلب الدور فوراً (زي «استخدم كعميل» في الكونسول).
+   *  قبل كده «تبديل — أنا راكب» كان بيودّي لشاشة الدخول وبيطلب
+   *  التليفون والكود من تاني. */
+  function switchRoleDirect(target: 'passenger' | 'driver') {
+    const from = appRole === 'driver' ? 'driver' : 'passenger'
+    const myPhone = verifiedPhones[from]
+    if (!myPhone) return
+    const next = { ...verifiedPhones }
+    if (!next[target]) next[target] = myPhone
     saveVerifiedPhones(next)
-    update({ passenger: null })
-    localStorage.removeItem('deliverykafrhakim-app-role')
-    setRegPhone('')
-    setOtpSent(false)
-    setOtpInput('')
+    setSupportAsCustomer(false)
+    chooseRole(target)
   }
   // نموذج بيانات الكابتن: ظاهر أول مرة لحد ما يملا بياناته ويدوس حفظ
   const [driverFormOpen, setDriverFormOpen] = useState(() => !state.driver.name.trim() || !state.driver.phone.trim())
@@ -771,24 +781,31 @@ export default function App() {
       setPickupLabel(saved.pickupLabel)
       setDestLabel(saved.destLabel)
     } else {
-      // (v38) أول زيارة للتبويب: الوجهة بتتملا من العنوان المحفوظ
-      // (نفس منطق applySavedAddress) — قبل كده كانت بتتفضّى،
-      // فتبويب المشوار كان بيقول «لسه متحددش» رغم وجود عنوان محفوظ.
-      const sa = state.passenger?.savedAddress
+      // (v39) أول زيارة للتبويب: الوجهة بتتملا من العنوان المحفوظ بس
+      // لو مفيش وجهة متحددة أصلاً — قبل كده كان العنوان المحفوظ بيكتب
+      // فوق وجهة العميل حدّدها بنفسه في تبويب تاني (مثلاً من تبويب
+      // المشوار)، فتبويب المطاعم كان بيستخدم العنوان المحفوظ البعيد
+      // (41 كم) وبيخفي كل المطاعم القريبة من الوجهة.
+      if (!destination) {
+        // (v38) أول زيارة للتبويب: الوجهة بتتملا من العنوان المحفوظ
+        // (نفس منطق applySavedAddress) — قبل كده كانت بتتفضّى،
+        // فتبويب المشوار كان بيقول «لسه متحددش» رغم وجود عنوان محفوظ.
+        const sa = state.passenger?.savedAddress
+        if (sa && sa.lat != null && sa.lng != null) {
+          setDestination({ lat: sa.lat, lng: sa.lng, label: sa.label })
+          setDestLabel(sa.label)
+          setAddrStreet(sa.street)
+          setAddrBuilding(sa.building ?? '')
+          setAddrApartment(sa.apartment ?? '')
+          setAddrFloor(sa.floor ?? '')
+          setAddrLandmark(sa.landmark ?? '')
+        } else {
+          setDestination(null)
+          setDestLabel('')
+        }
+      }
       setPickup(null)
       setPickupLabel('')
-      if (sa && sa.lat != null && sa.lng != null) {
-        setDestination({ lat: sa.lat, lng: sa.lng, label: sa.label })
-        setDestLabel(sa.label)
-        setAddrStreet(sa.street)
-        setAddrBuilding(sa.building ?? '')
-        setAddrApartment(sa.apartment ?? '')
-        setAddrFloor(sa.floor ?? '')
-        setAddrLandmark(sa.landmark ?? '')
-      } else {
-        setDestination(null)
-        setDestLabel('')
-      }
     }
     prevCustTabRef.current = custTab
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -887,6 +904,23 @@ export default function App() {
   // يكتب فوق عنوان اختاره العميل بنفسه بعد ما يفتح التطبيق.
   const savedAddrAppliedRef = useRef(false)
   const [orderBusy, setOrderBusy] = useState(false)
+  // (v39) كود الخصم في شيك-أوت المطعم — الكود المكتوب + الكود المطبق
+  // (مع النسبة والسقف — قيمة الخصم بتتحسب لحظياً من السلة الحالية)
+  // + رسالة التحقق + حالة الانتظار. الكود المطبق بيتقفل على المطعم
+  // المختار (لو غيّر المطعم بيتلغي).
+  const [promoInput, setPromoInput] = useState('')
+  const [promoApplied, setPromoApplied] = useState<{ code: string; discountPct: number; maxDiscountEgp: number | null } | null>(null)
+  const [promoMsg, setPromoMsg] = useState('')
+  const [promoBusy, setPromoBusy] = useState(false)
+  // (v39) أكواد الخصم عند الأدمن — القايمة الحية + مسودة نموذج الإنشاء.
+  const [promoCodes, setPromoCodes] = useState<PromoCode[]>([])
+  const [promoFormCode, setPromoFormCode] = useState('')
+  const [promoFormPct, setPromoFormPct] = useState('20')
+  const [promoFormCap, setPromoFormCap] = useState('25')
+  const [promoFormExpiry, setPromoFormExpiry] = useState('')
+  const [promoFormMaxUses, setPromoFormMaxUses] = useState('')
+  const [promoFormFirstOrder, setPromoFormFirstOrder] = useState(true)
+  const [promoFormBusy, setPromoFormBusy] = useState(false)
   // (v34) تفاصيل طلب العميل في «طلباتي» — الكارت المتوسع + حارس إلغاء
   // العميل لطلبه (دبل-تاب ميلغيش مرتين).
   const [expandedCustomerOrderId, setExpandedCustomerOrderId] = useState<string | null>(null)
@@ -967,6 +1001,9 @@ export default function App() {
   // (v28) بلاغاتي أنا بس — عشان زرار «لا أستطيع الاتصال بالعميل» ميتكررش
   // لنفس الطلب (الكابتن مبيشوفش بلاغات غيره أصلاً)
   const [myTickets, setMyTickets] = useState<SupportTicket[]>([])
+  // (v39) البلاغ المفتوح من «تذاكري» — الدوسة على الكارت بتفتح التفاصيل
+  // (قبل كده الكروت مكنتش بتعمل حاجة خالص).
+  const [myTicketSelId, setMyTicketSelId] = useState<string | null>(null)
   // (v25) قايمة الدعم المنظّمة — الطلبات الحالية/السابقة/مشكلة شخصية + الشات
   const [supportMenu, setSupportMenu] = useState<SupportMenuState>({ view: 'menu' })
   // (v36) نموذج البلاغ الشخصي — التصنيف اللي اتداس + تفاصيل اختيارية:
@@ -1116,6 +1153,10 @@ export default function App() {
   const hasSupportReply = !!mySupportChat?.lastReplyAt && (!mySupportChat.lastCustomerAt || mySupportChat.lastReplyAt > mySupportChat.lastCustomerAt)
   // المحادثة المفتوحة عند الأدمن — من القايمة المتزامنة حياً (مش اشتراك تاني)
   const adminSupportChat = state.supportChats.find((c) => c.phone === adminSupportPhone) ?? null
+  /** (v39) فيه محادثة دعم فيها رسالة جديدة مستنية رد؟ — الجملة اللي
+   *  بتشرح الشارة الحمرا بتظهر بس لما يكون فيه فعلاً حاجة مقروءة؛
+   *  قبل كده كانت ثابتة حتى بعد ما كل الشارات اتقريت. */
+  const hasUnreadSupportChats = state.supportChats.some((c) => !!c.lastCustomerAt && (!c.lastSeenBySupportAt || c.lastCustomerAt > c.lastSeenBySupportAt))
 
   // ---- طلب إذن الموقع فور فتح التطبيق ----
   // أول ما التطبيق يفتح نطلب إذن الموقع من النظام، ولو اتوافق عليه
@@ -1334,6 +1375,15 @@ export default function App() {
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [firebaseEnabled, isAdmin])
+  // (v39) مزامنة حية لأكواد الخصم — للإدارة بس (القايمة + الاستخدام).
+  useEffect(() => {
+    if (!firebaseEnabled || !isAdmin) {
+      setPromoCodes([])
+      return undefined
+    }
+    return subscribePromoCodes(setPromoCodes)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firebaseEnabled, isAdmin])
   // مزامنة حية لقايمة انتظار التوسع — للإدارة بس
   useEffect(() => {
     if (!firebaseEnabled) return
@@ -1515,6 +1565,11 @@ export default function App() {
       setSupportMenu({ view: 'menu' })
     }
   }, [role])
+  // (v39) الخروج من «تذاكري» بيقفل تفاصيل البلاغ المفتوح — عشان
+  // الرجوع ليها بعدين يبدأ من القايمة مش من تفاصيل قديمة.
+  useEffect(() => {
+    if (supportMenu.view !== 'myTickets') setMyTicketSelId(null)
+  }, [supportMenu.view])
   // (v50) نزول تلقائي لآخر رسالة في شات الدعم لما توصل رسالة جديدة
   useEffect(() => {
     const el = supportListRef.current
@@ -1937,7 +1992,9 @@ export default function App() {
   }
 
   function onMapPick(lat: number, lng: number) {
-    const ll: LatLng = { lat, lng, label: `${lat.toFixed(4)}, ${lng.toFixed(4)}` }
+    // (v39) اسم مقروء بدل الإحداثيات الخام — قبل كده شريط العنوان كان
+    // بيعرض «30.0830, 31.1089» بعد الضغطة على الخريطة.
+    const ll: LatLng = { lat, lng, label: 'نقطة محددة على الخريطة' }
     if (pickMode === 'pickup') {
       setPickup(ll)
       setPickupLabel(ll.label)
@@ -2423,6 +2480,22 @@ export default function App() {
   }
 
   /** يكمل الدخول بعد تأكيد الرقم — للسواق والعميل (يستخدمه تأكيد الكود والتحقق الفوري). */
+  /** (v39) يسجّل معرّف الجهاز + آخر IP على مستند الحساب — من غير
+   *  انتظار (الكتابة في الخلفية، والدخول مبيستناهاش). الجهاز هو
+   *  قفل عروض أول طلب؛ والـ IP إشارة مساعدة للأدمن بس. */
+  async function recordDeviceAndIp(collectionName: 'passengers' | 'drivers', docId: string) {
+    try {
+      const deviceId = await getDeviceId()
+      const ip = await fetchMyRegisterIp()
+      await saveDoc(collectionName, docId, {
+        deviceIds: arrayUnion(deviceId),
+        ...(ip ? { lastRegisterIp: ip } : {}),
+      })
+    } catch {
+      /* تجاهل — الدخول نفسه ميتأثرش */
+    }
+  }
+
   async function finishAuth() {
     // (v48) الرقم بيتطبَّع E.164 الأول (+20155...) — قبل كده نفس الرقم بصيغ
     // مختلفة (0155/+20155) كان بياخد كود سواق مختلف وملف جديد فارغ،
@@ -2436,6 +2509,13 @@ export default function App() {
     // (v36) دخول جديد = الكونسول هو الوجهة الافتراضية لرقم الدعم — أي
     // «تصفّح كعميل» من جلسة قديمة مينفعش يفضل شغال بعد تسجيل الدخول.
     setSupportAsCustomer(false)
+    // (v39) قراءة مرة واحدة لقايمة الدعم فوراً بعد التوثيق — الهبوط على
+    // الكونسول مبيعتمدش على توقيت الاشتراك الحي: قبل كده رقم دعم دخل
+    // من مسار «أنا عميل» كان بيتعامل كعميل عادي (C-2197) لأن القايمة
+    // لسه موصلتش وقت أول رسمة بعد الدخول.
+    const supportList = await loadSupportPhones()
+    setSupportPhones(supportList)
+    setSupportPhonesReady(true)
     if (authRole === 'passenger') {
       const prev = state.passenger
       const samePhone = prev?.phone === phone
@@ -2486,6 +2566,7 @@ export default function App() {
       }
       update({ passenger: profile })
       void saveDoc('passengers', phone, profile)
+      void recordDeviceAndIp('passengers', phone)
       if (migratedFromRaw) void deleteDocById('passengers', rawPhone)
       showNotice(`أهلاً ${profile.name}! رقمك اتأكد وكودك ${profile.code}.`)
     } else {
@@ -2568,6 +2649,7 @@ export default function App() {
       }
       update({ driver })
       void saveDoc('drivers', driver.code, driver as unknown as Record<string, unknown>)
+      void recordDeviceAndIp('drivers', driver.code)
       showNotice('رقمك اتأكد — أهلاً بيك يا كابتن!')
     }
     setOtpSent(false)
@@ -3453,11 +3535,63 @@ export default function App() {
     if (!d && e && toE164Phone(state.driver.phone) === e) return state.driver.vehicleType === 'motorcycle' ? '🏍️' : '🛺'
     return d?.vehicleType === 'motorcycle' ? '🏍️' : '🛺'
   }
-  /** (v36) أيقونة مركبة مشوار — من مركبة المشوار نفسه لو متسجلة،
-   *  وإلا من نوع الخدمة. (v38) قبل كده كان من نوع الخدمة بس. */
-  const rideVehicleIcon = (serviceKind?: string | null, vehicleType?: string | null): '🛺' | '🏍️' | '📦' =>
-    vehicleType === 'motorcycle' ? '🏍️' : vehicleType === 'tuk-tuk' ? '🛺'
-      : serviceKind === 'ride_motorcycle' ? '🏍️' : serviceKind === 'delivery' ? '📦' : '🛺'
+  /** (v39) أيقونة مركبة مشوار واحدة للطرفين — قاعدة واحدة: مركبة
+   *  المشوار المتسجلة أولاً، وإلا مركبة الكابتن الحالية، وإلا نوع
+   *  الخدمة. قبل كده «رحلاتي» كانت بتستخدم مركبة الكابتن الحالية
+   *  (فـ #10001 التوكتوك كان بيبان 🏍️) و«مشاويري» كانت بتستخدم
+   *  المتسجلة (🛺) — فالرحلة نفسها كانت بتبان بأيقونتين مختلفتين
+   *  حسب اللي بيبص. تحت القاعدة دي #10001 🛺 على الطرفين (هو فعلاً
+   *  كان مشوار توكتوك) و#10004 🏍️ على الطرفين. */
+  const rideIconFor = (r: Ride): '🛺' | '🏍️' | '📦' => {
+    if (r.vehicleType === 'motorcycle') return '🏍️'
+    if (r.vehicleType === 'tuk-tuk') return '🛺'
+    const e = r.driverPhone ? toE164Phone(r.driverPhone) : null
+    const d = e ? state.drivers.find((x) => toE164Phone(x.phone) === e) : undefined
+    if (d) return d.vehicleType === 'motorcycle' ? '🏍️' : '🛺'
+    if (e && toE164Phone(state.driver.phone) === e) return state.driver.vehicleType === 'motorcycle' ? '🏍️' : '🛺'
+    return r.serviceKind === 'ride_motorcycle' ? '🏍️' : r.serviceKind === 'delivery' ? '📦' : '🛺'
+  }
+  /** (v39) عنوان بلاغ موحّد بفواصل صريحة — «كابتن-4683 🏍️ — مشكلة في
+   *  التسليم — طلب #7551» للكابتن، و«عميل 👤 — مشكلة في التطبيق —
+   *  🏷️ بلاغ عام» للبلاغ الشخصي. قبل كده العنوان كان بيتركّب في 4
+   *  أماكن بصيغ مختلفة (وفي «تذاكري» كان نص المشكلة بس)، فالمسافات
+   *  كانت بتضيع في العرض. */
+  const ticketTitleText = (t: SupportTicket): string => {
+    const who = t.reporterRole === 'driver'
+      ? `${displayDriverName({ name: t.reporterName, phone: t.reporterPhone })} ${driverVehicleIcon(t.reporterPhone)}`
+      : 'عميل 👤'
+    const orderPart = t.orderKind === 'restaurant'
+      ? ` — طلب #${displayNoFor(t.orderNo, t.orderId ?? '')}`
+      : t.orderKind === 'ride'
+        ? ` — طلب #${(t.orderNo ?? t.orderId ?? '').replace(/^#/, '')}`
+        : ''
+    const tagPart = t.kind === 'personal' ? ' — 🏷️ بلاغ عام' : ''
+    return `${who} — ${t.problemLabel}${orderPart}${tagPart}`
+  }
+  /** (v39) عنوان محادثة دعم — أحدث بلاغ مفتوح لصاحب المحادثة بصيغة
+   *  ticketTitleText، وإلا الاسم + أيقونة المركبة بفواصل صريحة.
+   *  قبل كده العنوان كان «محادثة كابتن-4683 — 🛺 كابتن» (اسم مكرر
+   *  وأيقونة في غير مكانها). */
+  const chatTitleFor = (phone: string, role: 'passenger' | 'driver', name: string): string => {
+    const ticket = state.supportTickets
+      .filter((t) => t.reporterPhone === phone && t.status === 'open')
+      .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))[0]
+    if (ticket) return ticketTitleText(ticket)
+    return role === 'driver'
+      ? `${displayDriverName({ name, phone })} ${driverVehicleIcon(phone)}`
+      : 'عميل 👤'
+  }
+  /** (v39) تفاصيل بلاغ قديم (قبل v38 — من غير حقل detail): مفيش فراغ
+   *  أبيض أبداً — بنعرض نص بلاغ الدعم المخزّن («🎧 بلاغ جديد: …») من
+   *  شات الدعم بتاع المُبلِّغ، وإلا نص المشكلة + رقم الطلب. */
+  const ticketDetailFallback = (t: SupportTicket): string => {
+    if (t.detail && t.detail.trim()) return t.detail
+    const chat = state.supportChats.find((c) => c.phone === t.reporterPhone)
+    const note = chat?.messages?.find((m) => m.text.includes('بلاغ جديد') && m.text.includes(t.problemLabel))
+    if (note) return cleanSupportMessageText(note.text, state.supportTickets)
+    const orderPart = t.orderKind ? ` — طلب #${displayNoFor(t.orderNo, t.orderId ?? '')}` : ''
+    return `${t.problemLabel}${orderPart}`
+  }
   /** (v38) معاينة رسالة الشات — أول 80 حرف + «…» لو اتقصت، عشان
    *  يبان إنها معاينة مش الرسالة الكاملة. قبل كده المعاينة كانت
    *  بتتقطع من غير علامة، فكانت بتبان كأن النص ضايع. */
@@ -3675,14 +3809,74 @@ export default function App() {
   /** (v26) كارت تفصيلة الحساب — الأكل + التوصيل = الإجمالي.
    *  (v36) fee = null يعني التوصيل لسه «حسب المسافة» (مفيش عنوان) —
    *  بيتعرض كده صراحةً بدل رقم ثابت مضلّل. */
-  const totalsCard = (food: number, fee: number | null, feeNote?: string | null) => (
+  /** (v39) تفصيلة الحساب مع سطر خصم اختياري — الخصم على الأكل بس
+   *  (التوصيل بتاع الكابتن مبيتخصمش). */
+  const totalsCard = (food: number, fee: number | null, feeNote?: string | null, discountEgp?: number) => (
     <div className="kh-totals">
       <div><span>🍽️ الأكل</span><b>{money(food)}</b></div>
+      {discountEgp != null && discountEgp > 0 ? <div><span>🎟️ خصم الكود</span><b style={{ color: '#16a34a' }}>−{money(discountEgp)}</b></div> : null}
       <div><span>🏍️ التوصيل</span><b>{fee != null ? money(fee) : 'حسب المسافة'}</b></div>
       {feeNote ? <div className="muted" style={{ fontSize: 12 }}>{feeNote}</div> : null}
-      <div className="total"><span>الإجمالي (كاش 💵)</span><b>{fee != null ? money(food + fee) : `${money(food)} + التوصيل`}</b></div>
+      <div className="total"><span>الإجمالي (كاش 💵)</span><b>{fee != null ? money(food - (discountEgp ?? 0) + fee) : `${money(food - (discountEgp ?? 0))} + التوصيل`}</b></div>
     </div>
   )
+
+  /** (v39) خانة كود الخصم في شيك-أوت المطعم — «عندك كود خصم؟» +
+   *  تطبيق. التحقق فوري (الكود موجود؟ مفعّل؟ منتهي؟ خلص؟ اتاخد
+   *  على الجهاز ده؟ أول طلب؟) والفحص النهائي بيتعاد ذرّياً جوه
+   *  معاملة إنشاء الطلب نفسها. */
+  async function applyPromo() {
+    const codeText = promoInput.trim().toUpperCase()
+    if (!codeText) {
+      setPromoMsg('اكتب الكود الأول.')
+      return
+    }
+    if (!state.passenger) {
+      setPromoMsg('سجّل برقم تليفونك الأول.')
+      return
+    }
+    setPromoBusy(true)
+    try {
+      const deviceId = await getDeviceId()
+      const res = await validatePromoCode(codeText, deviceId, state.passenger.phone, cartFoodTotal)
+      if (!res.ok) {
+        setPromoApplied(null)
+        setPromoMsg(promoRejectMessage(res.reason))
+        return
+      }
+      setPromoApplied({ code: res.code.id, discountPct: res.code.discountPct, maxDiscountEgp: res.code.maxDiscountEgp })
+      setPromoMsg(`تمام ✅ خصم ${money(res.discountEgp)} بالكود ${res.code.id} — هيتخصم من تمن الأكل.`)
+    } finally {
+      setPromoBusy(false)
+    }
+  }
+
+  const promoBox = () => (
+    <div className="box" style={{ marginTop: 10 }}>
+      <b>🎟️ عندك كود خصم؟</b>
+      <div className="row" style={{ marginTop: 8 }}>
+        <input
+          placeholder="اكتب الكود هنا…"
+          value={promoInput}
+          onChange={(e) => { setPromoInput(e.target.value.toUpperCase()); setPromoMsg('') }}
+          style={{ flex: 1, textTransform: 'uppercase' }}
+          disabled={promoBusy}
+        />
+        <button type="button" className="btn" disabled={promoBusy || !promoInput.trim()} onClick={() => void applyPromo()}>
+          {promoBusy ? 'بيتأكد…' : 'تطبيق'}
+        </button>
+      </div>
+      {promoApplied ? (
+        <p style={{ marginTop: 6, color: '#16a34a' }}>✅ الكود {promoApplied.code} مطبّق — خصم {money(promoDiscountNow)} من تمن الأكل. <button type="button" className="btn small soft" onClick={() => { setPromoApplied(null); setPromoInput(''); setPromoMsg('') }}>إلغاء الكود</button></p>
+      ) : null}
+      {promoMsg ? <p className="muted" style={{ marginTop: 6 }}>{promoMsg}</p> : null}
+    </div>
+  )
+
+  /** (v39) اللي العميل هيدفعه فعلاً للطلب — الأكل بعد الخصم + التوصيل.
+   *  الكابتن بيدفع للمطعم تمن الأكل الكامل (الخصم على صلاح)، لكن
+   *  اللي بيستلمه من العميل هو المبلغ بعد الخصم. */
+  const orderCustomerTotal = (o: RestaurantOrder): number => o.foodTotal - (o.discountEgp ?? 0) + o.deliveryFee
 
   const driverOrderMoneyBox = (o: RestaurantOrder, stage: 'full' | 'assigned' | 'pickedUp' = 'full') => {
     // (v34) أيقونة المركبة حسب مركبة الكابتن — كانت 🏍️ ثابتة حتى
@@ -3699,7 +3893,7 @@ export default function App() {
     if (stage === 'pickedUp') {
       return (
         <div className="kh-money-box">
-          <div className="kh-money-main">💵 هتستلم من العميل: <b>{money(o.foodTotal + o.deliveryFee)}</b> (الأكل + التوصيل)</div>
+          <div className="kh-money-main">💵 هتستلم من العميل: <b>{money(orderCustomerTotal(o))}</b> (الأكل + التوصيل){(o.discountEgp ?? 0) > 0 ? ` — بعد خصم ${money(o.discountEgp ?? 0)} بالكود` : ''}</div>
           <div>{vehIc} منها أجرتك: <b>{money(o.deliveryFee)}</b></div>
         </div>
       )
@@ -3708,7 +3902,7 @@ export default function App() {
       <div className="kh-money-box">
         <div>💰 هتدفع للمطعم:{' '}<b>{money(o.foodTotal)}</b>{' '}(تمن الأكل)</div>
         <div>{vehIc} أجرتك (التوصيل): <b>{money(o.deliveryFee)}</b></div>
-        <div>💵 هتستلم من العميل: <b>{money(o.foodTotal + o.deliveryFee)}</b> (الأكل + التوصيل)</div>
+        <div>💵 هتستلم من العميل: <b>{money(orderCustomerTotal(o))}</b> (الأكل + التوصيل){(o.discountEgp ?? 0) > 0 ? ` — بعد خصم ${money(o.discountEgp ?? 0)} بالكود` : ''}</div>
       </div>
     )
   }
@@ -4466,6 +4660,12 @@ export default function App() {
   const selectedMenu = selectedRestaurant ? state.menuItems.filter((m) => m.restaurantId === selectedRestaurant.id && m.available) : []
   const cartItems = selectedMenu.filter((m) => (cart[m.id] ?? 0) > 0).map((m) => ({ ...m, qty: cart[m.id] ?? 0 }))
   const cartFoodTotal = cartItems.reduce((s, i) => s + i.price * i.qty, 0)
+  // (v39) قيمة الخصم الحالية من السلة — بتتحدّث لو العميل غيّر
+  // الأصناف بعد التطبيق؛ القيمة النهائية المؤكدة بتتحسب تاني جوه
+  // معاملة إنشاء الطلب على السيرفر. (هنا مش فوق عند الـ state عشان
+  // cartFoodTotal بيتعرّف هنا — تعريفه فوق كان هيعمل خطأ TDZ ويوقّع
+  // التطبيق كله زي v30.)
+  const promoDiscountNow = promoApplied ? calcPromoDiscount(cartFoodTotal, promoApplied.discountPct, promoApplied.maxDiscountEgp) : 0
   // (v6) عدد الأصناف في السلة — الشارة اللي على زر السلة في الشريط العلوي
   const cartCount = cartItems.reduce((s, i) => s + i.qty, 0)
 
@@ -4882,6 +5082,10 @@ export default function App() {
         transferredBy: null,
         transferredAt: null,
         transferCount: 0,
+        // (v39) كود الخصم — القيمة النهائية المؤكدة بتتثبت جوه معاملة
+        // إنشاء الطلب على السيرفر؛ دي نسخة متفائلة للعرض الفوري.
+        promoCode: promoApplied?.code ?? null,
+        discountEgp: promoApplied ? promoDiscountNow : 0,
         createdAt: Date.now(),
       }
       update({ restaurantOrders: [...state.restaurantOrders, order] })
@@ -4891,6 +5095,10 @@ export default function App() {
       // على اتصال بطيء. لو الكتابة فشلت بنرجّع الطلب محلياً وبننبّهه.
       setCart({})
       setOrderNote('')
+      // (v39) الكود المطبق بيتقفل على الطلب ده — طلب جديد يبدأ من غير كود.
+      setPromoApplied(null)
+      setPromoInput('')
+      setPromoMsg('')
       // (v26) العنوان وتفاصيله بيفضلوا للطلب الجاي — مش بيتمسحوا.
       setSelectedRestaurantId(null)
       // (v6) اقفل مودال المنيو ودرج السلة بعد نجاح الطلب
@@ -4901,9 +5109,23 @@ export default function App() {
       // من غير أي تأكيد أو تتبع.
       setExpandedCustomerOrderId(order.id)
       setRole('myRequests')
-      showNotice(`طلبك من ${selectedRestaurant.name} اتبعت — الإجمالي ${money(foodTotal + deliveryFee)} (الأكل ${money(foodTotal)} + التوصيل ${money(deliveryFee)}) — الدفع كاش عند الاستلام 💵`)
+      showNotice(`طلبك من ${selectedRestaurant.name} اتبعت — الإجمالي ${money(foodTotal - (promoApplied ? promoDiscountNow : 0) + deliveryFee)} (الأكل ${money(foodTotal)}${promoApplied ? ` − خصم ${money(promoDiscountNow)}` : ''} + التوصيل ${money(deliveryFee)}) — الدفع كاش عند الاستلام 💵`)
       try {
-        await createRestaurantOrder(order)
+        if (promoApplied && state.passenger) {
+          // (v39) الطلب بكود خصم — معاملة ذرّية واحدة بتفحص الكود من
+          // تاني وبتكتب الطلب + الاسترداد + عدّاد الاستخدام. لو الكود
+          // فشل في اللحظة الأخيرة (اتاخد مثلاً)، الطلب بيتحط من غير
+          // خصم بدل ما يفشل — الطلب نفسه ميتعطلش أبداً بسبب الكود.
+          const deviceId = await getDeviceId()
+          const res = await createRestaurantOrderWithPromoTx(order, promoApplied.code, deviceId, state.passenger.phone)
+          if (!res.ok) {
+            await createRestaurantOrder({ ...order, promoCode: null, discountEgp: 0 })
+            setState((s) => ({ ...s, restaurantOrders: s.restaurantOrders.map((x) => (x.id === order.id ? { ...x, promoCode: null, discountEgp: 0 } : x)) }))
+            showNotice(`الكود ${promoApplied.code} مقدرناش نطبّقه (${promoRejectMessage(res.reason)}) — الطلب اتبعت من غير خصم.`)
+          }
+        } else {
+          await createRestaurantOrder(order)
+        }
       } catch {
         setState((s) => ({ ...s, restaurantOrders: s.restaurantOrders.filter((x) => x.id !== order.id) }))
         showNotice('حصلت مشكلة أثناء إرسال الطلب — اتأكد من النت وحاول تاني.')
@@ -4994,7 +5216,9 @@ export default function App() {
                 <p key={i.id}>{i.name} × {i.qty} — {money(i.price * i.qty)}</p>
               ))}
               {/* (v26) تفصيلة الحساب — الأكل + التوصيل = الإجمالي */}
-              {totalsCard(cartFoodTotal, restaurantFee, restaurantFeeComputed ? `التوصيل: ${deliveryBaseFee} + ${deliveryPerKm} × ${restaurantDeliveryKm} كم` : 'التوصيل: حسب المسافة — هتتحسب من عنوان التوصيل')}
+              {totalsCard(cartFoodTotal, restaurantFee, restaurantFeeComputed ? `التوصيل: ${deliveryBaseFee} + ${deliveryPerKm} × ${restaurantDeliveryKm} كم` : 'التوصيل: حسب المسافة — هتتحسب من عنوان التوصيل', promoDiscountNow)}
+              {/* (v39) كود الخصم — لأول طلب مطعم */}
+              {promoBox()}
               {selectedRestaurant && (selectedRestaurant.lat == null || selectedRestaurant.lng == null) && (
                 <p className="muted">المطعم لسه محددش موقعه على الخريطة — أجرة التوصيل الافتراضية لحد ما يحدده.</p>
               )}
@@ -5005,7 +5229,7 @@ export default function App() {
           )}
         </div>
         <div className="kh-sheet-foot">
-          <button className="btn big" onClick={() => requestRestaurantOrder()} disabled={orderBusy || cartItems.length === 0}>{orderBusy ? 'بيتبعت…' : cartItems.length === 0 ? 'أضف أصناف الأول' : restaurantFee != null ? <>اطلب — {money(cartFoodTotal + restaurantFee)} (كاش 💵)</> : <>اطلب — الأكل {money(cartFoodTotal)} + التوصيل حسب المسافة (كاش 💵)</>}</button>
+          <button className="btn big" onClick={() => requestRestaurantOrder()} disabled={orderBusy || cartItems.length === 0}>{orderBusy ? 'بيتبعت…' : cartItems.length === 0 ? 'أضف أصناف الأول' : restaurantFee != null ? <>اطلب — {money(promoTotalAfterDiscount(cartFoodTotal, restaurantFee, promoDiscountNow))} (كاش 💵)</> : <>اطلب — الأكل {money(cartFoodTotal - promoDiscountNow)} + التوصيل حسب المسافة (كاش 💵)</>}</button>
           <button className="btn big soft" onClick={() => setMenuModalOpen(false)}>إغلاق</button>
         </div>
       </div>
@@ -5037,7 +5261,9 @@ export default function App() {
             <div>
               {/* (v26) كارت عنوان التوصيل + تفصيلة الحساب */}
               {deliveryAddressCard()}
-              {totalsCard(cartFoodTotal, restaurantFee, restaurantFeeComputed ? `التوصيل: ${deliveryBaseFee} + ${deliveryPerKm} × ${restaurantDeliveryKm} كم` : 'التوصيل: حسب المسافة — هتتحسب من عنوان التوصيل')}
+              {totalsCard(cartFoodTotal, restaurantFee, restaurantFeeComputed ? `التوصيل: ${deliveryBaseFee} + ${deliveryPerKm} × ${restaurantDeliveryKm} كم` : 'التوصيل: حسب المسافة — هتتحسب من عنوان التوصيل', promoDiscountNow)}
+              {/* (v39) كود الخصم — لأول طلب مطعم */}
+              {promoBox()}
               <input placeholder="ملاحظات للمطعم (اختياري)" value={orderNote} onChange={(e) => setOrderNote(e.target.value)} />
             </div>
           )}
@@ -5253,7 +5479,7 @@ export default function App() {
               <div key={o.id} className="kh-order-card">
                 <span className="kh-ord-ic">🍽️</span>
                 <div className="kh-ord-info">
-                  <div className="kh-ord-top"><b>طلب #{orderDisplayNo(o)}</b><span className="kh-ord-price">{money(o.foodTotal + o.deliveryFee)}</span></div>
+                  <div className="kh-ord-top"><b>طلب #{orderDisplayNo(o)}</b><span className="kh-ord-price">{money(orderCustomerTotal(o))}</span></div>
                   {/* (v22) كود الشباك — نفس الكود اللي على شيت الكابتن،
                       عشان المطعم والكابتن يتطابقوا بيه عند الاستلام. */}
                   <div><span className="kh-window-code">🪟 شباك {orderPickupCode(o)} — طلب #{orderDisplayNo(o)}</span> <span className="muted">— آخر رقمين من رقم الطلب، بتقوله للمطعم عند الاستلام</span></div>
@@ -5301,7 +5527,7 @@ export default function App() {
         <div key={o.id} className="kh-order-card" onClick={(e) => { if ((e.target as HTMLElement).closest('a,button')) return; setExpandedCustomerOrderId(expanded ? null : o.id) }} style={{ cursor: 'pointer' }}>
           <span className="kh-ord-ic">🍔</span>
           <div className="kh-ord-info">
-            <div className="kh-ord-top"><b>طلب #{orderDisplayNo(o)} — {o.restaurantName}</b><span className="kh-ord-price">{money(o.foodTotal + o.deliveryFee)}</span></div>
+            <div className="kh-ord-top"><b>طلب #{orderDisplayNo(o)} — {o.restaurantName}</b><span className="kh-ord-price">{money(orderCustomerTotal(o))}</span></div>
             <span className="kh-status">{RESTAURANT_ORDER_LABELS[o.status]}</span>
             <div className="muted">{o.items.map((i) => `${i.name} × ${i.qty}`).join('، ')} — التوصيل: {cleanAddressLabel(o.address)}</div>
             {orderApartmentLine(o) ? <div className="muted">{orderApartmentLine(o)}</div> : null}
@@ -5311,7 +5537,7 @@ export default function App() {
               <div className="box" style={{ marginTop: 8 }} onClick={(e) => e.stopPropagation()}>
                 <div><span className="kh-window-code">🪟 شباك {pickupCodeFor(o.orderNo, o.id)}</span> <span className="muted">— قول للكابتن رقم الشباك عند الاستلام</span></div>
                 <div className="muted">{o.items.map((i) => `${i.name} × ${i.qty} — ${money(i.price * i.qty)}`).join('، ')}</div>
-                <div>الأكل: {money(o.foodTotal)} — التوصيل: {money(o.deliveryFee)} — الإجمالي: {money(o.foodTotal + o.deliveryFee)} (كاش 💵)</div>
+                <div>الأكل: {money(o.foodTotal)}{(o.discountEgp ?? 0) > 0 ? ` — خصم ${money(o.discountEgp ?? 0)} (كود ${o.promoCode})` : ''} — التوصيل: {money(o.deliveryFee)} — الإجمالي: {money(orderCustomerTotal(o))} (كاش 💵)</div>
                 <div className="muted">العنوان: {cleanAddressLabel(o.address)}</div>
                 {orderApartmentLine(o) ? <div className="muted">{orderApartmentLine(o)}</div> : null}
                 <div className="muted">اتبعت: {fmtDate(o.createdAt)} — {fmtTime(o.createdAt)}</div>
@@ -5333,7 +5559,7 @@ export default function App() {
         <div key={r.orderNo} className="kh-order-card">
           {/* (v38) مركبة المشوار نفسه لو متسجلة، وإلا نوع الخدمة —
               قبل كده كانت من نوع الخدمة بس. */}
-          <span className="kh-ord-ic">{rideVehicleIcon(r.serviceKind, r.vehicleType)}</span>
+          <span className="kh-ord-ic">{rideIconFor(r)}</span>
           <div className="kh-ord-info">
             <div className="kh-ord-top"><b>{r.orderNo}</b><span className="kh-ord-price">{money(r.fare)}</span></div>
             <span className={`kh-status${r.status === 'completed' ? ' green' : r.status === 'cancelled' ? ' red' : ''}`}>{r.status === 'matched' || r.status === 'driver_arrived' || r.status === 'on_trip' ? driverTitle({ name: r.driverName, phone: r.driverPhone }) : rideStatusLabel(r.status)}</span>
@@ -5455,7 +5681,7 @@ export default function App() {
                   <div>
                     <b>{driverTitle({ name: activeRide.driverName, phone: activeRide.driverPhone })}</b> في الطريق إليك
                     {activeRide.driverLat && activeRide.driverLng && (
-                      <p className="muted">على بعد {distanceKm({ lat: activeRide.driverLat, lng: activeRide.driverLng }, activeRide.pickup)} كم منك — موقعه مباشر على الخريطة {rideVehicleIcon(activeRide.serviceKind, activeRide.vehicleType)}</p>
+                      <p className="muted">على بعد {distanceKm({ lat: activeRide.driverLat, lng: activeRide.driverLng }, activeRide.pickup)} كم منك — موقعه مباشر على الخريطة {rideIconFor(activeRide)}</p>
                     )}
                     {activeRide.driverLocAt && <p className="muted">موقع السواق اتحدّث {new Date(activeRide.driverLocAt).toLocaleTimeString('ar-EG')}</p>}
                   </div>
@@ -6003,7 +6229,7 @@ export default function App() {
     restaurantsApproved: state.restaurants.filter((r) => r.approved).length,
     restaurantsPending: state.restaurants.filter((r) => !r.approved).length,
     // الفلوس
-    cashToCollect: dashOrders.filter((o) => o.status === 'delivered').reduce((s, o) => s + o.foodTotal + o.deliveryFee, 0),
+    cashToCollect: dashOrders.filter((o) => o.status === 'delivered').reduce((s, o) => s + o.foodTotal - (o.discountEgp ?? 0) + o.deliveryFee, 0),
     // (v38) العمولات كلها من اللي اتوصلت بس (مطاعم) + المشاوير
     // المكتملة بس. قبل كده «عمولات مستحقة» كانت بتجمع عمولة مطاعم
     // كل الأوردرات مش الملغاة (96) + عمولة مشاوير مكتملة (6) =
@@ -6028,7 +6254,7 @@ export default function App() {
   }
   const adminActivity = [
     ...state.rides.map((r) => ({ at: r.createdAt, text: `مشوار ${r.orderNo} — ${r.pickup.label} → ${r.destination.label} — ${money(r.fare)}` })),
-    ...state.restaurantOrders.map((o) => ({ at: o.createdAt, text: `طلب مطعم #${displayNoFor(o.orderNo, o.id)} من ${o.restaurantName} — ${money(o.foodTotal + o.deliveryFee)} — ${RESTAURANT_ORDER_LABELS[o.status]}` })),
+    ...state.restaurantOrders.map((o) => ({ at: o.createdAt, text: `طلب مطعم #${displayNoFor(o.orderNo, o.id)} من ${o.restaurantName} — ${money(o.foodTotal - (o.discountEgp ?? 0) + o.deliveryFee)} — ${RESTAURANT_ORDER_LABELS[o.status]}` })),
     ...state.payments.map((p) => ({ at: p.createdAt, text: `تحويل من ${displayDriverName({ name: p.driverName, code: p.driverCode })} — ${money(p.amount)} — ${paymentStatusLabel(p.status)}` })),
     ...state.drivers.map((d) => ({ at: d.createdAt || 0, text: `سواق جديد سجّل: ${d.name} (${d.code})` })),
   ]
@@ -6171,7 +6397,7 @@ export default function App() {
   function supportOrderItemForRestaurantOrder(o: RestaurantOrder): SupportOrderItem {
     // (v34) رقم الطلب كان بيختفي لما orderNo يكون null (طلبات قديمة)
     // — «طلب مطعم » فاضية. displayNoFor بيستخرج الرقم من الـ id.
-    return { kind: 'restaurant', id: o.id, orderNo: displayNoFor(o.orderNo, o.id), label: `طلب مطعم #${displayNoFor(o.orderNo, o.id)}`, sub: `${o.restaurantName} — ${money(o.foodTotal + o.deliveryFee)} — ${RESTAURANT_ORDER_LABELS[o.status]}`, at: o.createdAt }
+    return { kind: 'restaurant', id: o.id, orderNo: displayNoFor(o.orderNo, o.id), label: `طلب مطعم #${displayNoFor(o.orderNo, o.id)}`, sub: `${o.restaurantName} — ${money(o.foodTotal - (o.discountEgp ?? 0) + o.deliveryFee)} — ${RESTAURANT_ORDER_LABELS[o.status]}`, at: o.createdAt }
   }
   // الطلبات الحالية بتاعتي (كابتن: مشواره + أوردر المطعم المسند له؛ عميل: مشواره + أوردراته النشطة)
   const supportCurrentOrders: SupportOrderItem[] = appRole === 'driver'
@@ -6460,6 +6686,74 @@ export default function App() {
     showNotice('موظف الدعم اتشال من القايمة.')
   }
 
+  /** (v39) الأدمن ينشئ كود خصم جديد — الكود بحروف كبيرة وأرقام بس،
+   *  النسبة 1–100، والسقف وتاريخ الانتهاء والحد الأقصى اختياريين
+   *  (فاضي = من غير). الكود مبيتزرعش لوحده — الأدمن هو اللي بينشئه. */
+  async function createPromoCode() {
+    const code = promoFormCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '')
+    if (!code) {
+      showNotice('اكتب الكود الأول — حروف وأرقام بس.')
+      return
+    }
+    const pct = parseInt(promoFormPct, 10)
+    if (!pct || pct < 1 || pct > 100) {
+      showNotice('نسبة الخصم لازم تكون بين 1 و 100.')
+      return
+    }
+    if (promoCodes.some((c) => c.id === code)) {
+      showNotice('الكود ده موجود أصلاً.')
+      return
+    }
+    const cap = promoFormCap.trim() ? parseInt(promoFormCap, 10) : null
+    if (cap != null && (!cap || cap < 1)) {
+      showNotice('أقصى خصم لازم يكون رقم أكبر من صفر — أو سيبه فاضي من غير سقف.')
+      return
+    }
+    const maxUses = promoFormMaxUses.trim() ? parseInt(promoFormMaxUses, 10) : null
+    if (maxUses != null && (!maxUses || maxUses < 1)) {
+      showNotice('الحد الأقصى للاستخدام لازم يكون رقم أكبر من صفر — أو سيبه فاضي من غير حد.')
+      return
+    }
+    const expiresAt = promoFormExpiry ? new Date(`${promoFormExpiry}T23:59:59`).getTime() : null
+    if (promoFormExpiry && Number.isNaN(expiresAt)) {
+      showNotice('تاريخ الانتهاء مش صحيح.')
+      return
+    }
+    setPromoFormBusy(true)
+    try {
+      const promo: PromoCode = {
+        id: code,
+        discountPct: pct,
+        maxDiscountEgp: cap,
+        appliesTo: 'restaurant',
+        firstOrderOnly: promoFormFirstOrder,
+        expiresAt,
+        maxUses,
+        usesCount: 0,
+        active: true,
+        createdAt: Date.now(),
+        createdBy: verifiedDriverPhone || 'admin',
+      }
+      await savePromoCode(promo)
+      setPromoFormCode('')
+      setPromoFormPct('20')
+      setPromoFormCap('25')
+      setPromoFormExpiry('')
+      setPromoFormMaxUses('')
+      setPromoFormFirstOrder(true)
+      showNotice(`الكود ${code} اتعمل ✅ — خصم ${pct}% لأول طلب مطعم.`)
+    } finally {
+      setPromoFormBusy(false)
+    }
+  }
+
+  /** (v39) كام حساب شير نفس الـ IP — إشارة مساعدة للأدمن (مش قفل):
+   *  واي فاي مشترك أو CGNAT ممكن يخلي حسابات مختلفة تظهر بنفس الـ IP. */
+  const ipShareCount = (ip: string | null | undefined): number => {
+    if (!ip) return 0
+    return [...state.passengers, ...state.drivers].filter((a) => a.lastRegisterIp === ip).length
+  }
+
   // شات الدعم (v50) — محادثة واحدة برقمك، والرد من الدعم بيوصلك لحظياً
   // الدعم (v10: شريط كحلي + فقاعات بنفس ألوان التطبيق — صياغة خاصة بالتطبيق ده)
   // (v25) الشات نفسه بقى فرع من قايمة الدعم — بيتفتح من القايمة بس لما
@@ -6627,11 +6921,29 @@ export default function App() {
         <>
           <p className="muted">بلاغاتك — الأحدث أولاً:</p>
           {myTickets.length === 0 && <p>مفيش تذاكر لسه — لو واجهتك مشكلة اختارها من القايمة وهنحلها معاك.</p>}
+          {(() => {
+            const sel = myTicketSelId ? myTickets.find((t) => t.id === myTicketSelId) ?? null : null
+            if (sel) {
+              return (
+                <div className="box">
+                  <div className="row" style={{ justifyContent: 'space-between' }}>
+                    <b>{ticketTitleText(sel)}</b>
+                    <button type="button" className="btn small soft" onClick={() => setMyTicketSelId(null)}>رجوع للتذاكر ←</button>
+                  </div>
+                  {/* (v39) التفاصيل مبتفضاش أبداً — البلاغات القديمة (قبل v38)
+                      ملهاش حقل detail، فبنعرض نص بلاغ الدعم المخزّن أو
+                      نص المشكلة + رقم الطلب. */}
+                  <p>📝 {ticketDetailFallback(sel)}</p>
+                  <p className="muted">{sel.status === 'resolved' ? '✅ تم الحل' : '🔴 مفتوح'}{sel.createdAt ? ` — ${fmtDate(new Date(sel.createdAt).getTime())}` : ''}</p>
+                </div>
+              )
+            }
+            return null
+          })()}
           {[...myTickets].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '')).map((t) => (
-            <div key={t.id} className="ride">
-              <b>{t.problemLabel}</b>
-              {t.orderNo || t.orderId ? <><br /><span className="muted">طلب #{t.orderKind === 'ride' ? (t.orderNo ?? t.orderId ?? '').replace(/^#/, '') : displayNoFor(t.orderNo, t.orderId ?? '')}</span></> : null}
-              {t.detail ? <><br /><span className="muted">📝 {t.detail}</span></> : null}
+            <div key={t.id} className="ride" style={{ cursor: 'pointer' }} onClick={() => setMyTicketSelId(t.id)}>
+              <b>{ticketTitleText(t)}</b>
+              <br /><span className="muted">📝 {ticketDetailFallback(t)}</span>
               <br /><span className="muted">{t.status === 'resolved' ? '✅ تم الحل' : '🔴 مفتوح'}{t.createdAt ? ` — ${fmtDate(new Date(t.createdAt).getTime())}` : ''}</span>
             </div>
           ))}
@@ -6741,7 +7053,7 @@ export default function App() {
       const r = state.rides.find((x) => x.orderNo === item.id)
       if (!r) return <p className="muted">الطلب ده مش موجود دلوقتي.</p>
       const nextStatus: Ride['status'] | null = r.status === 'matched' ? 'driver_arrived' : r.status === 'driver_arrived' ? 'on_trip' : r.status === 'on_trip' ? 'completed' : null
-      const nextLabel: Record<string, string> = { driver_arrived: 'الكابتن وصل للعميل 📍', on_trip: `الرحلة بدأت ${rideVehicleIcon(r.serviceKind, r.vehicleType)}`, completed: 'الرحلة خلصت ✅' }
+      const nextLabel: Record<string, string> = { driver_arrived: 'الكابتن وصل للعميل 📍', on_trip: `الرحلة بدأت ${rideIconFor(r)}`, completed: 'الرحلة خلصت ✅' }
       const active = !['completed', 'cancelled'].includes(r.status)
       return (
         <div className="box">
@@ -6773,7 +7085,7 @@ export default function App() {
         <br />العنوان: {cleanAddressLabel(o.address)}
         {orderApartmentLine(o) ? <div className="muted">{orderApartmentLine(o)}</div> : null}
         <br />الأصناف: {o.items.map((it) => `${it.qty}× ${it.name}`).join('، ')}
-        <br />الأكل: {money(o.foodTotal)} — التوصيل: {money(o.deliveryFee)} — الإجمالي: {money(o.foodTotal + o.deliveryFee)}
+        <br />الأكل: {money(o.foodTotal)}{(o.discountEgp ?? 0) > 0 ? ` — خصم ${money(o.discountEgp ?? 0)} (كود ${o.promoCode})` : ''} — التوصيل: {money(o.deliveryFee)} — الإجمالي: {money(o.foodTotal - (o.discountEgp ?? 0) + o.deliveryFee)}
         <br />الكابتن: {displayDriverName({ name: o.driverName, phone: o.driverPhone })} — {o.driverPhone ? <a className="phone-chip" href={`tel:${o.driverPhone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {o.driverPhone}</a> : '—'}
         <div className="row">
           {['new', 'confirmed', 'preparing'].includes(o.status) && <button className="btn" onClick={() => void updateRestaurantOrder(o.id, { status: 'ready' })}>جاهز للتوصيل 🏍️</button>}
@@ -6871,7 +7183,7 @@ export default function App() {
           {supportOpenTicket ? (
             <div className="box">
               <div className="row">
-                <b>بلاغ {supportOpenTicket.reporterRole === 'driver' ? displayDriverName({ name: supportOpenTicket.reporterName, phone: supportOpenTicket.reporterPhone }) : (supportOpenTicket.reporterName || 'بدون اسم')} — {supportOpenTicket.problemLabel}</b>
+                <b>{ticketTitleText(supportOpenTicket)}</b>
                 <button className="btn small soft" onClick={() => { setSupportTicketId(null); setSupportOrderSel(null) }}>✕ قفل البلاغ</button>
               </div>
               <p className="muted">
@@ -6879,9 +7191,10 @@ export default function App() {
                 <br />{supportOpenTicket.createdAt ? `${fmtDate(Date.parse(supportOpenTicket.createdAt))} — ${fmtTime(Date.parse(supportOpenTicket.createdAt))}` : ''} — {supportOpenTicket.status === 'open' ? '🔴 مفتوح' : `✅ اتحلّت${supportOpenTicket.resolvedBy ? ` بواسطة ${supportOpenTicket.resolvedBy}` : ''}`}
                 {supportOpenTicket.kind === 'personal' ? <><br />مشكلة شخصية</> : null}
                 {!supportOpenTicket.orderId ? <><br />🏷️ بلاغ عام (مش مربوط بطلب)</> : null}
-                {/* (v38) تفاصيل البلاغ كاملة — قبل كده كانت في رسالة
-                    الشات بس، فالبلاغ نفسه كان بيبان من غير تفاصيل. */}
-                {supportOpenTicket.detail ? <><br />📝 تفاصيل البلاغ: {supportOpenTicket.detail}</> : null}
+                {/* (v39) تفاصيل البلاغ مبتفضاش أبداً — البلاغات القديمة
+                    (قبل v38) ملهاش حقل detail، فبنعرض نص بلاغ الدعم
+                    المخزّن أو نص المشكلة + رقم الطلب. */}
+                <br />📝 تفاصيل البلاغ: {ticketDetailFallback(supportOpenTicket)}
               </p>
               {supportOrderSel && supportOrderDetail(supportOrderSel)}
               <div className="row">
@@ -6901,9 +7214,7 @@ export default function App() {
               {supportFilteredTickets.length === 0 && supportSortedTickets.length > 0 && <p>مفيش بلاغات مطابقة للفلتر.</p>}
               {supportFilteredTickets.map((t) => (
                 <div key={t.id} className={`ride${t.status === 'open' ? ' chat-unread' : ''}`} style={{ cursor: 'pointer' }} onClick={(e) => { if ((e.target as HTMLElement).closest('a,button')) return; setSupportTicketId(t.id); setSupportOrderSel(t.orderId ? { kind: t.orderKind ?? 'ride', id: t.orderId, orderNo: ticketDisplayNo(t), label: `طلب #${ticketDisplayNo(t)}`, sub: t.problemLabel, at: Date.parse(t.createdAt) || 0 } : null) }}>
-                  <b>{t.reporterRole === 'driver' ? displayDriverName({ name: t.reporterName, phone: t.reporterPhone }) : (t.reporterName || 'بدون اسم')}</b> {t.reporterRole === 'driver' ? `${driverVehicleIcon(t.reporterPhone)}` : '👤 راكب'} — {t.problemLabel}
-                  {t.orderId && <span> — طلب #{ticketDisplayNo(t)}</span>}
-                  {!t.orderId && <span> — 🏷️ بلاغ عام</span>}
+                  <b>{ticketTitleText(t)}</b>
                   {t.status === 'open' ? <span> 🔴 مفتوح</span> : <span> ✅ اتحلّت</span>}
                   <br /><span className="muted">{t.createdAt ? `${fmtDate(Date.parse(t.createdAt))} — ${fmtTime(Date.parse(t.createdAt))}` : ''} — <a className="phone-chip" href={`tel:${t.reporterPhone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {t.reporterPhone}</a></span>
                 </div>
@@ -6914,7 +7225,7 @@ export default function App() {
       )}
       {supportTab === 'chats' && (
         <>
-          <p className="muted">محادثات العملاء والسواقين — {state.supportChats.length} محادثة. اللي عليها 🔴 فيها رسالة جديدة مستنية رد.</p>
+          <p className="muted">محادثات العملاء والسواقين — {state.supportChats.length} محادثة.{hasUnreadSupportChats ? ' اللي عليها 🔴 فيها رسالة جديدة مستنية رد.' : ''}</p>
           {state.supportChats.length === 0 && <p>مفيش محادثات دعم لسه.</p>}
           {[...state.supportChats]
             .sort((a, b) => (b.lastCustomerAt ?? '').localeCompare(a.lastCustomerAt ?? ''))
@@ -6933,7 +7244,7 @@ export default function App() {
           {supportChatPhone && supportConsoleChat && (
             <div className="box">
               <div className="row">
-                <b>محادثة {supportConsoleChat.role === 'driver' ? displayDriverName({ name: supportConsoleChat.name, phone: supportConsoleChat.phone }) : (supportConsoleChat.name || supportConsoleChat.phone)} — {supportConsoleChat.role === 'driver' ? `${driverVehicleIcon(supportConsoleChat.phone)}` : '👤 راكب'}</b>
+                <b>محادثة {chatTitleFor(supportConsoleChat.phone, supportConsoleChat.role, supportConsoleChat.name)}</b>
                 <button className="btn small soft" onClick={() => setSupportChatPhone(null)}>✕ قفل المحادثة</button>
               </div>
               <div className="chat-list">
@@ -7090,6 +7401,12 @@ export default function App() {
         </div>
         <span className="kh-pill">مشرف المنظومة</span>
       </div>
+      {/* (v39) تنبيه المحفظة فوق تبويبات الإدارة — وبنفس مصدر الإحصائيات
+          «عمولات مستحقة» (33 ج.م) مش مجموع مديونية السواقين (0 ج.م):
+          قبل كده كان تحت التبويبات وبيقول 0 رغم إن الإحصائيات بتقول 33. */}
+      {!state.admin.walletNumber && (
+        <div className="warn" style={{ marginBottom: 12 }}>⚠️ محفظة الإدارة مش متحددة — فيه عمولات مستحقة على الكباتن ({money(adminStats.commissionsDue)}) ومفيش مكان يحوّلوا عليه. <button className="btn small" onClick={() => setAdminTab('pricing')}>حدّد محفظة الإدارة عشان الكباتن يحوّلوا العمولات ←</button></div>
+      )}
       <div className="kh-admin-tabs">
         <button type="button" className={adminTab === 'stats' ? 'active' : ''} onClick={() => setAdminTab('stats')}>البيانات والحركة</button>
         <button type="button" className={adminTab === 'accounts' ? 'active' : ''} onClick={() => { setAdminTab('accounts'); setAccountsRestaurantId(null) }}>💰 الحسابات</button>
@@ -7098,11 +7415,6 @@ export default function App() {
         <button type="button" className={adminTab === 'stores' ? 'active' : ''} onClick={() => setAdminTab('stores')}>إدارة المحلات</button>
         <button type="button" className={adminTab === 'more' ? 'active' : ''} onClick={() => setAdminTab('more')}>المزيد</button>
       </div>
-      {/* (v38) تنبيه المحفظة فوق كل تبويبات الإدارة — قبل كده كان
-          في تبويب الأسعار بس، فالأدمن مكنش بيشوفه وهو في الإحصائيات. */}
-      {!state.admin.walletNumber && (
-        <div className="warn" style={{ marginBottom: 12 }}>⚠️ محفظة الإدارة مش متحددة — فيه عمولات مستحقة على الكباتن ({money(adminStats.driversDebt)}) ومفيش مكان يحوّلوا عليه. <button className="btn small" onClick={() => setAdminTab('pricing')}>حدّد محفظة الإدارة عشان الكباتن يحوّلوا العمولات ←</button></div>
-      )}
       {adminTab === 'stats' && (<>
       <h3><span className="icon-chip sm">📊</span>إحصائيات {statsPeriodLabel}</h3>
       <div className="kh-admin-tabs">
@@ -7405,7 +7717,7 @@ export default function App() {
         const live = o.status !== 'cancelled' && o.status !== 'delivered'
         return (
         <div key={o.id} className="ride" onClick={(e) => { if ((e.target as HTMLElement).closest('a,button')) return; setExpandedAdminOrderId(expanded ? null : o.id) }} style={{ cursor: 'pointer' }}>
-          <b>طلب #{displayNoFor(o.orderNo, o.id)}</b> — {o.restaurantName} — {RESTAURANT_ORDER_LABELS[o.status]} — {displayCustomerName(o)} (<span dir="ltr">{o.customerPhone}</span>) — {money(o.foodTotal + o.deliveryFee)} (كاش) — عمولة: {money(o.commission)}
+          <b>طلب #{displayNoFor(o.orderNo, o.id)}</b> — {o.restaurantName} — {RESTAURANT_ORDER_LABELS[o.status]} — {displayCustomerName(o)} (<span dir="ltr">{o.customerPhone}</span>) — {money(o.foodTotal - (o.discountEgp ?? 0) + o.deliveryFee)} (كاش){(o.discountEgp ?? 0) > 0 ? ` — خصم ${money(o.discountEgp ?? 0)} (كود ${o.promoCode})` : ''} — عمولة: {money(o.commission)}
           <br />الكابتن: {o.driverName ? displayDriverName({ name: o.driverName, phone: o.driverPhone }) : '—'} — {cleanAddressLabel(o.address)}
           {(o.transferCount ?? 0) > 0 && (
             <><br />🔄 اتحوّل {o.transferCount} {o.transferCount === 1 ? 'مرة' : 'مرات'} — آخر سبب: {o.transferReason || '—'} — بواسطة {o.transferredBy || '—'}{o.transferredAt ? ` — ${fmtDate(o.transferredAt)} ${fmtTime(o.transferredAt)}` : ''}</>
@@ -7415,7 +7727,7 @@ export default function App() {
             <div className="box" style={{ marginTop: 8 }} onClick={(e) => e.stopPropagation()}>
               <div><span className="kh-window-code">🪟 شباك {pickupCodeFor(o.orderNo, o.id)}</span> <span className="muted">— آخر رقمين من رقم الطلب، الكابتن بيقوله للمطعم عند الاستلام</span></div>
               <div className="muted">{o.items.map((i) => `${i.name} × ${i.qty} — ${money(i.price * i.qty)}`).join('، ')}</div>
-              <div>الأكل: {money(o.foodTotal)} — التوصيل: {money(o.deliveryFee)} — الإجمالي: {money(o.foodTotal + o.deliveryFee)} (كاش 💵)</div>
+              <div>الأكل: {money(o.foodTotal)}{(o.discountEgp ?? 0) > 0 ? ` — خصم ${money(o.discountEgp ?? 0)} (كود ${o.promoCode})` : ''} — التوصيل: {money(o.deliveryFee)} — الإجمالي: {money(o.foodTotal - (o.discountEgp ?? 0) + o.deliveryFee)} (كاش 💵)</div>
               <div className="muted">العميل: {displayCustomerName(o)} — <span dir="ltr">{o.customerPhone}</span> — العنوان: {cleanAddressLabel(o.address)}</div>
               {orderApartmentLine(o) ? <div className="muted">{orderApartmentLine(o)}</div> : null}
               <div className="muted">اتبعت: {fmtDate(o.createdAt)} — {fmtTime(o.createdAt)}</div>
@@ -7477,6 +7789,7 @@ export default function App() {
           <br />★ {d.ratingAvg} ({d.ratingCount} تقييم) — {d.plate} {d.model} {d.color} — {VEHICLE_LABELS[d.vehicleType || 'tuk-tuk']} — {WORK_MODE_LABELS[d.workMode || 'both']}
           <br />مديونية: {money(d.debt)} — رصيد: {money(d.balance)} — إجمالي المسدد: {money(d.totalPaid)}
           <br />البطاقة: {idCardStatusLabel(d.idCardStatus)} — سجّل: {d.createdAt ? fmtTime(d.createdAt) : 'قبل v30 — التاريخ مش معروف'}
+          {d.lastRegisterIp ? <><br />🌐 آخر IP اتسجّل منه: {d.lastRegisterIp}{ipShareCount(d.lastRegisterIp) > 1 ? ` — ${ipShareCount(d.lastRegisterIp)} حسابات بنفس الـ IP` : ''}</> : null}
           <br /><button className="btn small" disabled={adminDriverBusy === d.code} onClick={() => void (async () => { if (adminDriverBusy) return; const ok = await askConfirm({ title: 'تصفّر التقييم والمحفظة؟', message: `تصفّر التقييم والمحفظة للسواق ${displayDriverName(d)} (${d.code})؟ الصورة والبطاقة وبياناته هيفضلوا زي ما هم.`, confirmLabel: 'صفّرها', danger: true }); if (!ok) return; setAdminDriverBusy(d.code); try { await saveDoc('drivers', d.code, { ratingAvg: 0, ratingCount: 0, debt: 0, balance: 0, totalPaid: 0 }); showNotice('التقييم والمحفظة اتصفّروا ✅') } finally { setAdminDriverBusy(null) } })()}>{adminDriverBusy === d.code ? 'بيتصفّر…' : 'تصفير التقييم والمحفظة'}</button>
           <button className="btn small" disabled={adminDriverBusy === d.code} onClick={() => void (async () => { if (adminDriverBusy) return; const next: VehicleType = (d.vehicleType || 'tuk-tuk') === 'tuk-tuk' ? 'motorcycle' : 'tuk-tuk'; const ok = await askConfirm({ title: 'تغيّر المركبة؟', message: `تغيّر مركبة السواق ${displayDriverName(d)} (${d.code}) إلى ${VEHICLE_LABELS[next]}؟`, confirmLabel: 'غيّرها' }); if (!ok) return; setAdminDriverBusy(d.code); try { await saveDoc('drivers', d.code, { vehicleType: next }); showNotice(`مركبة السواق بقت ${VEHICLE_LABELS[next]} ✅`) } finally { setAdminDriverBusy(null) } })()}>{adminDriverBusy === d.code ? 'بيتغيّر…' : `🔄 غيّر المركبة إلى ${VEHICLE_LABELS[(d.vehicleType || 'tuk-tuk') === 'tuk-tuk' ? 'motorcycle' : 'tuk-tuk']}`}</button>
           {d.idCardUrl && <img src={d.idCardUrl} alt="بطاقة السواق — اضغط للتكبير" className="shot" onClick={() => setLightbox(d.idCardUrl)} />}
@@ -7486,6 +7799,7 @@ export default function App() {
         <div key={p.code} className="ride">
           {avatar(p.photoUrl, p.name)} <b>{p.name}</b> ({p.code}) — <a className="phone-chip" href={`tel:${p.phone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {p.phone}</a>
           <br />★ {p.ratingAvg} ({p.ratingCount} تقييم) — سجّل: {p.createdAt ? fmtTime(p.createdAt) : 'قبل v30 — التاريخ مش معروف'}
+          {p.lastRegisterIp ? <><br />🌐 آخر IP اتسجّل منه: {p.lastRegisterIp}{ipShareCount(p.lastRegisterIp) > 1 ? ` — ${ipShareCount(p.lastRegisterIp)} حسابات بنفس الـ IP` : ''}</> : null}
         </div>
       ))}
       <h3><span className="icon-chip sm"><IconBell /></span>قايمة انتظار 🔔</h3>
@@ -7512,8 +7826,34 @@ export default function App() {
           <button className="btn small danger" onClick={() => void removeSupportPhone(p)}>حذف ❌</button>
         </div>
       ))}
+      <h3><span className="icon-chip sm">🎟️</span>أكواد الخصم</h3>
+      <p className="muted">كود خصم لأول طلب مطعم — الخصم على تمن الأكل بس (التوصيل بتاع الكابتن مبيتخصمش)، والعمولة بتتحسب على تمن الأكل الكامل (أنت بتتحمّل الخصم). الكود بيتاخد مرة واحدة على كل جهاز — مسح الحساب أو رقم جديد على نفس الجهاز مبيفتحش العرض تاني.</p>
+      <div className="box">
+        <b>➕ كود جديد</b>
+        <div className="row" style={{ marginTop: 8 }}>
+          <input placeholder="الكود — مثال: AHLAN20" value={promoFormCode} onChange={(e) => setPromoFormCode(e.target.value.toUpperCase())} style={{ flex: 1 }} />
+          <input placeholder="الخصم % — مثال: 20" inputMode="numeric" value={promoFormPct} onChange={(e) => setPromoFormPct(e.target.value)} style={{ width: 110 }} />
+          <input placeholder="أقصى خصم ج.م — مثال: 25" inputMode="numeric" value={promoFormCap} onChange={(e) => setPromoFormCap(e.target.value)} style={{ width: 130 }} />
+        </div>
+        <div className="row" style={{ marginTop: 8 }}>
+          <label className="muted">ينتهي يوم: <input type="date" value={promoFormExpiry} onChange={(e) => setPromoFormExpiry(e.target.value)} style={{ width: 150 }} /></label>
+          <input placeholder="أقصى مرات استخدام (فاضي = غير محدود)" inputMode="numeric" value={promoFormMaxUses} onChange={(e) => setPromoFormMaxUses(e.target.value)} style={{ flex: 1 }} />
+        </div>
+        <div className="row" style={{ marginTop: 8 }}>
+          <label><input type="checkbox" checked={promoFormFirstOrder} onChange={(e) => setPromoFormFirstOrder(e.target.checked)} /> أول طلب بس ✅</label>
+          <button className="btn" disabled={promoFormBusy} onClick={() => void createPromoCode()}>{promoFormBusy ? 'بيتعمل…' : 'إنشاء الكود ➕'}</button>
+        </div>
+      </div>
+      {promoCodes.length === 0 && <p>مفيش أكواد خصم لسه — أنشئ أول كود من النموذج اللي فوق.</p>}
+      {[...promoCodes].sort((a, b) => b.createdAt - a.createdAt).map((c) => (
+        <div key={c.id} className="ride">
+          <b>{c.id}</b> — خصم {c.discountPct}%{c.maxDiscountEgp != null ? ` (بحد أقصى ${money(c.maxDiscountEgp)})` : ''} — {c.firstOrderOnly ? 'أول طلب بس' : 'لأي طلب'} — {c.active ? '🟢 مفعّل' : '⏸️ موقوف'}
+          <br /><span className="muted">اتستخدم {c.usesCount}{c.maxUses != null ? ` من ${c.maxUses}` : ''} مرة{c.expiresAt ? ` — ينتهي ${fmtDate(c.expiresAt)}` : ' — من غير تاريخ انتهاء'}</span>
+          {c.active ? <><br /><button className="btn small danger" onClick={() => void savePromoCode({ ...c, active: false })}>إيقاف الكود ⏸️</button></> : <><br /><button className="btn small" onClick={() => void savePromoCode({ ...c, active: true })}>تشغيل الكود 🟢</button></>}
+        </div>
+      ))}
       <h3><span className="icon-chip sm"><IconChat /></span>الدعم 💬</h3>
-      <p className="muted">محادثات العملاء والسواقين — {state.supportChats.length} محادثة. اللي عليها 🔴 فيها رسالة جديدة مستنية رد.</p>
+      <p className="muted">محادثات العملاء والسواقين — {state.supportChats.length} محادثة.{hasUnreadSupportChats ? ' اللي عليها 🔴 فيها رسالة جديدة مستنية رد.' : ''}</p>
       {state.supportChats.length === 0 && <p>مفيش محادثات دعم لسه.</p>}
       {[...state.supportChats]
         .sort((a, b) => (b.lastCustomerAt ?? '').localeCompare(a.lastCustomerAt ?? ''))
@@ -7532,7 +7872,7 @@ export default function App() {
       {adminSupportPhone && adminSupportChat && (
         <div className="box">
           <div className="row">
-            <b>محادثة {adminSupportChat.role === 'driver' ? displayDriverName({ name: adminSupportChat.name, phone: adminSupportChat.phone }) : (adminSupportChat.name || adminSupportChat.phone)} — {adminSupportChat.role === 'driver' ? `${driverVehicleIcon(adminSupportChat.phone)}` : '👤 راكب'}</b>
+            <b>محادثة {chatTitleFor(adminSupportChat.phone, adminSupportChat.role, adminSupportChat.name)}</b>
             <button className="btn small soft" onClick={() => setAdminSupportPhone(null)}>✕ قفل المحادثة</button>
           </div>
           <div className="chat-list" ref={adminSupportListRef}>
@@ -7563,7 +7903,7 @@ export default function App() {
       <input placeholder="🔍 ابحث برقم الطلب أو الكود أو الاسم أو الرقم…" value={search} onChange={(e) => setSearch(e.target.value)} />
       {filteredRides.map((r) => (
         <div key={r.orderNo} className="ride">
-          <b>{r.orderNo}</b> — {r.passengerName} ({r.passengerCode}) — <span dir="ltr">{r.passengerPhone}</span> — السواق: {driverTitle({ name: r.driverName, phone: r.driverPhone })} ({r.driverCode || '—'}) — {money(r.fare)} — {rideStatusLabel(r.status)}
+          <b>{r.orderNo}</b> — {r.passengerName} ({r.passengerCode}) — <span dir="ltr">{r.passengerPhone}</span> — {r.driverCode ? <>السواق: {driverTitle({ name: r.driverName, phone: r.driverPhone })} ({r.driverCode})</> : 'السواق: لسه متسندش لكابتن'} — {money(r.fare)} — {rideStatusLabel(r.status)}
           <br />من: {r.pickup.label} → إلى: {r.destination.label}
           {/* (v26) تفاصيل عنوان الوجهة */}
           {rideDestLine(r) ? <><br />{rideDestLine(r)}</> : null}
@@ -7969,14 +8309,15 @@ export default function App() {
       {!(isSupport && !isAdmin && !supportAsCustomer && (role === 'passenger' || role === 'driver')) && (
       <footer className="footer">
         <p>آخر رحلة: {lastRide ? `${lastRide.orderNo} — ${rideStatusLabel(lastRide.status)}` : 'لسه مفيش رحلات'}</p>
-        {appRole === 'passenger' && <button className="btn small" onClick={() => { if (myPhoneIsSupport) setSupportAsCustomer(true); chooseRole('driver') }}><IconDriver /> أنا كابتن — دخول السواقين</button>}
+        {appRole === 'passenger' && <button className="btn small" onClick={() => { if (myPhoneIsSupport) setSupportAsCustomer(false); switchRoleDirect('driver') }}><IconDriver /> أنا كابتن — دخول السواقين</button>}
         {appRole === 'driver' && (
           <div className="footer-links">
             {isAdmin && <button className="btn small" onClick={() => setRole('admin')}><IconShield /> الإدارة{pendingAdminCount > 0 ? ` (${pendingAdminCount} 🆕)` : ''}</button>}
-            {/* (v38) «تبديل» بيقلب الدور مباشرة (سواق ↔ راكب) من غير
-                ما الكونسول يخطف التبديلة — الكونسول بيتفتح بس لما
-                المستخدم يفتحه هو. */}
-            <button className="btn small soft" onClick={() => { if (myPhoneIsSupport) setSupportAsCustomer(true); chooseRole('passenger') }}><IconSwap /> تبديل — أنا راكب</button>
+            {/* (v39) «تبديل» بيقلب الدور مباشرة (سواق ↔ راكب) من غير
+                إعادة دخول — switchRoleDirect بينسخ توثيق الرقم للدور
+                التاني قبل ما يقلب. قبل كده كان بيودّي لشاشة الدخول
+                وبيطلب التليفون والكود من تاني. */}
+            <button className="btn small soft" onClick={() => { if (myPhoneIsSupport) setSupportAsCustomer(true); switchRoleDirect('passenger') }}><IconSwap /> تبديل — أنا راكب</button>
           </div>
         )}
         <p className="muted">اطلبنا — com.delivery.kafrhakim — نسخة مستقلة (Capacitor + Firebase) — الإصدار {APP_VERSION}</p>

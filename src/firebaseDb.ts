@@ -39,13 +39,13 @@
 //    menuItems/{id}        — صنف منيو: restaurantId + name + price + available
 //    restaurantOrders/{id} — طلب أكل: items[] + foodTotal + deliveryFee + commission + status
 // ---------------------------------------------------------------------------
-import { arrayUnion, collection, deleteDoc, doc, getDoc, getFirestore, increment, onSnapshot, query, runTransaction, setDoc, where } from 'firebase/firestore'
+import { arrayUnion, collection, deleteDoc, doc, getDoc, getDocs, getFirestore, increment, limit, onSnapshot, query, runTransaction, setDoc, where } from 'firebase/firestore'
 import type { Firestore, QueryConstraint } from 'firebase/firestore'
 import { isFirebaseConfigured } from './firebaseConfig'
 import { getFirebaseApp } from './firebaseApp'
 import { preparePhotoForFirestore } from './imageUpload'
-import { cleanAddressLabel, cleanFloorValue } from './pricing'
-import type { AdminSettings, DriverProfile, LaunchWaitlistEntry, MenuItem, OrderChat, OrderChatMessage, PassengerProfile, PaymentRequest, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, SavedAddress, SupportChat, SupportMessage, SupportTicket, VehicleType, WaitlistEntry, WorkMode } from './types'
+import { cleanAddressLabel, cleanFloorValue, calcPromoDiscount } from './pricing'
+import type { AdminSettings, DriverProfile, LaunchWaitlistEntry, MenuItem, OrderChat, OrderChatMessage, PassengerProfile, PaymentRequest, PromoCode, PromoRedemption, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, SavedAddress, SupportChat, SupportMessage, SupportTicket, VehicleType, WaitlistEntry, WorkMode } from './types'
 import { COMMISSION_RATE, RESTAURANT_COMMISSION_RATE } from './types'
 
 export const firebaseEnabled = isFirebaseConfigured
@@ -373,6 +373,9 @@ function normalizeDriver(id: string, data: Record<string, unknown>): DriverProfi
     idCardStatus: d.idCardStatus ?? 'none',
     currentLat: d.currentLat ?? null,
     currentLng: d.currentLng ?? null,
+    // (v39) أجهزة + آخر IP — للتحقق من تكرار عروض أول طلب.
+    deviceIds: Array.isArray(d.deviceIds) ? (d.deviceIds as string[]) : [],
+    lastRegisterIp: d.lastRegisterIp ?? null,
   }
 }
 
@@ -388,6 +391,9 @@ function normalizePassenger(id: string, data: Record<string, unknown>): Passenge
     ratingAvg: d.ratingAvg ?? 0,
     ratingCount: d.ratingCount ?? 0,
     createdAt: d.createdAt ?? 0,
+    // (v39) أجهزة + آخر IP — للتحقق من تكرار عروض أول طلب.
+    deviceIds: Array.isArray(d.deviceIds) ? (d.deviceIds as string[]) : [],
+    lastRegisterIp: d.lastRegisterIp ?? null,
     // (v26) العنوان المحفوظ — عملاء قدام ملهومش عنوان (null).
     savedAddress: normalizeSavedAddress(d.savedAddress),
   }
@@ -1225,6 +1231,9 @@ function normalizeRestaurantOrder(id: string, data: Record<string, unknown>): Re
     transferCount: d.transferCount ?? 0,
     // (v34) سجل تراكمي لأسباب التحويل — للرسم البياني.
     transferReasons: Array.isArray(d.transferReasons) ? (d.transferReasons as string[]) : [],
+    // (v39) كود الخصم — طلبات قديمة مفيهاش كود.
+    promoCode: d.promoCode ?? null,
+    discountEgp: d.discountEgp ?? 0,
     createdAt: d.createdAt ?? Date.now(),
   }
 }
@@ -1282,6 +1291,183 @@ export async function saveMenuItem(item: MenuItem): Promise<void> {
 /** ينشئ طلب مطعم جديد — العميل يطلب من المنيو، والدفع كاش عند الاستلام. */
 export async function createRestaurantOrder(order: RestaurantOrder): Promise<void> {
   await saveDoc('restaurantOrders', order.id, order as unknown as Record<string, unknown>)
+}
+
+// ---------------------------------------------------------------------------
+//  أكواد الخصم (v39) — promoCodes/{CODE} + promoRedemptions/{deviceId}_{code}
+//  الخصم على الأكل بس، والعمولة على تمن الأكل الكامل. القفل ضد التكرار
+//  هو وجود مستند الاسترداد نفسه (معرّف فريد لكل جهاز + كود) — المعاملة
+//  اللي بتنشئ الطلب بتفحصه ذرّياً، فمسح الحساب أو رقم جديد على نفس
+//  الجهاز مبيفتحش العرض تاني.
+// ---------------------------------------------------------------------------
+
+export function normalizePromoCode(id: string, raw: Record<string, unknown>): PromoCode {
+  return {
+    id,
+    discountPct: typeof raw.discountPct === 'number' ? raw.discountPct : 0,
+    maxDiscountEgp: typeof raw.maxDiscountEgp === 'number' ? raw.maxDiscountEgp : null,
+    appliesTo: 'restaurant',
+    firstOrderOnly: raw.firstOrderOnly !== false,
+    expiresAt: typeof raw.expiresAt === 'number' ? raw.expiresAt : null,
+    maxUses: typeof raw.maxUses === 'number' ? raw.maxUses : null,
+    usesCount: typeof raw.usesCount === 'number' ? raw.usesCount : 0,
+    active: raw.active !== false,
+    createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : 0,
+    createdBy: typeof raw.createdBy === 'string' ? raw.createdBy : 'admin',
+  }
+}
+
+/** اشتراك حي في كل أكواد الخصم — لوحة الإدارة بس. */
+export function subscribePromoCodes(cb: (codes: PromoCode[]) => void): () => void {
+  try {
+    const db = getDb()
+    if (!db) return () => {}
+    const unsub = onSnapshot(
+      collection(db, 'promoCodes'),
+      (snap) => cb(snap.docs.map((d) => normalizePromoCode(d.id, d.data() as Record<string, unknown>))),
+      (err) => reportError('مزامنة أكواد الخصم', err),
+    )
+    return () => unsub()
+  } catch (e) {
+    reportError('مزامنة أكواد الخصم', e)
+    return () => {}
+  }
+}
+
+/** قراءة كود واحد بالاسم (التحقق في الشيك-أوت) — null لو مش موجود. */
+export async function loadPromoCode(code: string): Promise<PromoCode | null> {
+  try {
+    const db = getDb()
+    if (!db) return null
+    const snap = await getDoc(doc(db, 'promoCodes', code))
+    if (!snap.exists()) return null
+    return normalizePromoCode(snap.id, snap.data() as Record<string, unknown>)
+  } catch (e) {
+    reportError('قراءة كود الخصم', e)
+    return null
+  }
+}
+
+/** إنشاء/تحديث كود خصم (الأدمن) — المعرف هو نص الكود نفسه. */
+export async function savePromoCode(code: PromoCode): Promise<void> {
+  await saveDoc('promoCodes', code.id, code as unknown as Record<string, unknown>)
+}
+
+/** هل الرقم ده عمل أي طلب مطعم قبل كده؟ (شرط «أول طلب بس») */
+export async function hasPriorRestaurantOrder(phone: string): Promise<boolean> {
+  try {
+    const db = getDb()
+    if (!db) return false
+    const q = query(collection(db, 'restaurantOrders'), where('customerPhone', '==', phone), limit(1))
+    const snap = await getDocs(q)
+    return !snap.empty
+  } catch (e) {
+    reportError('فحص طلبات العميل السابقة', e)
+    return false
+  }
+}
+
+/** أسباب رفض الكود — نفس النصوص بتظهر للعميل بالعربي في الشيك-أوت. */
+export type PromoRejectReason = 'not_found' | 'inactive' | 'expired' | 'used_up' | 'already_used_device' | 'not_first_order'
+
+export function promoRejectMessage(reason: PromoRejectReason): string {
+  switch (reason) {
+    case 'not_found': return 'الكود ده مش موجود — اتأكد من الحروف وحاول تاني.'
+    case 'inactive': return 'الكود ده موقوف حالياً.'
+    case 'expired': return 'الكود ده انتهت صلاحيته.'
+    case 'used_up': return 'الكود ده خلصت مرات استخدامه.'
+    case 'already_used_device': return 'الكود ده اتستخدم قبل كده على الجهاز ده — العرض لأول مرة بس.'
+    case 'not_first_order': return 'الكود ده لأول طلب بس — انت طلبت قبل كده.'
+  }
+}
+
+/** تحقق سريع قبل «تطبيق» (من غير معاملة) — بيقرأ الكود + الاسترداد
+ *  + طلبات العميل السابقة، وبيحسب قيمة الخصم. الفحص النهائي بيتعاد
+ *  ذرّياً جوه معاملة إنشاء الطلب نفسها. */
+export async function validatePromoCode(
+  codeText: string,
+  deviceId: string,
+  phone: string,
+  foodTotal: number,
+): Promise<{ ok: true; code: PromoCode; discountEgp: number } | { ok: false; reason: PromoRejectReason }> {
+  const code = await loadPromoCode(codeText)
+  if (!code) return { ok: false, reason: 'not_found' }
+  if (!code.active) return { ok: false, reason: 'inactive' }
+  if (code.expiresAt != null && code.expiresAt <= Date.now()) return { ok: false, reason: 'expired' }
+  if (code.maxUses != null && code.usesCount >= code.maxUses) return { ok: false, reason: 'used_up' }
+  try {
+    const db = getDb()
+    if (db) {
+      const redSnap = await getDoc(doc(db, 'promoRedemptions', `${deviceId}_${code.id}`))
+      if (redSnap.exists()) return { ok: false, reason: 'already_used_device' }
+    }
+  } catch (e) {
+    reportError('فحص استرداد الكود', e)
+  }
+  if (code.firstOrderOnly && (await hasPriorRestaurantOrder(phone))) {
+    return { ok: false, reason: 'not_first_order' }
+  }
+  return { ok: true, code, discountEgp: calcPromoDiscount(foodTotal, code.discountPct, code.maxDiscountEgp) }
+}
+
+/**
+ * إنشاء طلب مطعم مع كود خصم — معاملة ذرّية واحدة (v39): بتفحص الكود
+ * من تاني (مفعّل، مش منتهي، لسه فيه مرات استخدام، مفيش استرداد
+ * للجهاز ده، وأول طلب لو مطلوب) وبتكتب الطلب + مستند الاسترداد +
+ * زيادة عدّاد الاستخدام. لو أي فحص فشل بترجع {ok:false, reason}
+ * من غير ما تغيّر حاجة — والمتصل يحط الطلب من غير خصم بدل ما
+ * يفشل الطلب نفسه.
+ */
+export async function createRestaurantOrderWithPromoTx(
+  order: RestaurantOrder,
+  codeText: string,
+  deviceId: string,
+  phone: string,
+): Promise<{ ok: true; discountEgp: number } | { ok: false; reason: PromoRejectReason }> {
+  try {
+    const db = getDb()
+    if (!db) return { ok: false, reason: 'not_found' }
+    // (ملحوظة) فحص «أول طلب» بيتعمل قبل المعاملة: الـ SDK المثبّت
+    // (firebase 12.19) معاملاته بتقرأ مستندات بس، مش استعلامات —
+    // فالفحص ده فحص مسبق (وزرار «تطبيق» بيفحصه هو كمان). القفل
+    // الذرّي الحقيقي هو مستند الاسترداد (جهاز + كود) جوه المعاملة:
+    // سباق جهازين بنفس الرقم في نفس اللحظة هو الحد النظري الوحيد.
+    const promoPre = await loadPromoCode(codeText)
+    if (promoPre?.firstOrderOnly && (await hasPriorRestaurantOrder(phone))) {
+      return { ok: false, reason: 'not_first_order' }
+    }
+    const result = await runTransaction(db, async (tx) => {
+      const promoRef = doc(db, 'promoCodes', codeText)
+      const promoSnap = await tx.get(promoRef)
+      if (!promoSnap.exists()) return { ok: false as const, reason: 'not_found' as PromoRejectReason }
+      const promo = normalizePromoCode(promoSnap.id, promoSnap.data() as Record<string, unknown>)
+      if (!promo.active) return { ok: false as const, reason: 'inactive' as PromoRejectReason }
+      if (promo.expiresAt != null && promo.expiresAt <= Date.now()) return { ok: false as const, reason: 'expired' as PromoRejectReason }
+      if (promo.maxUses != null && promo.usesCount >= promo.maxUses) return { ok: false as const, reason: 'used_up' as PromoRejectReason }
+      const redemptionRef = doc(db, 'promoRedemptions', `${deviceId}_${promo.id}`)
+      const redSnap = await tx.get(redemptionRef)
+      if (redSnap.exists()) return { ok: false as const, reason: 'already_used_device' as PromoRejectReason }
+      const discountEgp = calcPromoDiscount(order.foodTotal, promo.discountPct, promo.maxDiscountEgp)
+      const orderRef = doc(db, 'restaurantOrders', order.id)
+      tx.set(orderRef, { ...order, promoCode: promo.id, discountEgp } as unknown as Record<string, unknown>)
+      const redemption: PromoRedemption = {
+        id: `${deviceId}_${promo.id}`,
+        code: promo.id,
+        phone,
+        deviceId,
+        orderId: order.id,
+        discountEgp,
+        createdAt: Date.now(),
+      }
+      tx.set(redemptionRef, redemption as unknown as Record<string, unknown>)
+      tx.update(promoRef, { usesCount: increment(1) })
+      return { ok: true as const, discountEgp }
+    })
+    return result
+  } catch (e) {
+    reportError('إنشاء طلب مطعم بكود خصم', e)
+    return { ok: false, reason: 'not_found' }
+  }
 }
 
 /** يحدّث حالة طلب مطعم (تأكيد/تجهيز/جاهز/استلام/توصيل/إلغاء). */

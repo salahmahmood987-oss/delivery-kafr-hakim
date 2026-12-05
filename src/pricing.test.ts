@@ -1,7 +1,7 @@
 // Node logic test for src/pricing.ts (v37) — run with:
 //   node --experimental-strip-types src/pricing.test.ts   (from the app dir)
 // or: node src/pricing.test.ts  (Node 24 strips types by default)
-import { calcDeliveryFee, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, deliveredOrdersCommission, displayDriverName, displayNoFor, driverTitle, monthKeyOf, monthLabelAr, pickupCodeFor, restaurantMonthTotals } from './pricing.ts'
+import { calcDeliveryFee, calcPromoDiscount, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, deliveredOrdersCommission, displayDriverName, displayNoFor, driverTitle, monthKeyOf, monthLabelAr, pickupCodeFor, promoTotalAfterDiscount, restaurantMonthTotals } from './pricing.ts'
 
 let failures = 0
 function check(name: string, actual: unknown, expected: unknown) {
@@ -139,6 +139,20 @@ const commOrders = [
 check('delivered-only commission (stored + rate fallback)', deliveredOrdersCommission(commOrders, () => 0.1), 30)
 check('delivered-only ignores preparing/ready/cancelled', deliveredOrdersCommission(commOrders.filter((o) => o.status !== 'delivered'), () => 0.1), 0)
 check('per-restaurant rate used for fallback', deliveredOrdersCommission([{ createdAt: 1, status: 'delivered', foodTotal: 100, deliveryFee: 10 }], () => 0.2), 20)
+
+// (v39) أكواد الخصم — الخصم على الأكل بس، والعمولة على تمن الأكل الكامل
+check('AHLAN20: 20% of 100 = 20', calcPromoDiscount(100, 20, 25), 20)
+check('AHLAN20: 20% of 200 = 40 capped to 25', calcPromoDiscount(200, 20, 25), 25)
+check('AHLAN20: 20% of 25 = 5 (no cap hit)', calcPromoDiscount(25, 20, 25), 5)
+check('no cap: 20% of 200 = 40', calcPromoDiscount(200, 20, null), 40)
+check('50% of 100 = 50', calcPromoDiscount(100, 50, null), 50)
+check('0% -> 0', calcPromoDiscount(100, 0, 25), 0)
+check('discount rounds to whole EGP', calcPromoDiscount(33, 20, null), 7)
+check('customer pays (food - discount) + delivery', promoTotalAfterDiscount(100, 60, 20), 140)
+check('customer pays capped discount total', promoTotalAfterDiscount(200, 60, 25), 235)
+check('discount never exceeds food', promoTotalAfterDiscount(10, 15, 25), 15)
+check('commission stays on FULL food price (not discounted)', restaurantMonthTotals([{ createdAt: 1, status: 'delivered', foodTotal: 100, deliveryFee: 60, commission: 10 }], 0.1).commission, 10)
+check('delivered commission ignores discount', deliveredOrdersCommission([{ createdAt: 1, status: 'delivered', foodTotal: 200, deliveryFee: 60, commission: 20 }], () => 0.1), 20)
 
 if (failures > 0) {
   throw new Error(`${failures} test(s) FAILED`)
