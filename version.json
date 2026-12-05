@@ -1,6 +1,1 @@
-{
-  "version": 55,
-  "apk": "delivery-kafr-hakim-latest.apk",
-  "sha256": "6f7c3f40b21e75af3162b046e219b5b63844563a5f08f3fd9fa3a362ef31e2bd",
-  "notes": "المناطق الحمراء على الخريطة، زرار قايمة جديد للكابتن، وشكل أوضح لمكان الكابتن."
-}
+{"apkUrl": "https://raw.githubusercontent.com/salahmahmood987-oss/delivery-kafr-hakim/main/delivery-kafr-hakim-latest.apk", "notes": "الشات بيفتح على طول من إلغاء الطلب + إخفاء زر الإلغاء بعد الاستلام ✅", "sha256": "49b4f0dac28965ec05b9db3f4511e8a75997f74076168c3dfbf355186002b5a6", "version": 54}

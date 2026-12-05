@@ -201,8 +201,8 @@ export default function MapView({
   /** (v41) حالة بلاطات الخريطة — Leaflet بيبدأ بحاوية رمادية فاضية
    *  والبلاطات بتيجي بعدها؛ لو البلاطات بطيئة أو فشلت (حصل مرتين في
    *  مراجعات v39/v40: الخريطة رمادية من غير بلاطات) مكنش فيه لا
-   *  مؤشر تحميل ولا إعادة محاولة. السيرفر نفسه سليم (tile.openstreetmap.org
-   *  بيرد 200 في ~0.3 ثانية من هنا) — المشكلة في التحميل البطيء/
+   *  مؤشر تحميل ولا إعادة محاولة. السيرفر نفسه سليم (basemaps.cartocdn.com
+   *  — CARTO Voyager، بيرد 200) — المشكلة في التحميل البطيء/
    *  الفاشل في متصفح الاختبار، فالحل مؤشر + إعادة محاولة، مش تغيير
    *  مصدر البلاطات ولا إعادة تصميم الخريطة. */
   const [tiles, setTiles] = useState<'loading' | 'ready' | 'failed'>('loading')
@@ -235,8 +235,8 @@ export default function MapView({
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return
     const map = L.map(containerRef.current).setView(DEFAULT_CENTER, 14)
-    const layer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '© OpenStreetMap',
+    const layer = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+      attribution: '© OpenStreetMap contributors © CARTO',
       maxZoom: 19,
     })
     tileLayerRef.current = layer
