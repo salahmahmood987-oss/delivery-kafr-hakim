@@ -295,6 +295,27 @@ export default function MapView({
     }
   }, [])
 
+  // (v58) الخريطة بتفضل رمادية لما حجم حاويتها يتغيّر (شيت طلب بيتفتح،
+  // دخول/خروج وضع الخريطة الكاملة) من غير ما Leaflet يعرف — البلاطات
+  // مبتترسمش لحد تفاعل إضافي (تدقيق v57). ResizeObserver بيبلّغ
+  // Leaflet بالمقاس الجديد فوراً، وتغيير الارتفاع والتركيب المتأخر
+  // ليهم invalidateSize صريح.
+  useEffect(() => {
+    const map = mapRef.current
+    const el = containerRef.current
+    if (!map || !el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => { map.invalidateSize() })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  useEffect(() => {
+    mapRef.current?.invalidateSize()
+  }, [height])
+  useEffect(() => {
+    const t = window.setTimeout(() => { mapRef.current?.invalidateSize() }, 350)
+    return () => window.clearTimeout(t)
+  }, [])
+
   // العلامات بس — من غير أي تحريك للخريطة (التحريك في الـ effects اللي تحت،
   // كل واحد لحالته). (v46) علامة الكابتن نفسه سهم اتجاه لما driverAsArrow،
   // وأيقونة مركبة في أي خريطة تانية — الكباتن التانيين أيقونات دايماً.

@@ -1041,7 +1041,7 @@ export default function App() {
   // بقى متاح)؛ captainMapRef = نسخة Leaflet للتحكم المباشر.
   const [mapFollow, setMapFollow] = useState(false)
   const [mapFollowKey, setMapFollowKey] = useState(0)
-  const captainMapRef = useRef<{ setView: (latlng: [number, number], zoom: number) => void; getZoom: () => number } | null>(null)
+  const captainMapRef = useRef<{ setView: (latlng: [number, number], zoom: number) => void; getZoom: () => number; invalidateSize: () => void } | null>(null)
   // (v22) الأصناف المفتوحة في شيت طلب المطعم — طلب واحد في المرة
   const [expandedItemsOrderId, setExpandedItemsOrderId] = useState<string | null>(null)
   const [cartOpen, setCartOpen] = useState(false)
@@ -1219,6 +1219,12 @@ export default function App() {
   const [supportReplyDraft, setSupportReplyDraft] = useState('')
   const [supportReplyBusy, setSupportReplyBusy] = useState(false)
   const [supportOrderSel, setSupportOrderSel] = useState<SupportOrderItem | null>(null)
+  // (v58) الخريطة المفتوحة في تفاصيل طلب بالكونسول — id الطلب اللي
+  // خريطته مفتوحة، أو null. الزرار نفسه مكانش موجود أصلاً في الكود
+  // (ملحوظة تدقيق v57) فاتضاف من الأول وظاهر على كل العروض.
+  const [supportOrderMapFor, setSupportOrderMapFor] = useState<string | null>(null)
+  // (v58) الخريطة المفتوحة بتتقفل لما الطلب المختار يتغيّر/يتقفل.
+  useEffect(() => { setSupportOrderMapFor(null) }, [supportOrderSel])
   const [supportOrderSearch, setSupportOrderSearch] = useState('')
   const [supportTransferPick, setSupportTransferPick] = useState<string | null>(null)
   // (v25) إضافة موظف دعم جديد من لوحة الإدارة — مسودة الرقم في الخانة
@@ -1332,16 +1338,17 @@ export default function App() {
   const myPassengerRides = passengerCodeForRides ? dedupeRides(state.rides
     .filter((r) => r.passengerCode === passengerCodeForRides))
     .sort((a, b) => b.createdAt - a.createdAt) : []
-  // (v40) آخر رحلة — مصدر واحد من الرقم الموثّق نفسه (كعميل أو
-  // كسواق)، مش من كود الملف المحلي (ممكن يبقى قديم D-1001) ولا من
-  // ملف العميل (ممكن يبقى فاضي بعد دخول سواق بس): قبل كده التذييل
-  // كان بيقول «لسه مفيش رحلات» والملف بيقول «آخر رحلة: #10004 —
-  // ملغى» لنفس الحساب. (v48) آخر رحلة بتاعتي أنا بس — قبل كده
-  // التذييل كان بيعرض رقم وآخر حالة لرحلة شخص تاني.
-  const myVerifiedPhoneForRides = verifiedDriverPhone || verifiedPassengerPhone || ''
-  const lastRide = myVerifiedPhoneForRides
-    ? dedupeRides(state.rides.filter((r) => toE164Phone(r.passengerPhone) === myVerifiedPhoneForRides || toE164Phone(r.driverPhone ?? '') === myVerifiedPhoneForRides)).sort((a, b) => b.createdAt - a.createdAt)[0]
-    : (myPassengerRides[0] ?? myPastRides[0] ?? undefined)
+  // (v58) آخر رحلة — من نفس مصدر «رحلاتي»/«طلباتي» حسب الدور:
+  // السواق من رحلاته هو بس (myPastRides)، والراكب من مشاويره هو بس
+  // (myPassengerRides). قبل كده كانت بتقرا أي رحلة فيها الرقم الموثّق
+  // كراكب أو كسواق، فالكابتن اللي بيطلب كعميل بنفس الرقم كان بيشوف
+  // «آخر رحلة: #10010 — ملغى» (طلب خاص لغاه كعميل ومن غير سواق
+  // أصلاً) بينما «رحلاتي» بتقول 0 — نفس الرقم، دورين مختلفين.
+  const lastRide = appRole === 'driver'
+    ? myPastRides[0]
+    : appRole === 'passenger'
+      ? myPassengerRides[0]
+      : (myPassengerRides[0] ?? myPastRides[0] ?? undefined)
   // (v50) شات الدعم: رقمي E.164 هو مفتاح محادثتي، واسمي من ملفي
   const mySupportPhone = toE164Phone(appRole === 'passenger' ? (state.passenger?.phone ?? '') : (state.driver.phone ?? '')) ?? ''
   const mySupportName = appRole === 'passenger' ? (state.passenger?.name ?? 'عميل') : displayDriverName(state.driver)
@@ -3743,33 +3750,29 @@ export default function App() {
    *  لما الملاحة شغالة؛ غير كده مكان الكابتن نقطة زرقا (قرار صلاح). */
   const navActive = !!(navTarget && navRoute)
 
-  /** (v55) المناطق الحمرا (hot zones) على خريطة الكابتن — حساب على الجهاز
-   *  من بيانات متزامنة أصلاً، من غير باك-إند:
-   *  - المطاعم المعتمدة اللي محددة موقعها (نقطة لكل مطعم)،
-   *  - طلبات المطعم اللي اتوصلت في آخر 7 أيام (عنوان التوصيل — الطلب
-   *    مفيهوش deliveredAt، فالفلترة بـ createdAt: الطلب اللي اتوصل
-   *    آخر 7 أيام اتعمل آخر 7 أيام برضه)،
-   *  - مشاوير الكابتن المكتملة في آخر 7 أيام (الوجهة، بـ completedAt).
+  /** (v58) المناطق الحمرا (hot zones) على خريطة الكابتن — الضغط الحي بس
+   *  (تصحيح صلاح 2026-12-05: «مش متحمله» — السداسية تتعمل بس في
+   *  الأماكن اللي فيها طلبات مستنية كابتن دلوقتي ومش متحملة على حد):
+   *  - طلب مطعم في حالة انتظار/جاهز (new/confirmed/preparing/ready)
+   *    ولسه متسندش لكابتن (driverCode فاضي) → نقطة عند إحداثيات المطعم.
+   *  - مشوار أو طلب خاص (دليفري) في حالة searching ولسه متسندش
+   *    لكابتن → نقطة عند إحداثيات نقطة الركوب/الاستلام.
+   *  أول ما الكابتن ياخد الطلب، الضغط يقل والسداسية تخف أو تختفي —
+   *  المناطق بتتحدث لحظياً مع الطلبات المستنية، من غير أي تاريخ:
+   *  مواقع المطاعم الثابتة والطلبات اللي اتوصلت والمشاوير المكتملة
+   *  (منطق v55) اتشالت تماماً — مفيش سداسية من غير طلب مستني فعلاً.
    *  التجميع في خلايا ~450م، والخلية = سداسي واحد؛ الشدة من عدد النقاط:
-   *  1–2 خفيف، 3–5 متوسط، 6+ غامق. بحد أقصى 12 منطقة، الأقوى أولاً.
-   *  بالبيانات الحالية (3 مطاعم + طلبات اختبار قليلة) المناطق حوالين
-   *  المطاعم أساساً — ده المتوقع والصادق، مفيش مناطق مخترعة. */
+   *  1–2 خفيف، 3–5 متوسط، 6+ غامق. بحد أقصى 12 منطقة، الأقوى أولاً. */
   const captainHotZones = useMemo(() => {
-    const WEEK = 7 * 24 * 60 * 60 * 1000
-    const now = Date.now()
     const pts: { lat: number; lng: number }[] = []
-    state.restaurants.forEach((r) => {
-      if (r.approved && r.lat != null && r.lng != null) pts.push({ lat: r.lat, lng: r.lng })
-    })
     state.restaurantOrders.forEach((o) => {
-      if (o.status === 'delivered' && o.addressLat != null && o.addressLng != null && now - o.createdAt < WEEK) {
-        pts.push({ lat: o.addressLat, lng: o.addressLng })
-      }
+      if (!CLAIMABLE_RESTAURANT_STATUSES.includes(o.status) || o.driverCode) return
+      const r = restaurantForOrder(o)
+      if (r && r.lat != null && r.lng != null) pts.push({ lat: r.lat, lng: r.lng })
     })
     state.rides.forEach((r) => {
-      if (r.status === 'completed' && r.completedAt != null && now - r.completedAt < WEEK) {
-        pts.push({ lat: r.destination.lat, lng: r.destination.lng })
-      }
+      if (r.status !== 'searching' || r.driverCode) return
+      pts.push({ lat: r.pickup.lat, lng: r.pickup.lng })
     })
     const CELL = 0.004
     const cells = new Map<string, { lat: number; lng: number; n: number }>()
@@ -3783,6 +3786,17 @@ export default function App() {
       .slice(0, 12)
       .map((c) => ({ lat: c.lat / c.n, lng: c.lng / c.n, level: (c.n >= 6 ? 3 : c.n >= 3 ? 2 : 1) as 1 | 2 | 3 }))
   }, [state.restaurants, state.restaurantOrders, state.rides])
+
+  // (v58) الخريطة ورا شيت الطلب النشط كانت بتفضل رمادية >12 ثانية
+  // لحد تفاعل إضافي (تدقيق v57) — Leaflet مبيعرفش إن التخطيط اتغيّر
+  // لما الشيت يتفتح، فالبلاطات مبتترسمش. invalidateSize بعد ما
+  // التخطيط يستقر (150ms) كل ما الشيتات الظاهرة أو وضع الخريطة
+  // الكاملة يتغيّروا.
+  const captainSheetCount = state.restaurantOrders.filter((o) => o.driverCode === myDriverCode && ([...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(o.status) || (o.returnRequired === true && !o.returnedAt))).length
+  useEffect(() => {
+    const t = window.setTimeout(() => { captainMapRef.current?.invalidateSize() }, 150)
+    return () => window.clearTimeout(t)
+  }, [captainSheetCount, fullMapMode])
 
   /** (v32) جلب/إعادة جلب خط السير (OSRM):
    *  - الهدف اتغير (طلب جديد، أو قلب من المطعم للعميل بعد الاستلام):
@@ -8322,9 +8336,23 @@ export default function App() {
           {rideDestLine(r) ? <><br />{rideDestLine(r)}</> : null}
           <br />الأجرة: {money(r.fare)}
           <div className="row">
+            <button className="btn soft" onClick={() => setSupportOrderMapFor(supportOrderMapFor === r.orderNo ? null : r.orderNo)}>🗺️ {supportOrderMapFor === r.orderNo ? 'إخفاء الخريطة' : 'عرض الخريطة'}</button>
             {nextStatus && <button className="btn" onClick={() => supportSetRideStatus(r.orderNo, nextStatus)}>{nextLabel[nextStatus]}</button>}
             {active && <button className="btn danger" disabled={supportActionBusy} onClick={() => void (async () => { if (supportActionBusy) return; setSupportActionBusy(true); try { const ok = await askConfirm({ title: 'تلغي الرحلة؟', message: `تلغي الرحلة ${r.orderNo}؟`, confirmLabel: 'إلغاء الرحلة', danger: true }); if (ok) supportCancelRide(r.orderNo) } finally { setSupportActionBusy(false) } })()}>{supportActionBusy ? 'بيتلغي…' : 'إلغاء الرحلة'}</button>}
           </div>
+          {supportOrderMapFor === r.orderNo && (
+            <div className="map-hero-card" style={{ marginTop: 10 }}>
+              <MapView
+                height={220}
+                pickup={r.pickup}
+                pickupKind="customer"
+                destination={r.destination}
+                driver={r.driverLat != null && r.driverLng != null ? { lat: r.driverLat, lng: r.driverLng, label: displayDriverName({ name: r.driverName, phone: r.driverPhone }), vehicleType: r.vehicleType } : null}
+                pickMode="view"
+                onPick={() => {}}
+              />
+            </div>
+          )}
         </div>
       )
     }
@@ -8351,6 +8379,7 @@ export default function App() {
             التليفون، ولو مفيش كابتن أصلاً بيتكتب كده صراحةً. */}
         <br />الكابتن: {(!o.driverCode && !o.driverPhone) ? 'لسه متسندش لكابتن' : <>{displayDriverName({ name: o.driverName, phone: o.driverPhone })} ({displayDriverCode({ code: o.driverCode, phone: o.driverPhone })}) — {o.driverPhone ? <a className="phone-chip" href={`tel:${o.driverPhone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {o.driverPhone}</a> : '—'}</>}
         <div className="row">
+          <button className="btn soft" onClick={() => setSupportOrderMapFor(supportOrderMapFor === o.id ? null : o.id)}>🗺️ {supportOrderMapFor === o.id ? 'إخفاء الخريطة' : 'عرض الخريطة'}</button>
           {['new', 'confirmed', 'preparing'].includes(o.status) && <button className="btn" onClick={() => void supportAdvanceOrder(o, 'ready')}>جاهز للتوصيل 🏍️</button>}
           {/* (v55) حارس: زر الاستلام مخفي لما الطلب مش معيّن لكابتن —
               حصلت حالة عالقة (#1025) لما الاستلام اتسجل من الكونسول من
@@ -8366,6 +8395,20 @@ export default function App() {
           {active && o.status === 'picked_up' && <button className="btn danger" disabled={supportActionBusy} onClick={() => void (async () => { if (supportActionBusy) return; setSupportActionBusy(true); try { await cancelAndReturnRestaurantOrder(o, 'support') } finally { setSupportActionBusy(false) } })()}>{supportActionBusy ? 'بيتلغي…' : 'إلغاء وإرجاع ↩️'}</button>}
           {canTransfer && <button className="btn" onClick={() => setSupportTransferPick(supportTransferPick === o.id ? null : o.id)}>🔄 انقل لكابتن تاني</button>}
         </div>
+        {supportOrderMapFor === o.id && (
+          <div className="map-hero-card" style={{ marginTop: 10 }}>
+            <MapView
+              height={220}
+              pickup={rest && rest.lat != null && rest.lng != null ? { lat: rest.lat, lng: rest.lng, label: rest.name } : null}
+              pickupKind="restaurant"
+              destination={o.addressLat != null && o.addressLng != null ? { lat: o.addressLat, lng: o.addressLng, label: o.address } : null}
+              destinationKind="customer"
+              driver={null}
+              pickMode="view"
+              onPick={() => {}}
+            />
+          </div>
+        )}
         {supportTransferPick === o.id && (
           <div className="box">
             <p className="muted">اختار الكابتن اللي هياخد الطلب — الكابتن الحالي هيتفك منه الطلب الأول:</p>
@@ -9448,7 +9491,7 @@ export default function App() {
     <div className="notice-overlay" onClick={() => setHotZoneInfoOpen(false)}>
       <div className="notice-modal" onClick={(e) => e.stopPropagation()}>
         <div className="notice-icon">🔴</div>
-        <p>المناطق الحمراء على الخريطة هي الأماكن اللي الطلبات فيها أكتر في آخر 7 أيام — حوالين المطاعم والأماكن اللي اتوصل فيها طلبات. روح قريب منها عشان يجيلك طلبات أسرع.</p>
+        <p>المناطق الحمراء على الخريطة هي الأماكن اللي فيها طلبات مستنية كابتن دلوقتي — طلب مطعم جاهز ولسه متسندش لكابتن، أو مشوار مستني كابتن. أول ما الكابتن ياخد الطلب المنطقة بتخف أو تختفي. روح قريب منها عشان تاخد طلبات أسرع.</p>
         <button className="btn" onClick={() => setHotZoneInfoOpen(false)}>تمام</button>
       </div>
     </div>
