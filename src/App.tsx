@@ -2338,6 +2338,11 @@ export default function App() {
       showNotice('لازم تبقى متاح (الزرار الأخضر) عشان تبعت عروض.')
       return
     }
+    // (v48) معاك طلب معلّق إرجاعه — رجّع الأكل للمطعم الأول قبل ما تبعت عروض جديدة.
+    if (myPendingReturnOrder) {
+      showNotice('رجّع الطلب اللي معاك للمطعم الأول ↩️ — وبعدها تقدر تاخد طلبات جديدة')
+      return
+    }
     if (ride.status !== 'searching') return
     const fresh = await loadDoc('rides', ride.orderNo)
     if (fresh && (fresh.status !== 'searching' || (fresh.driverCode as string | null))) {
@@ -3143,6 +3148,11 @@ export default function App() {
    *  الحالة محلياً فوراً (تفاؤلياً) عشان الإسناد التلقائي يوقف لحد ما
    *  المزامنة توصل — من غيره ممكن يسند طلب تاني في نفس اللحظة. */
   async function claimOrder(o: RestaurantOrder): Promise<boolean> {
+    // (v48) نقطة الخنق الوحيدة للحجز — لو فيه إرجاع معلّق مفيش حجز
+    // جديد من أي طريق (تلقائي أو يدوي أو من لافتة الملاحة)، حتى لو
+    // الـ closure اللي نادى قديم. صامت (من غير تنبيه) — اللي نادى
+    // بيورّي التنبيه المناسب بنفسه.
+    if (pendingReturnRef.current) return false
     if (firebaseEnabled) {
       const res = await claimRestaurantOrderTx(o.id, state.driver.code, displayDriverName(state.driver), state.driver.phone)
       if (res.ok) {
@@ -3172,8 +3182,8 @@ export default function App() {
   /** (v19) زرار «هوصّل الطلب ده» — بالحجز الذرّي، ولو اتاخد من كابتن تاني
    *  بيظهر تنبيه بدل ما يكتب فوقه. */
   async function claimOrderClick(o: RestaurantOrder) {
-    // (v45) معاك طلب معلّق إرجاعه — رجّع الأكل للمطعم الأول قبل ما تاخد طلب جديد.
-    if (myPendingReturnOrder) {
+    // (v45/v48) معاك طلب معلّق إرجاعه — رجّع الأكل للمطعم الأول قبل ما تاخد طلب جديد.
+    if (myPendingReturnOrder || pendingReturnRef.current) {
       showNotice('رجّع الطلب اللي معاك للمطعم الأول ↩️ — وبعدها تقدر تاخد طلبات جديدة')
       return
     }
@@ -3318,6 +3328,12 @@ export default function App() {
   // كاش، ولسه مرجّعش الأكل للمطعم. طول ما فيه واحد معلّق مفيش إسناد
   // تلقائي جديد ولا حجز يدوي — لازم يرجّع الأكل الأول.
   const myPendingReturnOrder = state.restaurantOrders.find((o) => o.driverCode === state.driver.code && o.returnRequired === true && !o.returnedAt)
+
+  // (v48) مرآة لأحدث إرجاع معلّق — الحجز ممكن يتنده من effect بـ closure
+  // قديم (الإسناد التلقائي)، فالـ ref ده بيتحدّث كل render وبيتفحص
+  // بلحظة الحجز نفسها في نقطة الخنق claimOrder.
+  const pendingReturnRef = useRef<RestaurantOrder | undefined>(undefined)
+  pendingReturnRef.current = myPendingReturnOrder
 
   // (v31) فيه طلب مطعم ظاهر للكابتن دلوقتي؟ مسند/مستلم ليّا، أو جاهز
   // قابل للحجز (القايمة التانية مخفية لو وضع الشغل «مشاوير بس»).
@@ -4482,7 +4498,7 @@ export default function App() {
     const expanded = expandedItemsOrderId === o.id
     const toggleItems = () => setExpandedItemsOrderId(expanded ? null : o.id)
     return (
-      <div key={o.id} className="kh-order-sheet">
+      <div key={o.id} className="kh-order-sheet kh-return-pinned">
         <div className="sheet-handle" />
         <div className="kh-order-head">
           <div>
@@ -4667,6 +4683,9 @@ export default function App() {
   // الطابور مع عدّ الباقي، وبيفضل لحد ما الكابتن يقبل/يحجز أو يتجاهله
   // (مش بيختفي لوحده). مكانه فوق الشيتات مباشرة تحت الخريطة.
   const newArrivalCard = (() => {
+    // (v48) معاك إرجاع معلّق — مفيش تنبيهات وصول جديدة؛ الطلبات
+    // الجديدة بتستنى ورا بطاقة الإرجاع لحد ما ترجّع الأكل وتأكد.
+    if (myPendingReturnOrder) return null
     if (arrivalQueue.length === 0) return null
     const item = arrivalQueue[arrivalQueue.length - 1]
     const rest = arrivalQueue.length - 1
@@ -4856,9 +4875,13 @@ export default function App() {
           بيظهر دايماً حتى لو غيّرت وضعي لمشاوير بس في النص. */}
       {!fullMapMode && ((state.restaurantOrders.some((o) => o.driverCode === state.driver.code && [...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(o.status))) || state.restaurantOrders.some((o) => o.driverCode === state.driver.code && o.returnRequired === true && !o.returnedAt)) && (
         <div className="kh-order-sheets">
+          {/* (v48) بطاقة الإرجاع المعلّق أولاً ومتثبّتة — بتفضل باينة على
+              طول لحد ما الكابتن يأكد الإرجاع؛ أي طلب جديد بييجي وراها
+              ومبيزحّهاش أبداً (دي كانت المشكلة: شيت الطلب الجديد كان
+              بياخد مكانها فتختفي من الشاشة). */}
+          {state.restaurantOrders.filter((o) => o.driverCode === state.driver.code && o.returnRequired === true && !o.returnedAt).map((o) => returnOrderCard(o))}
           {state.restaurantOrders.filter((o) => o.driverCode === state.driver.code && CLAIMABLE_RESTAURANT_STATUSES.includes(o.status)).map((o) => restaurantOrderSheet(o, 'assigned'))}
           {state.restaurantOrders.filter((o) => o.status === 'picked_up' && o.driverCode === state.driver.code).map((o) => restaurantOrderSheet(o, 'pickedUp'))}
-          {state.restaurantOrders.filter((o) => o.driverCode === state.driver.code && o.returnRequired === true && !o.returnedAt).map((o) => returnOrderCard(o))}
         </div>
       )}
       {/* (v47) بطاقة الوصول الجديدة بتتكتم في وضع الخريطة الكاملة —
