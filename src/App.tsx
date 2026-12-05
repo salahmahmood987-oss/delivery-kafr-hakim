@@ -266,6 +266,13 @@ function walletRideTime(r: Ride): number {
   return r.createdAt
 }
 
+/** (v60) وقت توصيل طلب مطعم اللي بتتحدد بيه فترته في محفظة الكابتن:
+ *  المُسلَّم بوقت تسليمه، والقديم (قبل v60 — مفيهوش deliveredAt)
+ *  بوقت الطلب، زي قاعدة walletRideTime للرحلات القديمة. */
+function walletDeliveryTime(o: RestaurantOrder): number {
+  return o.deliveredAt ?? o.createdAt
+}
+
 // صورة شخصية دائرية — لو مفيش صورة يظهر أول حرف من الاسم
 function avatar(url: string | null | undefined, name: string) {
   return url ? (
@@ -691,6 +698,15 @@ export default function App() {
     confirmResolveRef.current?.(result)
     confirmResolveRef.current = null
   }
+  // (v60) كشف الوصول التلقائي — «وصلت للعميل؟» + نافذة «هل سلمت الطلب؟»
+  // بعد 3 دقايق. arrivalOrderId بيرسم البانر في شيت الطلب المستلم،
+  // وdeliveredPromptOrderId بيفتح النافذة؛ والـ refs بتمنع التكرار
+  // (نافذة واحدة بس لكل طلب) وبتدير مؤقت الـ 3 دقايق.
+  const [arrivalOrderId, setArrivalOrderId] = useState<string | null>(null)
+  const [deliveredPromptOrderId, setDeliveredPromptOrderId] = useState<string | null>(null)
+  const arrivalRef = useRef<{ orderId: string; at: number } | null>(null)
+  const arrivalTimerRef = useRef<number | null>(null)
+  const arrivalPromptedRef = useRef<Set<string>>(new Set())
   // (v48) بوابة الإدارة: رقم الأدمن بس هو اللي يفتح لوحة الإدارة — قبل كده
   // زرار «الإدارة» كان ظاهر لأي سواق وبيفتح كل حاجة من غير أي فحص.
   // الرقم بيتطبَّع E.164 الأول عشان 0155 و+20155 يبقوا نفس الرقم.
@@ -1364,6 +1380,11 @@ export default function App() {
   const myPastRides = isRealDriver ? dedupeRides(state.rides
     .filter((r) => r.driverCode === effectiveDriver.code && (r.status === 'completed' || r.status === 'cancelled')))
     .sort((a, b) => b.createdAt - a.createdAt) : []
+  // (v60) طلبات مطعم مُسلَّمة للكابتن — أجرة توصيلها بتتحسب في مكسبه،
+  // فبتظهر في «رحلاتي» وفي المحفظة كعناصر «توصيل مطعم» (الأحدث أولاً).
+  const myDeliveredRestaurantOrders = isRealDriver ? state.restaurantOrders
+    .filter((o) => o.driverCode === effectiveDriver.code && o.status === 'delivered')
+    .sort((a, b) => walletDeliveryTime(b) - walletDeliveryTime(a)) : []
   // طلبات العميل (كل حالاتها) — الأحدث أولاً
   const passengerCodeForRides = state.passenger?.code ?? null
   const myPassengerRides = passengerCodeForRides ? dedupeRides(state.rides
@@ -3633,12 +3654,17 @@ export default function App() {
 
   // الصفحة الرئيسية للكابتن (v6) — لوحة داكنة على شبه الديمو: حالة العمل + نوع المركبة + مكسب اليوم + الطلبات
   // مكسب اليوم من رحلات الكابتن نفسه بس (محسوب هنا قبل التعريف لأن حسابات المحفظة بتيجي بعده في الملف)
+  // (v60) + مصاريف توصيل طلبات المطاعم المُسلَّمة بتاعته (قرار صلاح):
+  // مكسبه من التوصيل = أجرة التوصيل بس، ومن غير عمولة — عمولة الـ 10%
+  // على الأكل دي التزام المطعم للإدارة، مش عليه.
   const driverToday = (() => {
     const start = periodStartMs('day')
     const done = state.rides.filter((r) => r.driverCode === myDriverCode && r.status === 'completed' && walletRideTime(r) >= start)
+    const deliveries = state.restaurantOrders.filter((o) => o.driverCode === myDriverCode && o.status === 'delivered' && walletDeliveryTime(o) >= start)
     return {
       count: done.length,
-      earnings: done.reduce((s, r) => s + r.fare, 0),
+      deliveries: deliveries.length,
+      earnings: done.reduce((s, r) => s + r.fare, 0) + deliveries.reduce((s, o) => s + o.deliveryFee, 0),
       commission: done.reduce((s, r) => s + commissionFor(r.fare, state.admin.rideCommissionRate), 0),
     }
   })()
@@ -4016,6 +4042,44 @@ export default function App() {
   useEffect(() => {
     if (fullMapMode && (!navTarget || !navRoute)) setFullMapMode(false)
   }, [fullMapMode, navTarget, navRoute])
+
+  /** (v60) كشف الوصول التلقائي لطلب مطعم مستلم: لما الكابتن يبقى على
+   *  بعد 20 متر أو أقل من عنوان التوصيل (دبوس العنوان المحفوظ في
+   *  الطلب)، التطبيق يلقط الوصول لوحده ويطلع «وصلت للعميل؟». 20 مش
+   *  10 — دقة GPS الموبايل 5–15 متر فـ 10 بترعش. بعد 3 دقايق من
+   *  الوصول، ولو الطلب لسه picked_up، تظهر نافذة «هل سلمت الطلب؟»
+   *  مرة واحدة بس للطلب. بيشتغل للمستلم بس (picked_up) — مش للمسند
+   *  قبل الاستلام. الـ GPS بيتحدث كل 5 ثواني والكابتن متاح، فالوصول
+   *  بيتلقط في نفس الجولة اللي يوصل فيها. */
+  const myPickedUpOrder = state.restaurantOrders.find((o) => o.driverCode === myDriverCode && o.status === 'picked_up')
+  useEffect(() => {
+    // الطلب اتسلّم أو اتلغى أو اتبدّل — صفّر حالة الوصول والمؤقت.
+    if (!myPickedUpOrder) {
+      if (arrivalTimerRef.current) { window.clearTimeout(arrivalTimerRef.current); arrivalTimerRef.current = null }
+      if (arrivalRef.current) arrivalRef.current = null
+      if (arrivalOrderId) setArrivalOrderId(null)
+      return
+    }
+    if (arrivalRef.current?.orderId === myPickedUpOrder.id) return
+    if (!driverPos) return
+    const custPos = myPickedUpOrder.addressLat != null && myPickedUpOrder.addressLng != null
+      ? { lat: myPickedUpOrder.addressLat, lng: myPickedUpOrder.addressLng } : null
+    if (!custPos) return
+    if (distanceM(driverPos, custPos) > 20) return
+    // وصل!
+    arrivalRef.current = { orderId: myPickedUpOrder.id, at: Date.now() }
+    setArrivalOrderId(myPickedUpOrder.id)
+    if (arrivalTimerRef.current) window.clearTimeout(arrivalTimerRef.current)
+    arrivalTimerRef.current = window.setTimeout(() => {
+      arrivalTimerRef.current = null
+      const live = stateRef.current.restaurantOrders.find((x) => x.id === myPickedUpOrder.id)
+      if (!live || live.status !== 'picked_up' || live.driverCode !== myDriverCode) return
+      if (arrivalPromptedRef.current.has(live.id)) return
+      arrivalPromptedRef.current.add(live.id)
+      setDeliveredPromptOrderId(live.id)
+    }, 3 * 60 * 1000)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [driverPos?.lat, driverPos?.lng, myPickedUpOrder?.id, myPickedUpOrder?.status])
 
   /** (v33-د) اتجاه سير الكابتن — من آخر نقطتين GPS: لو اتحرك أكتر من
    *  10 متر بين تحديثين، الاتجاه بيتحدّث؛ ولو واقف أو الاهتزاز أقل من
@@ -4684,6 +4748,29 @@ export default function App() {
     )
   }
 
+  /** (v60) تسليم طلب مطعم — نقطة الخنق الوحيدة للتسليم: زرار «تم التوصيل ✅»
+   *  (بعد شيت التأكيد) ونافذة «هل سلمت الطلب؟» التلقائية (هي نفسها
+   *  التأكيد، من غير شيت تأكيد تاني) بيعدّوا من هنا. بوابة الـ 200 متر
+   *  زي ما هي: من غير GPS أو إحداثيات الزرار مفتوح (fail-open)، ولو
+   *  الكابتن بعيد الكتابة مبتحصلش. deliveredAt بتتختم عشان المحفظة
+   *  تحسب التوصيل في فترته الصح. */
+  async function deliverRestaurantOrder(o: RestaurantOrder): Promise<boolean> {
+    if (deliveredBusyId) return false
+    const custPos = o.addressLat != null && o.addressLng != null ? { lat: o.addressLat, lng: o.addressLng } : null
+    const distM = custPos && driverPos ? distanceM(driverPos, custPos) : null
+    if (distM != null && distM > 200) {
+      showNotice(`📍 لازم توصل لمكان العميل الأول — على بعد ${Math.round(distM)} متر منك`)
+      return false
+    }
+    setDeliveredBusyId(o.id)
+    try {
+      await updateRestaurantOrder(o.id, { status: 'delivered', deliveredAt: Date.now() })
+      return true
+    } finally {
+      setDeliveredBusyId(null)
+    }
+  }
+
   /** (v22) شيت طلب المطعم على شكل طلبات — ورقة بيضا بحواف مدوّرة ومسكة
    *  من فوق: أيقونة المطعم + اسمه + الوصول المتوقع + العناوين + شارة
    *  الحالة + رقم الطلب الكبير + العميل + أصناف قابلة للفتح + الفلوس
@@ -4765,12 +4852,17 @@ export default function App() {
         )}
         {stage === 'pickedUp' && (
           <>
+            {/* (v60) كشف الوصول التلقائي — بانر ثابت في الشيت لما الكابتن
+                يبقى على بعد 20 متر أو أقل من عنوان التوصيل. */}
+            {arrivalOrderId === o.id && (
+              <p className="notice">📍 وصلت للعميل؟ 🎉 أنت عند عنوان التوصيل — سلّم الطلب واستلم الكاش.</p>
+            )}
             {/* (v59) تأكيد قبل التسليم — دوسة غلط على «تم التوصيل» كانت
                 بتسلّم الطلب فوراً؛ دلوقتي شيت تأكيد جوّه التطبيق أولاً
                 (askConfirm — أبداً confirm() الأصلية)، والتأكيد بس هو
                 اللي يكمّل الكتابة. بوابة الـ 200 متر زي ما هي
                 (الزرار مقفول أصلاً لو بعيد). */}
-            <button className="kh-black-btn" disabled={deliveredBlocked || deliveredBusyId === o.id} onClick={() => void (async () => { if (deliveredBusyId) return; const ok = await askConfirm({ title: 'سلّمت الطلب؟', message: `متأكد إنك سلّمت طلب #${orderDisplayNo(o)} للعميل واستلمت الكاش؟`, confirmLabel: 'أيوه، سلّمته ✅' }); if (!ok) return; setDeliveredBusyId(o.id); try { await updateRestaurantOrder(o.id, { status: 'delivered' }) } finally { setDeliveredBusyId(null) } })()}>{deliveredBusyId === o.id ? 'بيتسلّم…' : 'تم التوصيل ✅ — استلمت الكاش'}</button>
+            <button className="kh-black-btn" disabled={deliveredBlocked || deliveredBusyId === o.id} onClick={() => void (async () => { if (deliveredBusyId) return; const ok = await askConfirm({ title: 'سلّمت الطلب؟', message: `متأكد إنك سلّمت طلب #${orderDisplayNo(o)} للعميل واستلمت الكاش؟`, confirmLabel: 'أيوه، سلّمته ✅' }); if (!ok) return; await deliverRestaurantOrder(o) })()}>{deliveredBusyId === o.id ? 'بيتسلّم…' : 'تم التوصيل ✅ — استلمت الكاش'}</button>
             {deliveredBlocked && custPos && driverPos && (
               <p className="warn">📍 لازم توصل لمكان العميل الأول — على بعد {distToCustomerM < 1000 ? `${Math.round(distToCustomerM)} متر` : `${distanceKm(driverPos, custPos)} كم`} منك</p>
             )}
@@ -4915,8 +5007,8 @@ export default function App() {
       </div>
       <div className="kh-drv-earn">
         <div>
-          <div className="lbl">مشاوير اليوم المكتملة</div>
-          <div className="val">{driverToday.count} مشاوير ({money(driverToday.earnings)})</div>
+          <div className="lbl">مكسب اليوم (مشاوير + توصيل)</div>
+          <div className="val">{driverToday.count} مشاوير{driverToday.deliveries > 0 ? ` + ${driverToday.deliveries} توصيل مطعم` : ''} ({money(driverToday.earnings)})</div>
         </div>
         <div style={{ textAlign: 'left' }}>
           <div className="lbl">عمولة المنظومة</div>
@@ -5396,6 +5488,22 @@ export default function App() {
                 {stars(ratePassenger, (n) => { setRatePassenger(n); submitRating(r.orderNo, 'driver', n) })}
               </div>
             )}
+          </div>
+        </div>
+      ))}
+      {/* (v60) توصيل مطاعم مُسلَّمة — أجرة التوصيل بتتحسب في مكسب الكابتن،
+          فالتوصيلات بتظهر هنا كعناصر «توصيل مطعم» بمصاريف التوصيل. */}
+      <div className="kh-sec-head"><h3>توصيل مطاعم مُسلَّمة</h3></div>
+      {myDeliveredRestaurantOrders.length === 0 && <p>لسه مفيش توصيل مطاعم مُسلَّم.</p>}
+      {myDeliveredRestaurantOrders.map((o) => (
+        <div key={o.id} className="kh-order-card">
+          <span className="kh-ord-ic green">🍽️</span>
+          <div className="kh-ord-info">
+            <div className="kh-ord-top"><b>#{orderDisplayNo(o)} — {o.restaurantName}</b><span className="kh-ord-price">{money(o.deliveryFee)}</span></div>
+            <span className="kh-status green">توصيل مطعم ✅</span>
+            <div className="muted">إلى: {cleanAddressLabel(o.address)}</div>
+            <div className="muted">{fmtDate(walletDeliveryTime(o))} {fmtTime(walletDeliveryTime(o))}</div>
+            <div className="muted">أجرتك (التوصيل): {money(o.deliveryFee)} — من غير عمولة</div>
           </div>
         </div>
       ))}
@@ -7345,13 +7453,35 @@ export default function App() {
     .sort((a, b) => walletRideTime(b) - walletRideTime(a))
   const walletCompleted = walletMyRides.filter((r) => r.status === 'completed')
   const walletCancelled = walletMyRides.filter((r) => r.status === 'cancelled')
-  // المكسب = مجموع أجرة الرحلات المكتملة بس — الملغاة مكسبها صفر ومبتدخلش هنا
-  const walletEarnings = walletCompleted.reduce((s, r) => s + r.fare, 0)
+  // (v60) توصيل مطاعم مُسلَّمة للكابتن في الفترة — أجرة التوصيل بتتضاف
+  // لمكسبه كامل (من غير عمولة — عمولة الـ 10% على الأكل التزام المطعم
+  // للإدارة، مش عليه). بتظهر في السجل كعناصر «توصيل مطعم».
+  const walletMyDeliveries = state.restaurantOrders
+    .filter((o) => o.driverCode === myDriverCode && o.status === 'delivered')
+    .filter((o) => walletDeliveryTime(o) >= walletStart)
+    .sort((a, b) => walletDeliveryTime(b) - walletDeliveryTime(a))
+  const walletDeliveryEarnings = walletMyDeliveries.reduce((s, o) => s + o.deliveryFee, 0)
+  // المكسب = أجرة الرحلات المكتملة + أجرة توصيل المطاعم المُسلَّمة —
+  // الملغاة مكسبها صفر ومبتدخلش هنا
+  const walletEarnings = walletCompleted.reduce((s, r) => s + r.fare, 0) + walletDeliveryEarnings
   // العمولة = مجموع نسبة الأدمن المخزنة لكل رحلة مكتملة لوحدها — نفس تقريب الخصم اللي بيتسجل
-  // على السيرفر عند إنهاء الرحلة (commissionFor)، فالرقم المعروض مطابق للمديونية
+  // على السيرفر عند إنهاء الرحلة (commissionFor)، فالرقم المعروض مطابق للمديونية.
+  // توصيل المطاعم من غير عمولة أصلاً، فمبيدخلش هنا.
   const walletCommission = walletCompleted.reduce((s, r) => s + commissionFor(r.fare, state.admin.rideCommissionRate), 0)
   const walletNet = Math.round((walletEarnings - walletCommission) * 100) / 100
-  const walletShown = walletFilter === 'completed' ? walletCompleted : walletFilter === 'cancelled' ? walletCancelled : walletMyRides
+  // (v60) سجل الفترة الموحّد — مشاوير + توصيل مطاعم، الأحدث أولاً.
+  // فلتر «مكتملة» بيجيب المشاوير المكتملة + كل التوصيلات (المُسلَّمة)؛
+  // «ملغاة» مشاوير ملغاة بس (التوصيل الملغي مبيظهرش — مفيهوش مكسب).
+  type WalletEntry = { kind: 'ride'; time: number; ride: Ride } | { kind: 'delivery'; time: number; order: RestaurantOrder }
+  const walletEntries: WalletEntry[] = [
+    ...walletMyRides.map((r): WalletEntry => ({ kind: 'ride', time: walletRideTime(r), ride: r })),
+    ...walletMyDeliveries.map((o): WalletEntry => ({ kind: 'delivery', time: walletDeliveryTime(o), order: o })),
+  ].sort((a, b) => b.time - a.time)
+  const walletShownEntries = walletFilter === 'completed'
+    ? walletEntries.filter((e) => e.kind === 'delivery' || e.ride.status === 'completed')
+    : walletFilter === 'cancelled'
+      ? walletEntries.filter((e) => e.kind === 'ride' && e.ride.status === 'cancelled')
+      : walletEntries
 
   // (v49) نسبة العمولة المعروضة من إعدادات الأدمن المخزنة (settings/admin)
   // مش رقم ثابت — المال نفسه كان بيتحسب بيها أصلاً (commissionFor)، بس
@@ -7399,24 +7529,35 @@ export default function App() {
       <PhotoPicker onPick={setPayShot} label="اختار صورة التحويل" />
       <p>صورة التحويل بتتضغط تلقائياً قبل الإرسال (الحد حوالي 250 كيلوبايت).</p>
       <button className="btn" disabled={payBusy} onClick={submitPayment}>{payBusy ? 'بيتبعت…' : 'ابعت طلب التحويل + صورة التحويل'}</button>
-      <div className="kh-sec-head"><h3>رحلات الفترة ({walletMyRides.length})</h3></div>
+      <div className="kh-sec-head"><h3>رحلات الفترة ({walletEntries.length})</h3></div>
       <div className="row">
-        <button className={walletFilter === 'all' ? 'btn small' : 'btn small soft'} onClick={() => setWalletFilter('all')}>الكل ({walletMyRides.length})</button>
-        <button className={walletFilter === 'completed' ? 'btn small' : 'btn small soft'} onClick={() => setWalletFilter('completed')}>مكتملة ({walletCompleted.length})</button>
+        <button className={walletFilter === 'all' ? 'btn small' : 'btn small soft'} onClick={() => setWalletFilter('all')}>الكل ({walletEntries.length})</button>
+        <button className={walletFilter === 'completed' ? 'btn small' : 'btn small soft'} onClick={() => setWalletFilter('completed')}>مكتملة ({walletCompleted.length + walletMyDeliveries.length})</button>
         <button className={walletFilter === 'cancelled' ? 'btn small' : 'btn small soft'} onClick={() => setWalletFilter('cancelled')}>ملغاة ({walletCancelled.length})</button>
       </div>
-      {walletShown.length === 0 && <p className="muted">مفيش رحلات في الفترة دي.</p>}
-      {walletShown.map((r) => (
-        <div key={r.orderNo} className="kh-order-card">
-          <span className={`kh-ord-ic${r.status === 'completed' ? ' green' : ' red'}`}>{r.status === 'completed' ? '✅' : '❌'}</span>
+      {walletShownEntries.length === 0 && <p className="muted">مفيش رحلات في الفترة دي.</p>}
+      {walletShownEntries.map((e) => e.kind === 'delivery' ? (
+        <div key={`del-${e.order.id}`} className="kh-order-card">
+          <span className="kh-ord-ic green">🍽️</span>
           <div className="kh-ord-info">
-            <div className="kh-ord-top"><b>{r.orderNo}</b><span className="kh-ord-price">{r.status === 'completed' ? money(r.fare) : '0 ج.م'}</span></div>
-            <span className={`kh-status${r.status === 'completed' ? ' green' : ' red'}`}>{r.status === 'completed' ? 'مكتملة ✅' : 'ملغاة ❌'}</span>
-            <div className="muted">{fmtDate(walletRideTime(r))} {fmtTime(walletRideTime(r))}</div>
-            <div className="muted">من: {r.pickup.label} — إلى: {r.destination.label}</div>
-            {r.status === 'completed'
-              ? <div className="muted">العمولة: {money(commissionFor(r.fare, state.admin.rideCommissionRate))}</div>
-              : <div className="muted">{r.cancelledBy === 'passenger' ? 'العميل' : 'أنت'} لغيتها{r.cancelReason ? ` — السبب: ${r.cancelReason}` : ''}</div>}
+            <div className="kh-ord-top"><b>#{orderDisplayNo(e.order)} — {e.order.restaurantName}</b><span className="kh-ord-price">{money(e.order.deliveryFee)}</span></div>
+            <span className="kh-status green">توصيل مطعم ✅</span>
+            <div className="muted">{fmtDate(walletDeliveryTime(e.order))} {fmtTime(walletDeliveryTime(e.order))}</div>
+            <div className="muted">إلى: {cleanAddressLabel(e.order.address)}</div>
+            <div className="muted">أجرتك (التوصيل): {money(e.order.deliveryFee)} — من غير عمولة</div>
+          </div>
+        </div>
+      ) : (
+        <div key={`ride-${e.ride.orderNo}`} className="kh-order-card">
+          <span className={`kh-ord-ic${e.ride.status === 'completed' ? ' green' : ' red'}`}>{e.ride.status === 'completed' ? '✅' : '❌'}</span>
+          <div className="kh-ord-info">
+            <div className="kh-ord-top"><b>{e.ride.orderNo}</b><span className="kh-ord-price">{e.ride.status === 'completed' ? money(e.ride.fare) : '0 ج.م'}</span></div>
+            <span className={`kh-status${e.ride.status === 'completed' ? ' green' : ' red'}`}>{e.ride.status === 'completed' ? 'مكتملة ✅' : 'ملغاة ❌'}</span>
+            <div className="muted">{fmtDate(walletRideTime(e.ride))} {fmtTime(walletRideTime(e.ride))}</div>
+            <div className="muted">من: {e.ride.pickup.label} — إلى: {e.ride.destination.label}</div>
+            {e.ride.status === 'completed'
+              ? <div className="muted">العمولة: {money(commissionFor(e.ride.fare, state.admin.rideCommissionRate))}</div>
+              : <div className="muted">{e.ride.cancelledBy === 'passenger' ? 'العميل' : 'أنت'} لغيتها{e.ride.cancelReason ? ` — السبب: ${e.ride.cancelReason}` : ''}</div>}
           </div>
         </div>
       ))}
@@ -8780,7 +8921,8 @@ export default function App() {
     if (!ns || adminOrderBusy) return
     setAdminOrderBusy(o.id)
     try {
-      await updateRestaurantOrder(o.id, { status: ns })
+      // (v60) ختم وقت التسليم — عشان محفظة الكابتن تحسب التوصيل في فترته الصح.
+      await updateRestaurantOrder(o.id, ns === 'delivered' ? { status: ns, deliveredAt: Date.now() } : { status: ns })
       showNotice(`طلب #${displayNoFor(o.orderNo, o.id)} بقى «${RESTAURANT_ORDER_LABELS[ns]}» ✅`)
     } finally {
       setAdminOrderBusy(null)
@@ -8796,7 +8938,8 @@ export default function App() {
       showNotice('الطلب لسه متسندش لكابتن — عيّن كابتن الأول قبل الاستلام.')
       return
     }
-    await updateRestaurantOrder(o.id, { status: ns })
+    // (v60) ختم وقت التسليم — عشان محفظة الكابتن تحسب التوصيل في فترته الصح.
+    await updateRestaurantOrder(o.id, ns === 'delivered' ? { status: ns, deliveredAt: Date.now() } : { status: ns })
     showNotice(`طلب #${displayNoFor(o.orderNo, o.id)} بقى «${RESTAURANT_ORDER_LABELS[ns]}» ✅`)
   }
 
@@ -9789,6 +9932,32 @@ export default function App() {
     </div>
   ) : null
 
+  // (v60) نافذة «هل سلمت الطلب؟» — بعد 3 دقايق من الوصول التلقائي لطلب
+  // مستلم ولسه ما اتسلّمش. «أه تم التسليم» هي نفسها التأكيد (من غير
+  // شيت تأكيد تاني) وبتعدّي من نقطة الخنق deliverRestaurantOrder
+  // (بوابة الـ 200 متر زي ما هي). «كلم الدعم» بيفتح شات الدعم الحي
+  // مباشرة (نفس نمط v54 — العلامة قبل تبديل الدور عشان الإفكت
+  // ميصفّرش القايمة). النافذة بتظهر مرة واحدة بس لكل طلب، وبتختفي
+  // لوحدها لو الطلب اتسلّم أو اتلغى (الشرط هنا بيقرا الحالة الحية).
+  const deliveredPromptOrder = deliveredPromptOrderId
+    ? state.restaurantOrders.find((o) => o.id === deliveredPromptOrderId && o.status === 'picked_up' && o.driverCode === myDriverCode) ?? null
+    : null
+  const deliveredPromptModal = deliveredPromptOrder ? (
+    <div className="kh-sheet-overlay" onClick={() => setDeliveredPromptOrderId(null)}>
+      <div className="kh-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="kh-sheet-head">
+          <button type="button" className="kh-sheet-close" onClick={() => setDeliveredPromptOrderId(null)} aria-label="إغلاق">✕</button>
+          <h3>هل سلمت الطلب؟</h3>
+          <p>وصلت لعنوان العميل من 3 دقايق — سلّمت طلب #{orderDisplayNo(deliveredPromptOrder)} من {deliveredPromptOrder.restaurantName}؟</p>
+        </div>
+        <div className="kh-sheet-foot">
+          <button className="btn big" disabled={deliveredBusyId === deliveredPromptOrder.id} onClick={() => void (async () => { const ok = await deliverRestaurantOrder(deliveredPromptOrder); if (ok) setDeliveredPromptOrderId(null) })()}>{deliveredBusyId === deliveredPromptOrder.id ? 'بيتسلّم…' : 'أه تم التسليم ✅'}</button>
+          <button className="btn big soft" onClick={() => { setDeliveredPromptOrderId(null); supportMenuPresetRef.current = true; setSupportMenu({ view: 'chat' }); setRole('support') }}>كلم الدعم 🎧</button>
+        </div>
+      </div>
+    </div>
+  ) : null
+
   return (
     <div className="app" dir="rtl">
       {appRole === 'passenger' && role !== 'passenger' && passengerHeader}
@@ -9809,6 +9978,7 @@ export default function App() {
       {updateModal}
       {launchGateModal}
       {confirmSheetModal}
+      {deliveredPromptModal}
       {/* (v35) موظف الدعم بيتصفح كعميل — شريط الرجوع للكونسول فوق كل حاجة */}
       {/* (v38) الشريط الأصفر بيظهر بس لما الدور الحالي عميل فعلاً —
           قبل كده كان بيظهر حتى في شاشة السواق، فكان بيكذب. */}

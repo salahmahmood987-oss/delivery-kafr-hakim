@@ -362,6 +362,10 @@ export interface RestaurantOrder {
   returnRequestedBy?: string | null
   returnedAt?: number | null
   returnConfirmedBy?: string | null
+  /** (v60) وقت التسليم — بتتختم لما الطلب يبقى delivered، عشان محفظة
+   *  الكابتن تحسب التوصيل في فترته الصح (اليوم/الأسبوع/الشهر).
+   *  الطلبات المُسلَّمة قبل v60 مفيهاش الحقل — بتقع لوقت الطلب. */
+  deliveredAt?: number | null
   createdAt: number
 }
 

@@ -1241,6 +1241,8 @@ function normalizeRestaurantOrder(id: string, data: Record<string, unknown>): Re
     returnRequestedBy: d.returnRequestedBy ?? null,
     returnedAt: d.returnedAt ?? null,
     returnConfirmedBy: d.returnConfirmedBy ?? null,
+    // (v60) وقت التسليم — طلبات قبل v60 مفيهاش الحقل (null).
+    deliveredAt: d.deliveredAt ?? null,
     createdAt: d.createdAt ?? Date.now(),
   }
 }
