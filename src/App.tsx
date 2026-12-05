@@ -979,6 +979,8 @@ export default function App() {
   const [supportActionBusy, setSupportActionBusy] = useState(false)
   // (v45) زرار «رجّعت الطلب» — مشغول أثناء تأكيد الإرجاع.
   const [returnConfirmBusy, setReturnConfirmBusy] = useState<string | null>(null)
+  // (v52) حارس دبل-تاب لزرار «تأكيد الاستلام» — شوف confirmPickupOrder تحت.
+  const [pickupBusyId, setPickupBusyId] = useState<string | null>(null)
   // (v34) حارس أزرار إدارة السواقين — الكود اللي بيتعدّل دلوقتي؛
   // الزرار بيتقفل لحد ما الحفظ يخلص.
   const [adminDriverBusy, setAdminDriverBusy] = useState<string | null>(null)
@@ -1119,6 +1121,9 @@ export default function App() {
   const [adminUserFilter, setAdminUserFilter] = useState<'all' | 'new' | 'old'>('all')
   const [adminUserSearch, setAdminUserSearch] = useState('')
   const [notice, setNotice] = useState('')
+  // (v52) مؤقّت التنبيه الحالي — لازم يتلغي قبل أي تنبيه جديد، وإلا
+  // مؤقّت قديم بيمسح التنبيه الجديد (شوف showNotice تحت).
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   // بوابة الإطلاق (v44): الخدمة لسه ما اشتغلتش — بنجمع 100 كابتن الأول
   const [launch, setLaunch] = useState<LaunchSettings>({ launched: false, driversTarget: 100 })
   const [launchGate, setLaunchGate] = useState(false)
@@ -2192,8 +2197,14 @@ export default function App() {
   }
 
   function showNotice(msg: string) {
+    // (v52) إلغاء مؤقّت التنبيه السابق قبل أي تنبيه جديد — من غيره
+    // المؤقّت القديم (5 ثواني من التنبيه اللي قبله) كان بيمسح التنبيه
+    // الجديد فوراً: في كونسول الدعم زر «اتوصلت ✅» بعد زرارين ورا
+    // بعض («جاهز» ثم «استلم») كان بيغيّر الحالة من غير ما يبان أي
+    // تنبيه، والتنبيهات اللي ورا بعض كلها كانت بتتقصّر.
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current)
     setNotice(msg)
-    setTimeout(() => setNotice(''), 5000)
+    noticeTimerRef.current = setTimeout(() => setNotice(''), 5000)
   }
 
   // ---- GPS: موقعي الحالي ----
@@ -4381,6 +4392,19 @@ export default function App() {
    *  قبل كده الرئيسية مكنتش بتعرض العنوان المحفوظ ولا فيه طريقة
    *  تغيّره من هناك، فالمطاعم كانت بتختفي من غير ما العميل يعرف ليه. */
   const savedAddressBar = () => {
+    // (v52) قبل أول مزامنة للعميل متعرضش العنوان القديم المخزّن محلياً
+    // لحظياً — رسالة تحميل بس لحد ما السيرفر يرد (في الوضع التجريبي
+    // passengerSynced بيبقى true فوراً فمفيش أي تأثير هناك).
+    if (!passengerSynced) {
+      return (
+        <div className="kh-addr-card empty">
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <b>📍 عنوان التوصيل</b>
+            <div className="muted">جارٍ تحميل عنوانك…</div>
+          </div>
+        </div>
+      )
+    }
     const saved = state.passenger?.savedAddress
     if (!saved) {
       // (v40) الوجهة المتحددة هي عنوان التوصيل — الكارت ميقولش
@@ -4600,7 +4624,7 @@ export default function App() {
         {driverOrderMoneyBox(o, stage === 'claimable' ? 'full' : stage)}
         <div className="muted">الدفع: كاش عند الاستلام 💵</div>
         {stage === 'assigned' && o.status === 'ready' && (
-          <button className="kh-black-btn" onClick={() => void updateRestaurantOrder(o.id, { status: 'picked_up' })}>تأكيد الاستلام</button>
+          <button className="kh-black-btn" disabled={pickupBusyId === o.id} onClick={() => void confirmPickupOrder(o)}>{pickupBusyId === o.id ? 'بيتأكد…' : 'تأكيد الاستلام'}</button>
         )}
         {stage === 'pickedUp' && (
           <>
@@ -4617,6 +4641,30 @@ export default function App() {
         )}
       </div>
     )
+  }
+
+  /** (v52) «تأكيد الاستلام» — تحديث محلي فوري بعد الكتابة، نفس نمط
+   *  كارت الإرجاع في v46: البطاقة بتقلب لحالة «الكابتن استلمه 📦»
+   *  في نفس اللحظة من غير ما تستنى صدى الاشتراك. قبل كده الزر كان
+   *  بيكتب على السيرفر بس، فالبطاقة كانت بتفضل «جاهز» والزر ظاهر
+   *  حتى بعد ما السيرفر بقى picked_up (الطلب بيخرج من اشتراك
+   *  الحالات الجاهزة، ولو اشتراك driverCode لسه متعملش مفيش صدى
+   *  يرجّع التحديث). حارس دبل-تاب: الضغطة التانية no-op. */
+  async function confirmPickupOrder(o: RestaurantOrder) {
+    if (pickupBusyId) return
+    if (o.status !== 'ready') return
+    setPickupBusyId(o.id)
+    try {
+      await updateRestaurantOrder(o.id, { status: 'picked_up' })
+      setState((s) => ({
+        ...s,
+        restaurantOrders: s.restaurantOrders.map((x) =>
+          x.id === o.id ? { ...x, status: 'picked_up' as RestaurantOrderStatus } : x,
+        ),
+      }))
+    } finally {
+      setPickupBusyId(null)
+    }
   }
 
   /** (v45) تأكيد الإرجاع — الكابتن سلّم الأكل للمطعم واستلم تمنه كاش. */
@@ -5758,14 +5806,17 @@ export default function App() {
       // (v19) الكابتن بيشوف كل الطلبات اللي لسه ممكن تتحجز (من الإنشاء للجاهز)
       // عشان الإسناد التلقائي يشوف الطلب أول ما يتخلق — مش الجاهز بس.
       unsubs.push(subscribeRestaurantOrders(mergeOrders, [where('status', 'in', ['new', 'confirmed', 'preparing', 'ready'])]))
-      const me = stateRef.current.driver
-      if (me.phone && driverCodeIsCurrent(me)) {
-        unsubs.push(subscribeRestaurantOrders(mergeOrders, [where('driverCode', '==', me.code)]))
+      // (v52) اشتراك طلباتي المسندة — الكود بقى في الاعتماديات تحت:
+      // لو ملف الكابتن لسه محمّلش لما الإفكت اشتغل أول مرة، الاشتراك
+      // ده مكانش بيتعمل أصلاً، فطلب picked_up كان بيختفي من اشتراك
+      // الحالات وملوش صدى يرجّع التحديث، والبطاقة بتفضل «جاهز».
+      if (myDriverCode) {
+        unsubs.push(subscribeRestaurantOrders(mergeOrders, [where('driverCode', '==', myDriverCode)]))
       }
     }
     return () => unsubs.forEach((u) => u())
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [firebaseEnabled, isAdmin, isSupport, appRole, passengerPhone, myRestaurants.map((r) => r.id).join(','), ordersRefreshKey])
+  }, [firebaseEnabled, isAdmin, isSupport, appRole, passengerPhone, myRestaurants.map((r) => r.id).join(','), ordersRefreshKey, myDriverCode])
 
   // (v35) إعادة قراءة فورية عند دخول تبويب بيعتمد على بيانات بتتغير من
   // طرف تاني — الاشتراك الحي بيتأخر أحياناً على اتصال بطيء، فدخول
