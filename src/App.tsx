@@ -7535,7 +7535,7 @@ export default function App() {
             <div className="box">
               <div className="row">
                 <b>{ticketTitleText(supportOpenTicket)}</b>
-                <button className="btn small soft" onClick={() => { setSupportTicketId(null); setSupportOrderSel(null) }}>✕ قفل البلاغ</button>
+                <button className="btn small soft" onClick={() => { setSupportTicketId(null); setSupportOrderSel(null) }}>رجوع للتذاكر ←</button>
               </div>
               <p className="muted">
                 {supportOpenTicket.reporterRole === 'driver' ? `${driverVehicleIcon(supportOpenTicket.reporterPhone)}` : '👤 راكب'} — <a className="phone-chip" href={`tel:${supportOpenTicket.reporterPhone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {supportOpenTicket.reporterPhone}</a>
@@ -8091,7 +8091,7 @@ export default function App() {
         const live = o.status !== 'cancelled' && o.status !== 'delivered'
         return (
         <div key={o.id} className="ride" onClick={(e) => { if ((e.target as HTMLElement).closest('a,button')) return; setExpandedAdminOrderId(expanded ? null : o.id) }} style={{ cursor: 'pointer' }}>
-          <b>طلب #{displayNoFor(o.orderNo, o.id)}</b> — {o.restaurantName} — {RESTAURANT_ORDER_LABELS[o.status]} — {displayCustomerName(o)} (<span dir="ltr">{o.customerPhone}</span>) — {money(o.foodTotal - (o.discountEgp ?? 0) + o.deliveryFee)} (كاش){(o.discountEgp ?? 0) > 0 ? ` — خصم ${money(o.discountEgp ?? 0)} (كود ${o.promoCode})` : ''} — عمولة: {money(o.commission)}
+          <b>طلب #{displayNoFor(o.orderNo, o.id)}</b> — {o.restaurantName} — {RESTAURANT_ORDER_LABELS[o.status]} — {displayCustomerName(o)} (<span dir="ltr">{o.customerPhone}</span>) — {money(o.foodTotal - (o.discountEgp ?? 0) + o.deliveryFee)} (كاش){(o.discountEgp ?? 0) > 0 ? ` — خصم ${money(o.discountEgp ?? 0)} (كود ${o.promoCode})` : ''}{o.status === 'delivered' ? ` — عمولة: ${money(o.commission)}` : o.status === 'cancelled' ? ' — من غير عمولة' : ''}
           {/* (v41) سطر الكابتن مينفعش يظهر «كابتن — —» — نفس قاعدة
               تفاصيل الطلب: اسم بيقع لـ «كابتن-XXXX» + كود مشتق من
               التليفون، ولو مفيش كابتن أصلاً بيتكتب كده صراحةً. */}
