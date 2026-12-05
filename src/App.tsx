@@ -681,6 +681,12 @@ export default function App() {
   // القايمة دي — قبل كده رقم الدعم كان بيفتح شاشة العميل لحظة وبعدين
   // يقلب للكونسول لما الأرقام توصل.
   const [supportPhonesReady, setSupportPhonesReady] = useState(false)
+  // (v62) حارسان لشاشة «جارٍ تحميل حسابك…»: القايمة اتحمّلت مرة في
+  // الجلسة دي؟ والمؤقّت الاحتياطي اتظبط؟ — من غيرهما كل إعادة تشغيل
+  // للتأثير (تغيير هوية verifiedPhones بعد تحقق الـ GPS ~10 ثواني)
+  // كانت بتصفّر الجاهزية والمؤقّت من جديد، فالشاشة بتعلق ~15 ثانية.
+  const supportPhonesLoadedRef = useRef(false)
+  const supportFallbackTimerRef = useRef<number | null>(null)
   // (v34) شيت تأكيد جوّه التطبيق بدل confirm() الأصلية — الأصلية
   // بتتقفل لوحدها في المتصفحات الآلية وأي WebView بيكتمها، فالزرار
   // كان بيموت بصمت (زرار «غيّر المركبة» في الأدمن مثالاً). askConfirm
@@ -1447,7 +1453,23 @@ export default function App() {
   // ---- رنين التنبيه للكابتن عند وصول طلب جديد ----
   const audioCtxRef = useRef<AudioContext | null>(null)
   const seenSearchingRef = useRef<Set<string>>(new Set())
-  const seenCancelledRef = useRef<Set<string>>(new Set())
+  // (v62) إشعارات إلغاء الرحلات اللي اتشافت — بتتحفظ على الجهاز: من
+  // غيرها الإشعار بيرجع مع كل تحميل صفحة (الـ ref بيتصفّر) رغم إغلاقه
+  // بـ«تمام» (#10007 كان بيطلع مع كل فتحة).
+  const SEEN_CANCELLED_KEY = 'otlobna-seen-cancelled-rides'
+  const loadSeenCancelled = (): Set<string> => {
+    try {
+      const raw = localStorage.getItem(SEEN_CANCELLED_KEY)
+      const arr = raw ? (JSON.parse(raw) as string[]) : []
+      return new Set(Array.isArray(arr) ? arr : [])
+    } catch {
+      return new Set()
+    }
+  }
+  const saveSeenCancelled = (s: Set<string>) => {
+    try { localStorage.setItem(SEEN_CANCELLED_KEY, JSON.stringify([...s].slice(-60))) } catch { /* تجاهل */ }
+  }
+  const seenCancelledRef = useRef<Set<string>>(loadSeenCancelled())
   const firstCancelledRef = useRef(true)
   const firstRidesRef = useRef(true)
   // (v19) الإسناد التلقائي لطلبات المطاعم — طلبات اتحاول إسنادها وفشل
@@ -1714,18 +1736,28 @@ export default function App() {
       setSupportPhonesReady(true)
       return undefined
     }
-    setSupportPhonesReady(false)
+    // (v62) التصفير بيحصل أول مرة بس في الجلسة: لو القايمة وصلت
+    // قبل كده، إعادة تشغيل التأثير (تغيير هوية verifiedPhones بعد
+    // تحقق الـ GPS) مبتعلّقش الشاشة من جديد. والاعتماديات أرقام
+    // فعلية مش الكائن كله — تغيير الهوية من غير تغيير الرقم مبيعِدش
+    // تشغيل التأثير أصلاً.
+    if (!supportPhonesLoadedRef.current) setSupportPhonesReady(false)
     const unsub = subscribeSupportPhones((phones) => {
+      supportPhonesLoadedRef.current = true
       setSupportPhones(phones)
       setSupportPhonesReady(true)
     })
     // (v36) لو قراءة القايمة فشلت (نت/صلاحيات)، الاشتراك مبيندهش أبداً —
     // بعد 6 ثواني بنكمل من غيرها بدل ما التطبيق يفضل معلّق على شاشة
     // تحميل (قراءة فاشلة مينفعش تبقى بوابة مقفولة).
-    const t = setTimeout(() => setSupportPhonesReady(true), 6000)
-    return () => { clearTimeout(t); unsub() }
+    // (v62) المؤقّت مرة واحدة في الجلسة — إعادة تشغيل التأثير
+    // مبتعيدش العدّ من الأول، فأقصى انتظار 6 ثواني مش 15.
+    if (supportFallbackTimerRef.current === null) {
+      supportFallbackTimerRef.current = window.setTimeout(() => setSupportPhonesReady(true), 6000)
+    }
+    return () => { unsub() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [firebaseEnabled, appRole, verifiedPhones])
+  }, [firebaseEnabled, appRole, verifiedPhones?.passenger, verifiedPhones?.driver])
   // (v25) مزامنة حية لبلاغات الدعم — لموظف الدعم والإدارة بس: أي بلاغ
   // جديد يظهر فوراً في كونسول الدعم.
   useEffect(() => {
@@ -1953,6 +1985,10 @@ export default function App() {
   }, [])
   // رنين عند طلب جديد والكابتن فاتح التطبيق
   useEffect(() => {
+    // (v62) لسه الرحلات موصلتش من السيرفر — متسلّحش كبت أول تحميل
+    // على قايمة فاضية، وإلا أول مزامنة حقيقية بتعتبر كل اللي موجود
+    // «جديد» وبترنّ/بتنبّه عليه مع كل تحميل صفحة.
+    if (state.rides.length === 0) return
     const searching = state.rides.filter((r) => r.status === 'searching')
     const prev = seenSearchingRef.current
     const fresh = searching.filter((r) => !prev.has(r.orderNo))
@@ -1972,6 +2008,9 @@ export default function App() {
     // لسه قايمة المطاعم محملتش — متعتبرش ده أول تحميل، عشان الطلبات
     // اللي موجودة أصلاً مترنّش أول ما المطاعم تتحمل.
     if (state.restaurants.length === 0) return
+    // (v62) نفس حارس الرحلات: لسه الطلبات موصلتش — متسلّحش الكبت
+    // على قايمة فاضية، وإلا أول مزامنة بتعتبر الطلبات القديمة جديدة.
+    if (state.restaurantOrders.length === 0) return
     const myPhone = toE164Phone(state.passenger?.phone ?? state.driver.phone ?? '') ?? null
     const myIds = myPhone
       ? new Set(state.restaurants.filter((r) => toE164Phone(r.ownerPhone) === myPhone).map((r) => r.id))
@@ -1993,9 +2032,16 @@ export default function App() {
   }, [state.restaurantOrders, state.restaurants, role])
   // تنبيه لما الطرف التاني يلغي رحلة — العميل يعرف إن الكابتن لغى (والعكس) مع السبب
   useEffect(() => {
+    // (v62) لسه الرحلات موصلتش من السيرفر — متسلّحش كبت أول تحميل
+    // على قايمة فاضية، وإلا أول مزامنة حقيقية بتعتبر كل الملغى
+    // القديم «جديد» وبتطلّع إشعاره مع كل تحميل صفحة (#10007).
+    if (state.rides.length === 0) return
     const cancelled = state.rides.filter((r) => r.status === 'cancelled')
     const fresh = cancelled.filter((r) => !seenCancelledRef.current.has(r.orderNo))
     seenCancelledRef.current = new Set(cancelled.map((r) => r.orderNo))
+    // (v62) الإشعار الملغي ميرجعش بعد إغلاقه — اللي اتشاف بيتحفظ
+    // على الجهاز، مش في الذاكرة بس.
+    saveSeenCancelled(seenCancelledRef.current)
     if (firstCancelledRef.current) {
       firstCancelledRef.current = false
       return
@@ -4340,9 +4386,15 @@ export default function App() {
   const ticketDetailFallback = (t: SupportTicket): string => {
     if (t.detail && t.detail.trim()) return t.detail
     const chat = state.supportChats.find((c) => c.phone === t.reporterPhone)
-    const note = chat?.messages?.find((m) => m.text.includes('بلاغ جديد') && m.text.includes(t.problemLabel))
+    // (v62) البلاغات المتكررة بنفس المشكلة (إلغاء طلب مثلاً) كانت
+    // بتجيب أول رسالة «بلاغ جديد» (الأقدم — #1021) بدل رسالة الطلب
+    // ده (#1032): ندور الأول على رسالة فيها رقم طلب البلاغ نفسه،
+    // ولو مفيش ناخد الأحدث مش الأقدم.
+    const orderNoStr = t.orderNo ? displayNoFor(t.orderNo, t.orderId ?? '') : ''
+    const notes = (chat?.messages ?? []).filter((m) => m.text.includes('بلاغ جديد') && m.text.includes(t.problemLabel))
+    const note = (orderNoStr ? notes.find((m) => m.text.includes(`#${orderNoStr}`)) : undefined) ?? notes[notes.length - 1]
     if (note) return cleanSupportMessageText(note.text, state.supportTickets)
-    const orderPart = t.orderKind ? ` — طلب #${displayNoFor(t.orderNo, t.orderId ?? '')}` : ''
+    const orderPart = t.orderKind ? ` — طلب #${orderNoStr}` : ''
     return `${t.problemLabel}${orderPart}`
   }
   /** (v40) حقائق الطلب تحت تفاصيل البلاغ في «تذاكري» — قراءة بس من

@@ -150,6 +150,11 @@ label { font-weight: 700; font-size: 14px; }
 /* (v59) زرار تبديل طبقة الخريطة (شوارع/قمر صناعي) — فوق يسار الخريطة
    تحت أزرار الزوم (الزوم ~66px + هامش 10px). */
 .kh-basemap-toggle { position: absolute; top: 84px; left: 10px; z-index: 600; background: #fff; color: #0f172a; border: none; border-radius: 999px; padding: 7px 12px; font-size: 13px; font-weight: 800; font-family: inherit; cursor: pointer; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.35); }
+/* (v62) سطر حقوق الخريطة ميفردش على الشاشة كلها — حتى لما المستخدم
+   يفتحه بنفسه من زر ⓘ، عرضه محدود فمبيغطيش على زرار الدعم 🎧
+   (شمال) ولا إعادة التمركز 🎯 (يمين). السطر نفسه بيبدأ مطوياً
+   (collapseAttribution في MapView.tsx). */
+.maplibregl-ctrl-attrib { max-width: min(72vw, 430px); }
 .footer { text-align: center; color: var(--muted); font-size: 13px; }
 .toktok-pin { background: transparent; border: none; }
 .lock-note { display: inline-flex; align-items: center; gap: 6px; background: #f1f5f9; border: 1px dashed #94a3b8; color: #475569; border-radius: 10px; padding: 6px 10px; font-size: 13px; font-weight: 700; }

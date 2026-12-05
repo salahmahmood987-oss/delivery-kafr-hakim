@@ -1,6 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import * as maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
+/** (v62) ملف عامل MapLibre — **السبب الجذري لعطل تحميل الخريطة في
+ *  v61**: Vite مبيصدرّهوش تلقائياً لأن MapLibre بيبني رابطه ديناميكياً
+ *  (`new URL(`./${name}`, import.meta.url)`) فالتحليل الستاتيكي
+ *  مبيشوفوش والملف مبيوصلش لـ dist إطلاقاً. رابط العامل كان بيرجع
+ *  index.html (SPA fallback، HTTP 200 بمحتوى HTML) فالعامل مبيشتغلش
+ *  وبلاطات الـ vector مبتتفكّش أبداً — فحدث `load` مبيتفعلش والحجاب
+ *  الأبيض بيفضل للأبد (رغم إن الستايل والـ raster بيحمّلوا).
+ *  الحل: استيراد العامل بـ `?url` عشان Vite يصدّره كأصل، وتثبيت
+ *  رابطه بـ setWorkerUrl قبل إنشاء أي خريطة. */
+import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
+maplibregl.setWorkerUrl(maplibreWorkerUrl)
 import type { FeatureCollection } from 'geojson'
 import type { LatLng, VehicleType } from './types'
 import { DEFAULT_CENTER } from './geo'
@@ -305,6 +316,10 @@ export default function MapView({
    *  مصدر البلاطات ولا إعادة تصميم الخريطة. */
   const [tiles, setTiles] = useState<'loading' | 'ready' | 'failed'>('loading')
   const tilesLoadedRef = useRef(false)
+  /** (v62) هل الستايل اتحمّل فعلاً — حارس احتياطي الـ render: قبل
+   *  تحميل الستايل areTilesLoaded() بترجع true بالغلط (مفيش مصادر
+   *  لسه)، فالاحتياطي ميتفعلش غير بعد style.load. */
+  const styleLoadedRef = useRef(false)
   const tileRetryRef = useRef(0)
   const tileTimerRef = useRef<number | null>(null)
   /** (v59) طبقة الخريطة — شوارع (OpenFreeMap، الافتراضي) أو قمر صناعي
@@ -331,6 +346,16 @@ export default function MapView({
   /** (v61) الستايل الحالي حسب الطبقة المختارة. */
   const currentStyle = (): string | maplibregl.StyleSpecification =>
     basemapRef.current === 'satellite' ? SATELLITE_STYLE : STREET_STYLE_URL
+
+  /** (v62) سطر الحقوق يبدأ مطوياً — زر ⓘ صغير بس: MapLibre بيفتح
+   *  السطر كامل افتراضياً (compact-show) فعلى الموبايل بيلف على
+   *  سطرين/تلاتة وبيغطي على أزرار الخريطة (🎯/🧭 تحت يمين) زي ما
+   *  الفيديو وضّح في v60. إزالة الكلاس دي بتطويه، وزرار ⓘ بيفضل
+   *  يفتحه للي عايز يقراه. بتتنادى مع كل تحميل ستايل. */
+  const collapseAttribution = () => {
+    const map = mapRef.current
+    map?.getContainer().querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show')
+  }
 
   /** (v61) إعادة تحميل الستايل الحالي من جديد — بعد فشل بلاطات أو من
    *  زرار «إعادة تحميل الخريطة». setStyle بيشيل كل المصادر/الطبقات
@@ -462,6 +487,9 @@ export default function MapView({
       zoom: 14,
       pitch: DEFAULT_PITCH,
       maxZoom: 19,
+      // (v62) الحقوق مطوية افتراضياً (compact) — السطر الكامل مبيغطيش
+      // على أزرار الخريطة؛ التفاصيل في collapseAttribution.
+      attributionControl: { compact: true },
     })
     // زراري زوم بس (من غير بوصلة — شوف DEFAULT_PITCH) فوق يسار الخريطة،
     // وزرار تبديل الطبقة تحتهم (top: 84px في الـ CSS).
@@ -479,16 +507,28 @@ export default function MapView({
     // (v61) الطبقات المخصصة بتتضاف مع كل تحميل ستايل (فتح + تبديل
     // طبقة + إعادة تحميل بعد فشل) — وبيانات الخط والمناطق بتتطبق تاني.
     map.on('style.load', () => {
+      styleLoadedRef.current = true
       ensureCustomLayers()
       applyRouteData()
       applyHotZonesData()
+      collapseAttribution()
     })
     // الخريطة جاهزة لما الستايل وبلاطاته الأولى يتحملوا ('load')؛
     // 'idle' احتياطي لو 'load' اتأخر — المحاولة الفاشلة بتتحول لـ
     // «فشلت» بالمؤقت (10 ثواني) زي قبل كده بالظبط.
     map.on('load', markTilesReady)
+    map.on('load', collapseAttribution)
     map.on('idle', () => {
       if (!tilesLoadedRef.current && map.areTilesLoaded()) markTilesReady()
+    })
+    // (v62) احتياطي لو حدثا load/idle اتفاتوا (زي عطل v61): أول فريم
+    // يترسم بعد تحميل الستايل وكل البلاطات فيه جاهزة/فاشلة بيعتبر
+    // الخريطة جاهزة — من غيره أي خلل في أحداث التحميل كان بيسيب
+    // الحجاب الأبيض للأبد. الحارس styleLoadedRef بيمنع إيجابية
+    // كاذبة قبل تحميل الستايل (areTilesLoaded بتكون true بالغلط
+    // ولسه مفيش مصادر).
+    map.on('render', () => {
+      if (!tilesLoadedRef.current && styleLoadedRef.current && map.areTilesLoaded()) markTilesReady()
     })
     map.on('error', (e) => {
       // بلاطة فشلت — إعادة تحميل الستايل تلقائياً بعد ثانيتين (بحد
@@ -701,15 +741,25 @@ export default function MapView({
       >
         {basemap === 'satellite' ? '🗺️ شوارع' : '🛰️ قمر صناعي'}
       </button>
+      {/* (v62) طبقة حالة التحميل — **مش بتمنع اللمس أبداً**: في v61
+          الحجاب الأبيض (rgba .92 + inset 0) كان بيغطي الخريطة كلها
+          وبيمنع أي تفاعل معها لما كشف التحميل يفشل — فعطل واحد في
+          التحميل كان بيجمّد الخريطة والأزرار اللي عليها. دلوقتي:
+          - أثناء التحميل: سطر صغير بس (pointer-events: none) والخريطة
+            تحته شغالة عادي (تتكبّر وتتسحب وتتداس).
+          - عند الفشل فعلاً: كارت صغير في النص فيه رسالة الخطأ وزرار
+            إعادة المحاولة (هو بس اللي بيستقبل اللمس) وباقي الخريطة
+            شغالة حواليه. رسالة الخطأ كده بتظهر بس لو التحميل فشل
+            فعلاً، ومفيش حالة تحميل بتجمّد الشاشة تاني. */}
       {tiles !== 'ready' && (
-        <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8, background: 'rgba(248,250,252,.92)', borderRadius: 12, zIndex: 500, textAlign: 'center', padding: 12 }}>
+        <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8, zIndex: 500, textAlign: 'center', padding: 12, pointerEvents: 'none' }}>
           {tiles === 'loading' ? (
-            <span className="muted">🗺️ جارٍ تحميل الخريطة…</span>
+            <span className="muted" style={{ background: 'rgba(255,255,255,.88)', padding: '6px 12px', borderRadius: 999 }}>🗺️ جارٍ تحميل الخريطة…</span>
           ) : (
-            <>
+            <div style={{ pointerEvents: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, background: 'rgba(248,250,252,.95)', padding: 12, borderRadius: 12, boxShadow: '0 4px 16px rgba(15,23,42,.25)' }}>
               <span className="muted">الخريطة مش راضية تتحمل — تحقق من النت ودوس إعادة المحاولة 🔄</span>
               <button type="button" className="btn small" onClick={retryTiles}>إعادة تحميل الخريطة 🔄</button>
-            </>
+            </div>
           )}
         </div>
       )}
