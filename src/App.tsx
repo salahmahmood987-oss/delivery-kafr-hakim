@@ -875,6 +875,11 @@ export default function App() {
   const supportStatusPill = <span className="kh-pill">{browserOnline ? 'متصل' : 'غير متصل'}</span>
   // (v6) تبويبات لوحة الإدارة الفرعية على شبه الديمو
   const [adminTab, setAdminTab] = useState<'stats' | 'accounts' | 'add-store' | 'pricing' | 'stores' | 'more'>('stats')
+  // (v42) بوابة أدوات المطوّر بتتقيم مرة واحدة عند تحميل الصفحة —
+  // قبل كده كانت بتتقرا من الـ URL/localStorage مع كل رسمة، فأي
+  // تبويب تاني على نفس الدومين يغيّرها كان ممكن يقلّب الزرار في
+  // نص الجلسة. + فحص تاني جوه الـ handler نفسه (دفاع في العمق).
+  const [devTools] = useState(() => devToolsEnabled())
   // (v23) فترة لوحة إحصائيات الأدمن: اليوم / آخر 7 أيام / آخر 30 يوم / الكل
   const [statsPeriod, setStatsPeriod] = useState<'today' | '7d' | '30d' | 'all'>('today')
   // (v37) صفحة حسابات المطاعم الشهرية: الشهر المختار + المطعم اللي كشفه مفتوح.
@@ -993,6 +998,9 @@ export default function App() {
   const [newRestaurantPhotoFile, setNewRestaurantPhotoFile] = useState<File | null>(null)
   const [newMenuPhotoFile, setNewMenuPhotoFile] = useState<File | null>(null)
   const [search, setSearch] = useState('')
+  // (v42) بحث طلبات المطاعم في لوحة الإدارة — قبل كده القايمة مكنش
+  // فيها بحث أصلاً (بحث «المزيد» للمشاوير بس)، والأدمن كان بيقلّب.
+  const [adminOrdersSearch, setAdminOrdersSearch] = useState('')
   // قسم المستخدمين عند الأدمن: تبويب سواقين/عملاء + فلتر جدد/قدام/الكل + بحث
   const [adminUserTab, setAdminUserTab] = useState<'drivers' | 'passengers'>('drivers')
   const [adminUserFilter, setAdminUserFilter] = useState<'all' | 'new' | 'old'>('all')
@@ -4770,8 +4778,21 @@ export default function App() {
   // من العميل = 15 + 5×4 = 35 جنيه. لو المطعم لسه محددش موقعه أو العنوان
   // ملوش إحداثيات، بنرجع لأجرة التوصيل الافتراضية (fare) عشان الطلب
   // ميتعطلش أبداً. مشاوير الركاب (توكتوك/موتوسيكل) تفضل تفاوضية زي ما هي.
-  const restaurantLoc = selectedRestaurant && selectedRestaurant.lat != null && selectedRestaurant.lng != null
-    ? { lat: selectedRestaurant.lat, lng: selectedRestaurant.lng }
+  const selectedMenu = selectedRestaurant ? state.menuItems.filter((m) => m.restaurantId === selectedRestaurant.id && m.available) : []
+  // (v42) السلة بتاعة مطعم واحد بس — وبتفضل زي ما هي لو قفلت المنيو أو
+  // فتحت منيو مطعم تاني: اللي كان بيمسحها `setCart({})` عند كل فتحة
+  // منيو (restaurantRow) اتشال. cartItems من كل الأصناف (مش منيو
+  // المطعم المختار بس) عشان الشارة والدرج يفضلوا شايفين السلة حتى
+  // لو المطعم المختار اتغيّر — وخلط مطعمين في سلة واحدة ممنوع عند
+  // الإضافة نفسها (addCartItem)، فكل أصناف السلة من مطعم واحد دايماً.
+  const cartItems = state.menuItems.filter((m) => m.available && (cart[m.id] ?? 0) > 0).map((m) => ({ ...m, qty: cart[m.id] ?? 0 }))
+  const cartRestaurant = cartItems.length > 0 ? state.restaurants.find((r) => r.id === cartItems[0].restaurantId) ?? null : null
+  // (v42) مطعم الطلب = مطعم السلة لو فيه سلة، وإلا المطعم المختار —
+  // عشان الأجرة والإرسال يتبعوا السلة مش آخر منيو اتفتح، وإلا طلب
+  // من مطعم (أ) كان ممكن يتسجّل باسم مطعم (ب) لو اتفتح منيوه بعده.
+  const orderRestaurant = cartRestaurant ?? selectedRestaurant
+  const restaurantLoc = orderRestaurant && orderRestaurant.lat != null && orderRestaurant.lng != null
+    ? { lat: orderRestaurant.lat, lng: orderRestaurant.lng }
     : null
   // (v36) أجرة التوصيل للملخص بتتحسب من الوجهة الحالية أو العنوان المحفوظ
   // (مش من destination بس — لقطة تبويب «مطاعم» ممكن تبقى فاضية والعنوان
@@ -4785,8 +4806,6 @@ export default function App() {
     : 0
   const restaurantDeliveryFare = Math.max(FARE_MIN, Math.min(FARE_MAX, deliveryBaseFee + deliveryPerKm * restaurantDeliveryKm))
   const restaurantFee: number | null = restaurantFeeComputed ? restaurantDeliveryFare : null
-  const selectedMenu = selectedRestaurant ? state.menuItems.filter((m) => m.restaurantId === selectedRestaurant.id && m.available) : []
-  const cartItems = selectedMenu.filter((m) => (cart[m.id] ?? 0) > 0).map((m) => ({ ...m, qty: cart[m.id] ?? 0 }))
   const cartFoodTotal = cartItems.reduce((s, i) => s + i.price * i.qty, 0)
   // (v39) قيمة الخصم الحالية من السلة — بتتحدّث لو العميل غيّر
   // الأصناف بعد التطبيق؛ القيمة النهائية المؤكدة بتتحسب تاني جوه
@@ -4796,6 +4815,19 @@ export default function App() {
   const promoDiscountNow = promoApplied ? calcPromoDiscount(cartFoodTotal, promoApplied.discountPct, promoApplied.maxDiscountEgp) : 0
   // (v6) عدد الأصناف في السلة — الشارة اللي على زر السلة في الشريط العلوي
   const cartCount = cartItems.reduce((s, i) => s + i.qty, 0)
+  // (v42) إضافة صنف للسلة — السلة بتاعة مطعم واحد: لو السلة فيها أصناف
+  // من مطعم تاني وبتضيف من مطعم جديد، بنبدأ سلة جديدة وبننبّه العميل
+  // بدل ما الأصناف القديمة تختفي من غير ما يعرف. دي النقطة الوحيدة
+  // اللي السلة بتتفضّى فيها غير بعد نجاح الطلب.
+  const addCartItem = (m: MenuItem) => {
+    if (cartRestaurant && cartRestaurant.id !== m.restaurantId) {
+      const nextName = state.restaurants.find((r) => r.id === m.restaurantId)?.name ?? 'المطعم'
+      setCart({ [m.id]: 1 })
+      showNotice(`بدأنا سلة جديدة من ${nextName} — أصناف ${cartRestaurant.name} اتشالت من السلة.`)
+      return
+    }
+    setCart({ ...cart, [m.id]: (cart[m.id] ?? 0) + 1 })
+  }
 
   // مزامنة طلبات المطاعم — الأدمن يشوف الكل، العميل يشوف طلباته + طلبات
   // مطاعمه (لو صاحب مطعم)، وكابتن الموتوسيكل يشوف الجاهزة للتوصيل
@@ -4878,7 +4910,7 @@ export default function App() {
   }
 
   function openFoodAddressStep() {
-    if (!state.passenger || !selectedRestaurant || cartItems.length === 0) return
+    if (!state.passenger || !orderRestaurant || cartItems.length === 0) return
     // (v36) شيت العنوان مبيتفتحش فوق المنيو/السلة — قبل كده الشيتين
     // كانوا بيتكدسوا فوق بعض (شيت عنوان فوق مودال منيو مفتوح).
     setMenuModalOpen(false)
@@ -4915,7 +4947,7 @@ export default function App() {
       showNotice('سجل برقم تليفونك الأول.')
       return
     }
-    if (!selectedRestaurant) {
+    if (!orderRestaurant) {
       showNotice('اختار مطعم الأول.')
       return
     }
@@ -4992,20 +5024,20 @@ export default function App() {
       ? { lat: state.passenger.savedAddress.lat, lng: state.passenger.savedAddress.lng }
       : null)
     : (foodAddrPin ? { lat: foodAddrPin.lat, lng: foodAddrPin.lng } : null)
-  const foodAddrFeeInfo = selectedRestaurant && foodAddrDest && selectedRestaurant.lat != null && selectedRestaurant.lng != null
-    ? calcDeliveryFee(deliveryBaseFee, deliveryPerKm, distanceKm({ lat: selectedRestaurant.lat, lng: selectedRestaurant.lng }, foodAddrDest))
+  const foodAddrFeeInfo = orderRestaurant && foodAddrDest && orderRestaurant.lat != null && orderRestaurant.lng != null
+    ? calcDeliveryFee(deliveryBaseFee, deliveryPerKm, distanceKm({ lat: orderRestaurant.lat, lng: orderRestaurant.lng }, foodAddrDest))
     : null
   const foodAddrFee = foodAddrFeeInfo ? foodAddrFeeInfo.fee : restaurantFee
 
   /** (v33) شيت خطوة العنوان في شيك-أوت المطعم — عنوان محفوظ أو جديد
    *  (دبوس على الخريطة + حقول يدوية)، والدبوس إجباري. */
-  const foodAddressSheet = foodAddrOpen && selectedRestaurant ? (
+  const foodAddressSheet = foodAddrOpen && orderRestaurant ? (
     <div className="kh-sheet-overlay" onClick={() => closeFoodAddressStep()}>
       <div className="kh-sheet" onClick={(e) => e.stopPropagation()}>
         <div className="kh-sheet-head">
           <button type="button" className="kh-sheet-close" onClick={() => closeFoodAddressStep()} aria-label="إغلاق">✕</button>
           <h3>📍 عنوان التوصيل</h3>
-          <p>{selectedRestaurant.name} — {foodAddrFee != null ? <>الإجمالي {money(cartFoodTotal + foodAddrFee)} (كاش 💵)</> : <>الأكل {money(cartFoodTotal)} + التوصيل حسب المسافة (كاش 💵)</>}</p>
+          <p>{orderRestaurant.name} — {foodAddrFee != null ? <>الإجمالي {money(cartFoodTotal + foodAddrFee)} (كاش 💵)</> : <>الأكل {money(cartFoodTotal)} + التوصيل حسب المسافة (كاش 💵)</>}</p>
           {foodAddrFeeInfo ? <p className="muted">🚚 التوصيل: {deliveryBaseFee} + {deliveryPerKm} × {foodAddrFeeInfo.km} كم = {money(foodAddrFeeInfo.fee)}</p> : <p className="muted">🚚 أجرة التوصيل هتتحسب من العنوان اللي هتختاره.</p>}
         </div>
         <div className="kh-sheet-body">
@@ -5137,7 +5169,7 @@ export default function App() {
         showNotice('سجل برقم تليفونك الأول.')
         return
       }
-      if (!selectedRestaurant) {
+      if (!orderRestaurant) {
         showNotice('اختار مطعم الأول.')
         return
       }
@@ -5173,8 +5205,8 @@ export default function App() {
       // (v34) أجرة التوصيل من العنوان الصريح اللي اتبعت للطلب (dest) —
       // مش من حالة `destination` اللي setState لسه محدثهاش: ده اللي
       // كان بيسجّل 40 بدل 135 (الدبوس 19 كم = 110 توصيل).
-      const feeInfo = selectedRestaurant.lat != null && selectedRestaurant.lng != null
-        ? calcDeliveryFee(deliveryBaseFee, deliveryPerKm, distanceKm({ lat: selectedRestaurant.lat, lng: selectedRestaurant.lng }, dest))
+      const feeInfo = orderRestaurant.lat != null && orderRestaurant.lng != null
+        ? calcDeliveryFee(deliveryBaseFee, deliveryPerKm, distanceKm({ lat: orderRestaurant.lat, lng: orderRestaurant.lng }, dest))
         : null
       const deliveryFee = feeInfo ? feeInfo.fee : fare
       // (v22) رقم طلب متسلسل من عدّاد مستقل — أول طلب 1001. المعرّف
@@ -5182,14 +5214,14 @@ export default function App() {
       const order: RestaurantOrder = {
         id: `RO-${Date.now()}`,
         orderNo,
-        restaurantId: selectedRestaurant.id,
-        restaurantName: selectedRestaurant.name,
+        restaurantId: orderRestaurant.id,
+        restaurantName: orderRestaurant.name,
         customerName: state.passenger.name,
         customerPhone: state.passenger.phone,
         items,
         foodTotal,
         deliveryFee,
-        commission: restaurantCommissionFor(foodTotal, selectedRestaurant.commissionRate),
+        commission: restaurantCommissionFor(foodTotal, orderRestaurant.commissionRate),
         address: dest.label,
         addressLat: dest.lat,
         addressLng: dest.lng,
@@ -5237,7 +5269,7 @@ export default function App() {
       // من غير أي تأكيد أو تتبع.
       setExpandedCustomerOrderId(order.id)
       setRole('myRequests')
-      showNotice(`طلبك من ${selectedRestaurant.name} اتبعت — الإجمالي ${money(foodTotal - (promoApplied ? promoDiscountNow : 0) + deliveryFee)} (الأكل ${money(foodTotal)}${promoApplied ? ` − خصم ${money(promoDiscountNow)}` : ''} + التوصيل ${money(deliveryFee)}) — الدفع كاش عند الاستلام 💵`)
+      showNotice(`طلبك من ${orderRestaurant.name} اتبعت — الإجمالي ${money(foodTotal - (promoApplied ? promoDiscountNow : 0) + deliveryFee)} (الأكل ${money(foodTotal)}${promoApplied ? ` − خصم ${money(promoDiscountNow)}` : ''} + التوصيل ${money(deliveryFee)}) — الدفع كاش عند الاستلام 💵`)
       try {
         if (promoApplied && state.passenger) {
           // (v39) الطلب بكود خصم — معاملة ذرّية واحدة بتفحص الكود من
@@ -5274,7 +5306,7 @@ export default function App() {
     const open = r.acceptingOrders !== false
     const fee = d != null ? calcDeliveryFee(deliveryBaseFee, deliveryPerKm, d).fee : null
     return (
-      <button key={r.id} type="button" className="kh-rest-card" onClick={() => { if (!open) { showNotice('المطعم مقفول مؤقتاً — جرّب مطعم تاني.'); return } setSelectedRestaurantId(r.id); setCart({}); setMenuModalOpen(true) }}>
+      <button key={r.id} type="button" className="kh-rest-card" onClick={() => { if (!open) { showNotice('المطعم مقفول مؤقتاً — جرّب مطعم تاني.'); return } setSelectedRestaurantId(r.id); setMenuModalOpen(true) }}>
         {r.photoUrl ? <img src={r.photoUrl} alt={r.name} className="kh-rest-thumb" /> : <span className="kh-rest-ic">{r.category === 'pharmacy' ? '💊' : r.category === 'grill' ? '🥩' : r.category === 'pizza' ? '🍕' : r.category === 'ful' ? '🧆' : '🍽️'}</span>}
         <span style={{ flex: 1, minWidth: 0 }}>
           <b>{r.name}</b>
@@ -5333,10 +5365,16 @@ export default function App() {
               <div className="kh-qty">
                 <button type="button" onClick={() => setCart({ ...cart, [m.id]: Math.max(0, (cart[m.id] ?? 0) - 1) })}>−</button>
                 <b>{cart[m.id] ?? 0}</b>
-                <button type="button" onClick={() => setCart({ ...cart, [m.id]: (cart[m.id] ?? 0) + 1 })}>+</button>
+                <button type="button" onClick={() => addCartItem(m)}>+</button>
               </div>
             </div>
           ))}
+          {/* (v42) السلة بتاعة مطعم تاني — بنوضّح للعميل إن اللي قدامه
+              في «طلبك» من المطعم التاني، وإن إضافة صنف من هنا بتبدأ
+              سلة جديدة (addCartItem) بدل ما السلة القديمة تختفي فجأة. */}
+          {cartRestaurant && selectedRestaurant && cartRestaurant.id !== selectedRestaurant.id && (
+            <p className="muted">🧺 السلة فيها أصناف من {cartRestaurant.name} — أضف صنف من هنا عشان تبدأ طلب جديد من {selectedRestaurant.name}، أو افتح السلة من الشريط العلوي عشان تكمل طلبك.</p>
+          )}
           {cartItems.length > 0 && (
             <div className="box">
               <h3>🧾 طلبك</h3>
@@ -5347,7 +5385,7 @@ export default function App() {
               {totalsCard(cartFoodTotal, restaurantFee, restaurantFeeComputed ? `التوصيل: ${deliveryBaseFee} + ${deliveryPerKm} × ${restaurantDeliveryKm} كم` : 'التوصيل: حسب المسافة — هتتحسب من عنوان التوصيل', promoDiscountNow)}
               {/* (v39) كود الخصم — لأول طلب مطعم */}
               {promoBox()}
-              {selectedRestaurant && (selectedRestaurant.lat == null || selectedRestaurant.lng == null) && (
+              {orderRestaurant && (orderRestaurant.lat == null || orderRestaurant.lng == null) && (
                 <p className="muted">المطعم لسه محددش موقعه على الخريطة — أجرة التوصيل الافتراضية لحد ما يحدده.</p>
               )}
               {/* (v26) كارت عنوان التوصيل بدل السطر الباهت + حقول الشقة/الدور */}
@@ -5371,7 +5409,7 @@ export default function App() {
         <div className="kh-sheet-head">
           <button type="button" className="kh-sheet-close" onClick={() => setCartOpen(false)} aria-label="إغلاق">✕</button>
           <h3>🧺 سلة مشترياتك</h3>
-          <p>{selectedRestaurant ? selectedRestaurant.name : 'لسه مخترتش مطعم'}</p>
+          <p>{orderRestaurant ? orderRestaurant.name : 'لسه مخترتش مطعم'}</p>
         </div>
         <div className="kh-sheet-body">
           {cartItems.length === 0 && <p className="muted">سلة التسوق فارغة — اختار أصناف من منيو أي مطعم.</p>}
@@ -5381,7 +5419,7 @@ export default function App() {
               <div className="kh-qty">
                 <button type="button" onClick={() => setCart({ ...cart, [i.id]: Math.max(0, (cart[i.id] ?? 0) - 1) })}>−</button>
                 <b>{i.qty}</b>
-                <button type="button" onClick={() => setCart({ ...cart, [i.id]: (cart[i.id] ?? 0) + 1 })}>+</button>
+                <button type="button" onClick={() => addCartItem(i)}>+</button>
               </div>
             </div>
           ))}
@@ -5661,8 +5699,10 @@ export default function App() {
             {orderApartmentLine(o) ? <div className="muted">{orderApartmentLine(o)}</div> : null}
             {/* (v41) سطر الكابتن مينفعش يظهر «كابتن — —» — نفس قاعدة
                 تفاصيل الطلب: اسم بيقع لـ «كابتن-XXXX» + كود مشتق من
-                التليفون، ورابط التليفون مبيظهرش فاضي لو الرقم مش موجود. */}
-            {(o.driverName || o.driverPhone || o.driverCode) ? <div className="muted">الكابتن: {displayDriverName({ name: o.driverName, phone: o.driverPhone })} ({displayDriverCode({ code: o.driverCode, phone: o.driverPhone })}) — {o.driverPhone ? <a className="phone-chip" href={`tel:${o.driverPhone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {o.driverPhone}</a> : '—'}</div> : null}
+                التليفون، ورابط التليفون مبيظهرش فاضي لو الرقم مش موجود.
+                (v42) والكارت المطوي نفسه بيقول «لسه متسندش لكابتن» لو
+                مفيش كابتن — قبل كده السطر كان بيختفي خالص ويسيب فراغ. */}
+            {(!o.driverName && !o.driverPhone && !o.driverCode) ? <div className="muted">الكابتن: لسه متسندش لكابتن</div> : <div className="muted">الكابتن: {displayDriverName({ name: o.driverName, phone: o.driverPhone })} ({displayDriverCode({ code: o.driverCode, phone: o.driverPhone })}) — {o.driverPhone ? <a className="phone-chip" href={`tel:${o.driverPhone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {o.driverPhone}</a> : '—'}</div>}
             <div className="muted">{expanded ? 'التفاصيل ⌃' : 'اضغط للتفاصيل ⌄'}</div>
             {expanded && (
               <div className="box" style={{ marginTop: 8 }} onClick={(e) => e.stopPropagation()}>
@@ -7537,6 +7577,17 @@ export default function App() {
     }
   }
 
+  // (v42) طلبات المطاعم بعد بحث الأدمن — نفس مطابقة بحث كونسول الدعم:
+  // رقم الطلب المعروض أو الخام أو الـ id أو تليفون العميل/الكابتن.
+  // «7551» بيلاقي الطلب القديم (رقمه من آخر 4 أرقام من الـ id)،
+  // و«01550000000» مبيطابقش حاجة. الفلترة قبل القصّ لـ 20 عشان
+  // نتيجة البحث متضيعش لو الطلب قديم.
+  const filteredAdminOrders = state.restaurantOrders.filter((o) => {
+    const q = adminOrdersSearch.trim()
+    if (!q) return true
+    return displayNoFor(o.orderNo, o.id).includes(q) || (o.orderNo ?? '').includes(q) || o.id.includes(q) || o.customerPhone.includes(q) || (o.driverPhone ?? '').includes(q)
+  })
+
   const adminView = (
     <div className="card kh-dark">
       <div className="kh-drv-head">
@@ -7861,8 +7912,10 @@ export default function App() {
         </div>
       ))}
       <h3><span className="icon-chip sm">🧾</span>طلبات المطاعم</h3>
+      <input placeholder="🔍 ابحث برقم الطلب أو رقم التليفون…" value={adminOrdersSearch} onChange={(e) => setAdminOrdersSearch(e.target.value)} />
       {state.restaurantOrders.length === 0 && <p>مفيش طلبات مطاعم لسه.</p>}
-      {[...state.restaurantOrders].sort((a, b) => b.createdAt - a.createdAt).slice(0, 20).map((o) => {
+      {state.restaurantOrders.length > 0 && filteredAdminOrders.length === 0 && <p className="muted">مفيش طلبات مطابقة للبحث.</p>}
+      {filteredAdminOrders.sort((a, b) => b.createdAt - a.createdAt).slice(0, 20).map((o) => {
         // (v34) كارت الأدمن بيتفتح لتفاصيل كاملة + إجراءات (تقديم حالة /
         // إلغاء) — قبل كده مكنش فيه أي زرار والضغط مكنش بيعمل حاجة،
         // والعنوان كان الـ id الداخلي RO-… بدل رقم الطلب.
@@ -8069,9 +8122,12 @@ export default function App() {
         </div>
       ))}
       {/* (v40) زرار مسح البيانات التجريبية مخفي من لوحة الاستخدام
-          اليومي — بيظهر بس للمطوّر (?dev=1 أو otlobna-dev=1). */}
-      {devToolsEnabled() && (
-      <button className="btn danger" onClick={() => void (async () => { const ok = await askConfirm({ title: 'مسح البيانات التجريبية؟', message: 'متأكد؟ هيمسح كل البيانات المحلية التجريبية.', confirmLabel: 'امسحها', danger: true }); if (ok) update(defaultState()) })()}><IconTrash /> مسح البيانات التجريبية</button>
+          اليومي — بيظهر بس للمطوّر (?dev=1 أو otlobna-dev=1).
+          (v42) البوابة بتتقيم مرة واحدة عند التحميل (devTools) +
+          فحص تاني جوه الـ handler — الزرار مينفعش يظهر ولا يتنفذ
+          من غير البوابة في أي مسار رسم. */}
+      {devTools && (
+      <button className="btn danger" onClick={() => void (async () => { if (!devToolsEnabled()) return; const ok = await askConfirm({ title: 'مسح البيانات التجريبية؟', message: 'متأكد؟ هيمسح كل البيانات المحلية التجريبية.', confirmLabel: 'امسحها', danger: true }); if (ok) update(defaultState()) })()}><IconTrash /> مسح البيانات التجريبية</button>
       )}
       </>)}
     </div>
