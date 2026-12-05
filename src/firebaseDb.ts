@@ -1234,6 +1234,13 @@ function normalizeRestaurantOrder(id: string, data: Record<string, unknown>): Re
     // (v39) كود الخصم — طلبات قديمة مفيهاش كود.
     promoCode: d.promoCode ?? null,
     discountEgp: d.discountEgp ?? 0,
+    // (v45) إلغاء وإرجاع — طلبات قديمة مفيهاش إرجاع.
+    returnRequired: d.returnRequired ?? false,
+    returnAmount: d.returnAmount ?? 0,
+    returnRequestedAt: d.returnRequestedAt ?? null,
+    returnRequestedBy: d.returnRequestedBy ?? null,
+    returnedAt: d.returnedAt ?? null,
+    returnConfirmedBy: d.returnConfirmedBy ?? null,
     createdAt: d.createdAt ?? Date.now(),
   }
 }

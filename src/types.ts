@@ -347,6 +347,17 @@ export interface RestaurantOrder {
    *  سبب بس، فالرسم البياني كان بيعدّ سبب واحد لكل طلب حتى لو
    *  اتحوّل مرتين. حقل إضافي، من غير ترحيل للطلبات القديمة. */
   transferReasons?: string[]
+  /** (v45) إلغاء وإرجاع — الكابتن استلم الأكل ودفع تمنه كاش، والعميل
+   *  رفض يستلم (أو الطلب اتلغى بعد الاستلام): الطلب بيتلغي وبيترجع
+   *  للمطعم، والكابتن بيستلم من المطعم نفس تمن الأكل اللي دفعه
+   *  (returnAmount = foodTotal، من غير أجرة التوصيل). returnedAt بتتملي
+   *  لما الكابتن يأكد إنه رجّع الأكل واستلم فلوسه. */
+  returnRequired?: boolean
+  returnAmount?: number
+  returnRequestedAt?: number | null
+  returnRequestedBy?: string | null
+  returnedAt?: number | null
+  returnConfirmedBy?: string | null
   createdAt: number
 }
 

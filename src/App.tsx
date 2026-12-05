@@ -10,7 +10,7 @@ import type { NavRoute } from './nav'
 import { IconBack, IconBell, IconChat, IconCheck, IconDriver, IconEdit, IconHistory, IconList, IconMic, IconMicOff, IconNav, IconPhone, IconPhoneOff, IconPin, IconSettings, IconShield, IconSwap, IconTrash, IconUser, IconVolume, IconWallet } from './icons'
 import logoUrl from './assets/icon-1024.png'
 import { APP_VERSION, VERSION_URL } from './version'
-import { calcDeliveryFee, calcPromoDiscount, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverTitle, monthKeyOf, monthLabelAr, pickupCodeFor, promoTotalAfterDiscount, restaurantMonthTotals } from './pricing'
+import { calcDeliveryFee, calcPromoDiscount, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverTitle, monthKeyOf, monthLabelAr, pickupCodeFor, promoTotalAfterDiscount, restaurantMonthTotals, returnAmountFor } from './pricing'
 import { approvePaymentTx, applyCommissionTx, applyRatingTx, claimRestaurantOrderTx, createRestaurantOrder, createRestaurantOrderWithPromoTx, createSupportTicket, deleteDocById, firebaseEnabled, loadAdminSettings, loadDoc, loadDocChecked, loadLaunch, loadLaunchChecked, loadSupportPhones, markOrderChatRead, nextOrderNumber, nextRestaurantOrderNumber, normalizeSavedAddress, orderChatThreadId, promoRejectMessage, saveAdminSettings, saveMenuItem, savePromoCode, saveRestaurant, saveSupportPhones, sendOrderChatMessage, sendSupportMessage, setFirestoreErrorHandler, subscribeCall, subscribeDrivers, subscribeLaunchWaitlist, subscribeMenuItems, subscribeMySupportTickets, subscribeOrderChat, subscribePassengers, subscribePayments, subscribePromoCodes, subscribeRestaurantOrders, subscribeRestaurants, subscribeRides, subscribeSupportChat, subscribeSupportChats, subscribeSupportPhones, subscribeSupportTickets, subscribeWaitlist, transferRestaurantOrderTx, updateCallDoc, updateRestaurantOrder, updateSupportTicket, uploadImageAsDataUrl, saveDoc, validatePromoCode } from './firebaseDb'
 import { VoiceCall } from './voiceCall'
 import type { VoiceCallEvent } from './voiceCall'
@@ -960,6 +960,8 @@ export default function App() {
   // (v34) حارس أزرار الإلغاء في كونسول الدعم — دبل-تاب أثناء شيت
   // التأكيد مينفذش الإلغاء مرتين.
   const [supportActionBusy, setSupportActionBusy] = useState(false)
+  // (v45) زرار «رجّعت الطلب» — مشغول أثناء تأكيد الإرجاع.
+  const [returnConfirmBusy, setReturnConfirmBusy] = useState<string | null>(null)
   // (v34) حارس أزرار إدارة السواقين — الكود اللي بيتعدّل دلوقتي؛
   // الزرار بيتقفل لحد ما الحفظ يخلص.
   const [adminDriverBusy, setAdminDriverBusy] = useState<string | null>(null)
@@ -3095,6 +3097,11 @@ export default function App() {
   /** (v19) زرار «هوصّل الطلب ده» — بالحجز الذرّي، ولو اتاخد من كابتن تاني
    *  بيظهر تنبيه بدل ما يكتب فوقه. */
   async function claimOrderClick(o: RestaurantOrder) {
+    // (v45) معاك طلب معلّق إرجاعه — رجّع الأكل للمطعم الأول قبل ما تاخد طلب جديد.
+    if (myPendingReturnOrder) {
+      showNotice('رجّع الطلب اللي معاك للمطعم الأول ↩️ — وبعدها تقدر تاخد طلبات جديدة')
+      return
+    }
     const ok = await claimOrder(o)
     if (!ok) showNotice('الطلب ده اتاخد من كابتن تاني')
   }
@@ -3232,11 +3239,17 @@ export default function App() {
   // استلمته فعلاً وبوصّله. طول ما فيه واحد شغال مفيش إسناد تلقائي جديد.
   const myActiveRestaurantOrder = state.restaurantOrders.find((o) => o.driverCode === state.driver.code && [...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(o.status))
 
+  // (v45) طلب معلّق إرجاعه — اتلغى بعد ما الكابتن استلم الأكل ودفع تمنه
+  // كاش، ولسه مرجّعش الأكل للمطعم. طول ما فيه واحد معلّق مفيش إسناد
+  // تلقائي جديد ولا حجز يدوي — لازم يرجّع الأكل الأول.
+  const myPendingReturnOrder = state.restaurantOrders.find((o) => o.driverCode === state.driver.code && o.returnRequired === true && !o.returnedAt)
+
   // (v31) فيه طلب مطعم ظاهر للكابتن دلوقتي؟ مسند/مستلم ليّا، أو جاهز
   // قابل للحجز (القايمة التانية مخفية لو وضع الشغل «مشاوير بس»).
   // بيتحكم في إخفاء سطر «مفيش طلبات دلوقتي.» لما يكون فيه طلب مطعم.
   const hasVisibleRestaurantOrder =
     state.restaurantOrders.some((o) => o.driverCode === state.driver.code && [...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(o.status)) ||
+    !!myPendingReturnOrder ||
     ((state.driver.workMode || 'both') !== 'rides' && state.restaurantOrders.some((o) => o.status === 'ready' && !o.driverCode))
 
   // (v19) الإسناد التلقائي لطلبات المطاعم — أول ما طلب جديد يتخلق (المطعم
@@ -3250,6 +3263,8 @@ export default function App() {
     if ((state.driver.workMode || 'both') === 'rides') return
     if (myCurrentRide) return
     if (myActiveRestaurantOrder) return
+    // (v45) معاك طلب معلّق إرجاعه — رجّع الأكل للمطعم الأول قبل أي طلب جديد.
+    if (myPendingReturnOrder) return
     if (autoClaimBusyRef.current) return
     // تنضيف المحاولات: الطلب اللي خرج من الحالات القابلة للحجز ميتحاولش
     // تاني — ما عدا المحوّلة (بتفضل قابلة للحجز فبتفضل في المجموعة عشان
@@ -3284,7 +3299,7 @@ export default function App() {
       }
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appRole, state.driver.online, state.driver.workMode, state.driver.code, myCurrentRide, myActiveRestaurantOrder, state.restaurantOrders, state.restaurants, driverPos])
+  }, [appRole, state.driver.online, state.driver.workMode, state.driver.code, myCurrentRide, myActiveRestaurantOrder, myPendingReturnOrder, state.restaurantOrders, state.restaurants, driverPos])
 
   // (v21) نافذة الإسناد التلقائي بتختفي لوحدها بعد 3 ثواني — والضغطة
   // عليها بتقفلها بدري. الطلب نفسه بيفضل في القايمة تحت على طول.
@@ -3304,7 +3319,13 @@ export default function App() {
       if (mineIds.has(id)) continue
       const o = state.restaurantOrders.find((x) => x.id === id)
       if (o && o.status === 'cancelled') {
-        showNotice(`المطعم لغى الطلب من ${o.restaurantName} — التوصيل اتلغى`)
+        // (v45) الإلغاء مع إرجاع — التنبيه بيقول للكابتن يرجّع الأكل ويستلم
+        // تمنه، مش «المطعم لغى الطلب» (المطعم ملغاش حاجة هنا).
+        if (o.returnRequired && !o.returnedAt) {
+          showNotice(`الطلب #${orderDisplayNo(o)} اتلغى — رجّع الأكل لـ ${o.restaurantName} واستلم ${money(returnAmountFor(o))} من المطعم ↩️`)
+        } else {
+          showNotice(`المطعم لغى الطلب من ${o.restaurantName} — التوصيل اتلغى`)
+        }
         ring()
       }
       myAssignedOrderIdsRef.current.delete(id)
@@ -3430,7 +3451,17 @@ export default function App() {
    *  (fail-open: مفيش خط للعميل من غير إحداثيات، وزراري جوجل هما الطريق).
    *  المفتاح بيتغير مع الطلب/الحالة/الهدف فالملاحة بتتجلب من جديد. */
   const navTarget = useMemo(() => {
-    if (!state.driver.online || !myActiveRestaurantOrder) return null
+    if (!state.driver.online) return null
+    // (v45) إرجاع معلّق — الملاحة للمطعم عشان يرجّع الأكل، قبل أي طلب شغال.
+    // نفس مصدر إحداثيات المطعم اللي ملاحة ما-قبل-الاستلام بتستخدمه.
+    if (myPendingReturnOrder) {
+      const r = restaurantForOrder(myPendingReturnOrder)
+      if (r && r.lat != null && r.lng != null) {
+        return { key: `${myPendingReturnOrder.id}:return:${r.lat},${r.lng}`, to: { lat: r.lat, lng: r.lng }, label: 'المطعم' }
+      }
+      return null
+    }
+    if (!myActiveRestaurantOrder) return null
     const o = myActiveRestaurantOrder
     const target = o.status === 'picked_up'
       ? (o.addressLat != null && o.addressLng != null ? { lat: o.addressLat, lng: o.addressLng } : null)
@@ -3444,7 +3475,7 @@ export default function App() {
       to: target,
       label: o.status === 'picked_up' ? 'العميل' : 'المطعم',
     }
-  }, [state.driver.online, myActiveRestaurantOrder, state.restaurants])
+  }, [state.driver.online, myActiveRestaurantOrder, myPendingReturnOrder, state.restaurants])
 
   /** (v32) جلب/إعادة جلب خط السير (OSRM):
    *  - الهدف اتغير (طلب جديد، أو قلب من المطعم للعميل بعد الاستلام):
@@ -4192,6 +4223,68 @@ export default function App() {
     )
   }
 
+  /** (v45) تأكيد الإرجاع — الكابتن سلّم الأكل للمطعم واستلم تمنه كاش. */
+  async function confirmReturnOrder(o: RestaurantOrder) {
+    if (returnConfirmBusy) return
+    const amt = returnAmountFor(o)
+    const ok = await askConfirm({ title: 'رجّعت الطلب؟', message: `رجّعت الأكل لـ ${o.restaurantName} واستلمت ${money(amt)}؟`, confirmLabel: 'أيوه، رجّعته ✅' })
+    if (!ok) return
+    setReturnConfirmBusy(o.id)
+    try {
+      await updateRestaurantOrder(o.id, { returnedAt: Date.now(), returnConfirmedBy: state.driver.code })
+      showNotice(`تمام ✅ — الطلب #${orderDisplayNo(o)} اترجّع للمطعم.`)
+    } finally {
+      setReturnConfirmBusy(null)
+    }
+  }
+
+  /** (v45) بطاقة إرجاع طلب ملغي — الكابتن استلم الأكل ودفع تمنه كاش،
+   *  والعميل رفض يستلم (أو الطلب اتلغى بعد الاستلام): بيرجّع الأكل
+   *  للمطعم ويستلم نفس تمن الأكل اللي دفعه. بتفضل ظاهرة لحد ما الكابتن
+   *  يدوس «رجّعت الطلب» ويأكد. الملاحة (navTarget) بتتوجه للمطعم
+   *  لوحدها طول ما البطاقة دي ظاهرة. */
+  const returnOrderCard = (o: RestaurantOrder) => {
+    const amt = returnAmountFor(o)
+    const expanded = expandedItemsOrderId === o.id
+    const toggleItems = () => setExpandedItemsOrderId(expanded ? null : o.id)
+    return (
+      <div key={o.id} className="kh-order-sheet">
+        <div className="sheet-handle" />
+        <div className="kh-order-head">
+          <div>
+            <b style={{ fontSize: 18 }}>↩️ ارجع الطلب للمطعم</b>
+            <div className="muted">الطلب اتلغى — العميل رفض يستلم. رجّع الأكل واستلم فلوسك.</div>
+          </div>
+          <span className="kh-order-ic">🍽️</span>
+        </div>
+        {driverRestaurantLoc(o)}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 10, flexWrap: 'wrap' }}>
+          <button type="button" className="kh-order-num" onClick={toggleItems} aria-label="رقم الطلب — دوس لعرض الأصناف">
+            <span aria-hidden>⤢</span> {orderDisplayNo(o)}
+          </button>
+          <span className="kh-window-code">🪟 شباك {orderPickupCode(o)} — طلب #{orderDisplayNo(o)}</span>
+        </div>
+        <button type="button" className="kh-items-toggle" onClick={toggleItems} aria-expanded={expanded}>
+          <span aria-hidden>{expanded ? '⌃' : '⌄'}</span> {itemsLabel(o.items.length)}
+        </button>
+        {expanded && (
+          <div className="kh-order-items">
+            {o.items.map((i, idx) => (
+              <div key={idx} className="kh-order-item">
+                <span>×{i.qty} {i.name}</span>
+                <b>{money(i.price * i.qty)}</b>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="kh-money-box" style={{ marginTop: 10 }}>
+          <div className="kh-money-main">💰 هتستلم من المطعم: <b>{money(amt)}</b> (تمن الأكل اللي دفعته)</div>
+        </div>
+        <button className="kh-black-btn" disabled={returnConfirmBusy === o.id} onClick={() => void confirmReturnOrder(o)}>{returnConfirmBusy === o.id ? 'بيتأكد…' : 'رجّعت الطلب ✅ — استلمت فلوسي'}</button>
+      </div>
+    )
+  }
+
   const driverView = (
     <div className="card kh-dark">
       {/* (v21) الصفحة الرئيسية للكابتن بقت خريطة أولاً — موقعه الحي، ولو
@@ -4270,10 +4363,11 @@ export default function App() {
       })()}
       {/* (v22) طلباتي المسندة والمستلمة — شيت أبيض فوق الخريطة زي طلبات.
           بيظهر دايماً حتى لو غيّرت وضعي لمشاوير بس في النص. */}
-      {state.restaurantOrders.some((o) => o.driverCode === state.driver.code && [...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(o.status)) && (
+      {((state.restaurantOrders.some((o) => o.driverCode === state.driver.code && [...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(o.status))) || state.restaurantOrders.some((o) => o.driverCode === state.driver.code && o.returnRequired === true && !o.returnedAt)) && (
         <div className="kh-order-sheets">
           {state.restaurantOrders.filter((o) => o.driverCode === state.driver.code && CLAIMABLE_RESTAURANT_STATUSES.includes(o.status)).map((o) => restaurantOrderSheet(o, 'assigned'))}
           {state.restaurantOrders.filter((o) => o.status === 'picked_up' && o.driverCode === state.driver.code).map((o) => restaurantOrderSheet(o, 'pickedUp'))}
+          {state.restaurantOrders.filter((o) => o.driverCode === state.driver.code && o.returnRequired === true && !o.returnedAt).map((o) => returnOrderCard(o))}
         </div>
       )}
       <div className="kh-drv-head">
@@ -4314,7 +4408,7 @@ export default function App() {
       </div>
       {/* (v21) مؤشر البحث — متاح ومفيش رحلة ولا طلب مطعم شغال معاه
           دلوقتي. مؤشر بس، مش زرار. */}
-      {state.driver.online && !myCurrentRide && !myActiveRestaurantOrder && (
+      {state.driver.online && !myCurrentRide && !myActiveRestaurantOrder && !myPendingReturnOrder && (
         <div className="kh-searching">🔍 جاري البحث عن طلبات…</div>
       )}
       <div className="kh-sec-head"><h3>طلبات المشاوير الواردة حالياً</h3></div>
@@ -5820,6 +5914,9 @@ export default function App() {
                   {orderApartmentLine(o) ? <div className="muted">{orderApartmentLine(o)}</div> : null}
                   <div className="muted">{o.items.map((i) => `${i.name} × ${i.qty}`).join('، ')}</div>
                   {o.status !== 'cancelled' && <div className="muted">💰 هتستلم من الكابتن: <b>{money(o.foodTotal)}</b> (تمن الأكل)</div>}
+                  {/* (v45) الإرجاع — المطعم بيعرف إن الأكل راجع له وإنه لازم يرجّع تمنه للكابتن. */}
+                  {o.returnRequired && !o.returnedAt && <div className="muted">↩️ الطلب هيرجع لك — رجّع للكابتن <b>{money(returnAmountFor(o))}</b></div>}
+                  {o.returnRequired && o.returnedAt && <div className="muted">↩️ الطلب اترجّع ✅</div>}
                   {o.note ? <div className="muted">ملاحظات: {o.note}</div> : null}
                   <div className="row">
                     {/* (v19) مفيش تأكيد — الطلب بيتجهز من أول ثانية، وزرار المطعم
@@ -7428,6 +7525,9 @@ export default function App() {
     return (
       <div className="box">
         <b>طلب مطعم #{displayNoFor(o.orderNo, o.id)}</b> — {RESTAURANT_ORDER_LABELS[o.status]}
+        {/* (v45) حالة الإرجاع — باينة للدعم عشان يتابع الكابتن رجّع الأكل ولا لسه. */}
+        {o.returnRequired && !o.returnedAt && <><br />↩️ إرجاع مطلوب — الكابتن هيرجّع الأكل ويستلم {money(returnAmountFor(o))} من المطعم</>}
+        {o.returnRequired && o.returnedAt && <><br />↩️ الطلب اترجّع — الكابتن استلم {money(returnAmountFor(o))}</>}
         <br />المطعم: {o.restaurantName} — {rest ? <a className="phone-chip" href={`tel:${rest.ownerPhone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {rest.ownerPhone}</a> : '—'}
         <br />العميل: {o.customerName} — <a className="phone-chip" href={`tel:${o.customerPhone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {o.customerPhone}</a>
         <br />العنوان: {cleanAddressLabel(o.address)}
@@ -7443,6 +7543,8 @@ export default function App() {
           {o.status === 'ready' && <button className="btn" onClick={() => void updateRestaurantOrder(o.id, { status: 'picked_up' })}>الكابتن استلم الطلب 📦</button>}
           {o.status === 'picked_up' && <button className="btn" onClick={() => void updateRestaurantOrder(o.id, { status: 'delivered' })}>اتوصلت ✅</button>}
           {active && <button className="btn danger" disabled={supportActionBusy} onClick={() => void (async () => { if (supportActionBusy) return; setSupportActionBusy(true); try { const ok = await askConfirm({ title: 'تلغي الطلب؟', message: `تلغي الطلب #${displayNoFor(o.orderNo, o.id)}؟`, confirmLabel: 'إلغاء الطلب', danger: true }); if (ok) await updateRestaurantOrder(o.id, { status: 'cancelled' }) } finally { setSupportActionBusy(false) } })()}>{supportActionBusy ? 'بيتلغي…' : 'إلغاء الطلب'}</button>}
+          {/* (v45) إلغاء وإرجاع — بس بعد ما الكابتن يستلم الأكل ويدفع تمنه. */}
+          {active && o.status === 'picked_up' && <button className="btn danger" disabled={supportActionBusy} onClick={() => void (async () => { if (supportActionBusy) return; setSupportActionBusy(true); try { await cancelAndReturnRestaurantOrder(o, 'support') } finally { setSupportActionBusy(false) } })()}>{supportActionBusy ? 'بيتلغي…' : 'إلغاء وإرجاع ↩️'}</button>}
           {canTransfer && <button className="btn" onClick={() => setSupportTransferPick(supportTransferPick === o.id ? null : o.id)}>🔄 انقل لكابتن تاني</button>}
         </div>
         {supportTransferPick === o.id && (
@@ -7730,6 +7832,28 @@ export default function App() {
   }
 
   /** (v34) الأدمن يلغي طلب مطعم — بتأكيد جوه التطبيق وحارس دبل-تاب. */
+  /** (v45) إلغاء وإرجاع — بيلغي طلب مطعم بعد ما الكابتن استلمه ودفع تمنه
+   *  كاش، وبيطلب من الكابتن يرجّع الأكل للمطعم ويستلم تمنه. المبلغ =
+   *  تمن الأكل الكامل اللي الكابتن دفعه (returnAmountFor)، من غير أجرة
+   *  التوصيل — العميل مدفعش حاجة أصلاً (كاش عند الاستلام). */
+  async function cancelAndReturnRestaurantOrder(o: RestaurantOrder, by: 'support' | 'admin'): Promise<void> {
+    const amt = returnAmountFor(o)
+    const ok = await askConfirm({ title: 'تلغي الطلب وترجّعه للمطعم؟', message: `طلب #${displayNoFor(o.orderNo, o.id)} من ${o.restaurantName} هيتلغي، والكابتن هيرجّع الأكل للمطعم ويستلم ${money(amt)}.`, confirmLabel: 'إلغاء وإرجاع ↩️', danger: true })
+    if (!ok) return
+    await updateRestaurantOrder(o.id, { status: 'cancelled', returnRequired: true, returnAmount: amt, returnRequestedAt: Date.now(), returnRequestedBy: by, cancelledBy: by, cancelledAt: Date.now() })
+    showNotice(`طلب #${displayNoFor(o.orderNo, o.id)} اتلغى — الكابتن هيرجّع الأكل ويستلم ${money(amt)} من المطعم ↩️`)
+  }
+
+  async function adminCancelAndReturnOrder(o: RestaurantOrder) {
+    if (adminOrderBusy) return
+    setAdminOrderBusy(o.id)
+    try {
+      await cancelAndReturnRestaurantOrder(o, 'admin')
+    } finally {
+      setAdminOrderBusy(null)
+    }
+  }
+
   async function adminCancelOrder(o: RestaurantOrder) {
     if (adminOrderBusy) return
     const ok = await askConfirm({ title: 'تلغي الطلب؟', message: `تلغي طلب #${displayNoFor(o.orderNo, o.id)} من ${o.restaurantName}؟ العميل والكابتن هيشوفوه ملغى.`, confirmLabel: 'إلغاء الطلب', danger: true })
@@ -8091,7 +8215,7 @@ export default function App() {
         const live = o.status !== 'cancelled' && o.status !== 'delivered'
         return (
         <div key={o.id} className="ride" onClick={(e) => { if ((e.target as HTMLElement).closest('a,button')) return; setExpandedAdminOrderId(expanded ? null : o.id) }} style={{ cursor: 'pointer' }}>
-          <b>طلب #{displayNoFor(o.orderNo, o.id)}</b> — {o.restaurantName} — {RESTAURANT_ORDER_LABELS[o.status]} — {displayCustomerName(o)} (<span dir="ltr">{o.customerPhone}</span>) — {money(o.foodTotal - (o.discountEgp ?? 0) + o.deliveryFee)} (كاش){(o.discountEgp ?? 0) > 0 ? ` — خصم ${money(o.discountEgp ?? 0)} (كود ${o.promoCode})` : ''}{o.status === 'delivered' ? ` — عمولة: ${money(o.commission)}` : o.status === 'cancelled' ? ' — من غير عمولة' : ''}
+          <b>طلب #{displayNoFor(o.orderNo, o.id)}</b> — {o.restaurantName} — {RESTAURANT_ORDER_LABELS[o.status]} — {displayCustomerName(o)} (<span dir="ltr">{o.customerPhone}</span>) — {money(o.foodTotal - (o.discountEgp ?? 0) + o.deliveryFee)} (كاش){(o.discountEgp ?? 0) > 0 ? ` — خصم ${money(o.discountEgp ?? 0)} (كود ${o.promoCode})` : ''}{o.status === 'delivered' ? ` — عمولة: ${money(o.commission)}` : o.status === 'cancelled' ? ' — من غير عمولة' : ''}{o.returnRequired && !o.returnedAt ? ' — ↩️ إرجاع مطلوب' : o.returnRequired && o.returnedAt ? ' — ↩️ اترجّع' : ''}
           {/* (v41) سطر الكابتن مينفعش يظهر «كابتن — —» — نفس قاعدة
               تفاصيل الطلب: اسم بيقع لـ «كابتن-XXXX» + كود مشتق من
               التليفون، ولو مفيش كابتن أصلاً بيتكتب كده صراحةً. */}
@@ -8112,6 +8236,8 @@ export default function App() {
               <div className="row" style={{ marginTop: 8 }}>
                 {ns && <button className="btn small" disabled={adminOrderBusy === o.id} onClick={() => void adminAdvanceOrder(o)}>{adminOrderBusy === o.id ? 'بيتحدث…' : `التالي: ${RESTAURANT_ORDER_LABELS[ns]}`}</button>}
                 {live && <button className="btn small danger" disabled={adminOrderBusy === o.id} onClick={() => void adminCancelOrder(o)}>{adminOrderBusy === o.id ? 'بيتلغي…' : 'إلغاء الطلب'}</button>}
+                {/* (v45) إلغاء وإرجاع — بس بعد ما الكابتن يستلم الأكل ويدفع تمنه. */}
+                {live && o.status === 'picked_up' && <button className="btn small danger" disabled={adminOrderBusy === o.id} onClick={() => void adminCancelAndReturnOrder(o)}>{adminOrderBusy === o.id ? 'بيتلغي…' : 'إلغاء وإرجاع ↩️'}</button>}
               </div>
             </div>
           )}

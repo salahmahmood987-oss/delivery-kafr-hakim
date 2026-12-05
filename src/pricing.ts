@@ -202,6 +202,16 @@ export function restaurantMonthTotals(orders: AccountOrderLike[], rate: number):
   return t
 }
 
+/** (v45) مبلغ الإرجاع — تمن الأكل الكامل اللي الكابتن دفعه للمطعم كاش
+ *  لما استلم الطلب. لو الطلب متسجل عليه مبلغ إرجاع صريح بيتاخد، وإلا
+ *  بيرجع تمن الأكل. أجرة التوصيل مش محسوبة أبداً — العميل مدفعش حاجة
+ *  أصلاً (كاش عند الاستلام)، واللي بيرجع هو تمن الأكل بس. */
+export function returnAmountFor(o: { foodTotal: number; returnAmount?: number | null }): number {
+  return typeof o.returnAmount === 'number' && Number.isFinite(o.returnAmount) && o.returnAmount > 0
+    ? o.returnAmount
+    : (o.foodTotal || 0)
+}
+
 export interface SupportMessageTicketRef {
   problemLabel: string
   orderNo: string | null

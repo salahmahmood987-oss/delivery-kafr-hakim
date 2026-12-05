@@ -1,7 +1,7 @@
 // Node logic test for src/pricing.ts (v37) — run with:
 //   node --experimental-strip-types src/pricing.test.ts   (from the app dir)
 // or: node src/pricing.test.ts  (Node 24 strips types by default)
-import { calcDeliveryFee, calcPromoDiscount, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverTitle, monthKeyOf, monthLabelAr, pickupCodeFor, promoTotalAfterDiscount, restaurantMonthTotals } from './pricing.ts'
+import { calcDeliveryFee, calcPromoDiscount, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverTitle, monthKeyOf, monthLabelAr, pickupCodeFor, promoTotalAfterDiscount, restaurantMonthTotals, returnAmountFor } from './pricing.ts'
 
 let failures = 0
 function check(name: string, actual: unknown, expected: unknown) {
@@ -159,6 +159,12 @@ check('customer pays capped discount total', promoTotalAfterDiscount(200, 60, 25
 check('discount never exceeds food', promoTotalAfterDiscount(10, 15, 25), 15)
 check('commission stays on FULL food price (not discounted)', restaurantMonthTotals([{ createdAt: 1, status: 'delivered', foodTotal: 100, deliveryFee: 60, commission: 10 }], 0.1).commission, 10)
 check('delivered commission ignores discount', deliveredOrdersCommission([{ createdAt: 1, status: 'delivered', foodTotal: 200, deliveryFee: 60, commission: 20 }], () => 0.1), 20)
+
+// (v45) إلغاء وإرجاع — المبلغ = تمن الأكل الكامل اللي الكابتن دفعه، من غير أجرة التوصيل
+check('return: stored amount wins', returnAmountFor({ foodTotal: 100, returnAmount: 100 }), 100)
+check('return: no stored amount falls back to foodTotal', returnAmountFor({ foodTotal: 160 }), 160)
+check('return: delivery fee is NOT included (food 100 + fee 60 -> 100)', returnAmountFor({ foodTotal: 100, returnAmount: 100 }), 100)
+check('return: cancelled-with-return counts as cancelled, zero commission', restaurantMonthTotals([{ createdAt: 1, status: 'cancelled', foodTotal: 100, deliveryFee: 60, commission: 10 }], 0.1).commission, 0)
 
 if (failures > 0) {
   throw new Error(`${failures} test(s) FAILED`)
