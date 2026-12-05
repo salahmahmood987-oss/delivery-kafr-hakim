@@ -756,6 +756,15 @@ export default function App() {
     const e164 = toE164Phone(d.phone) ?? d.phone
     return d.code === driverCodeForPhone(e164)
   }
+  // (v51) مستند سواق يتيم من قبل ترحيل الأكواد (v48) — زي D-1001
+  // (online=true من غير تليفون ولا اسم ولا كود حالي): بيتعدّ في
+  // «متاحين دلوقتي» وبيظهر ككابتن وهمي في اختيارات التحويل. أي سواق
+  // حقيقي لازم يكون له تليفون وكود مشتق منه (التسجيل بـ OTP)،
+  // فالمستند اللي مينطبقش عليه ده يتستبعد من كل قوائم السواقين.
+  // المستند نفسه لسه موجود على السيرفر — مسحه بقرار من صلاح.
+  function isLiveDriverDoc(d: DriverProfile): boolean {
+    return !!d.phone && driverCodeIsCurrent(d)
+  }
   // (v48) ربط خفيف بجلسة Firebase Auth (مسار الـ Worker بس): الـ UID بتاعه
   // هو أرقام التليفون نفسه — لو الجلسة بتقول رقم مختلف عن المحفوظ محلياً،
   // الجلسة هي الصح (بتمنع تزوير localStorage). مسار Firebase الأصلي الـ UID
@@ -1192,6 +1201,10 @@ export default function App() {
   // ميتعرضوش «متوقف» قبل ما نعرف الحالة الحقيقية — قبل كده الشارة
   // كانت بتقول «متوقف» على الدخول وبعدين تقلب «متاح» لما البيانات توصل.
   const [driverProfileLoaded, setDriverProfileLoaded] = useState(false)
+  // (v51) هل وصل رد السيرفر عن العنوان المحفوظ للعميل؟ قبل أول مزامنة
+  // مينفعش نقول «مفيش مطاعم قريبة» من عنوان قديم أو فاضي — بنعرض
+  // «جارٍ تحميل…» لحد ما السيرفر يرد.
+  const [passengerSynced, setPassengerSynced] = useState(false)
   const [supportTicketId, setSupportTicketId] = useState<string | null>(null)
   const [supportChatPhone, setSupportChatPhone] = useState<string | null>(null)
   const [supportReplyDraft, setSupportReplyDraft] = useState('')
@@ -1503,7 +1516,7 @@ export default function App() {
     if (!firebaseEnabled) return
     if (isAdmin) {
       return subscribeDrivers((remote) => {
-        setState((s) => ({ ...s, drivers: remote }))
+        setState((s) => ({ ...s, drivers: remote.filter(isLiveDriverDoc) }))
       })
     }
     // (v38) موظف الدعم يشوف كل السواقين زي الأدمن (من غير صورة
@@ -1513,12 +1526,12 @@ export default function App() {
     // التوكتوك الافتراضي.
     if (isSupport) {
       return subscribeDrivers((remote) => {
-        const stripped = remote.map((d) => ({ ...d, idCardUrl: null }))
+        const stripped = remote.filter(isLiveDriverDoc).map((d) => ({ ...d, idCardUrl: null }))
         setState((s) => ({ ...s, drivers: stripped }))
       })
     }
     return subscribeDrivers((remote) => {
-      const stripped = remote.map((d) => ({ ...d, idCardUrl: null }))
+      const stripped = remote.filter(isLiveDriverDoc).map((d) => ({ ...d, idCardUrl: null }))
       setState((s) => ({ ...s, drivers: stripped }))
     }, [where('online', '==', true)])
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1937,6 +1950,10 @@ export default function App() {
   useEffect(() => {
     const phone = verifiedPhones.passenger || state.passenger?.phone
     if (!phone) return
+    // (v51) دخول جديد — السيرفر لسه مردّش عن العنوان المحفوظ؛ من غير
+    // سيرفر أصلاً (وضع تجريبي) المحلي هو كل اللي عندنا.
+    if (firebaseEnabled) setPassengerSynced(false)
+    else setPassengerSynced(true)
     const p = state.passenger
     // مفيش ملف محلي أصلاً والرقم موثق: أنشئ الملف فوراً من الرقم
     if (!p) {
@@ -1954,6 +1971,7 @@ export default function App() {
       update({ passenger: profile })
       if (firebaseEnabled) {
         void loadDoc('passengers', phone).then((doc) => {
+          setPassengerSynced(true)
           if (!doc) {
             void saveDoc('passengers', phone, profile)
             return
@@ -1975,9 +1993,10 @@ export default function App() {
       return
     }
     if (!firebaseEnabled) return
-    if (p.name !== 'عميل' && p.photoUrl && p.ratingCount > 0) return
+    if (p.name !== 'عميل' && p.photoUrl && p.ratingCount > 0) { setPassengerSynced(true); return }
     let cancelled = false
     void loadDoc('passengers', phone).then((doc) => {
+      if (!cancelled) setPassengerSynced(true)
       if (cancelled || !doc) return
       const cur = state.passenger
       const merged = {
@@ -5470,6 +5489,47 @@ export default function App() {
     return d == null || d <= restaurantRadiusKm
   })
   const filteredRestaurants = restaurantCategoryFilter === 'all' ? nearbyRestaurants : nearbyRestaurants.filter((r) => r.category === restaurantCategoryFilter)
+  // (v51) الوجهة المعبّأة تلقائياً من العنوان المحفوظ لازم تتلحق بأي عنوان
+  // محفوظ جديد يوصل من السيرفر — قبل كده الوجهة كانت بتتعبّى مرة واحدة
+  // من العنوان المحفوظ المحلي (قديم) عند أول زيارة لتبويب، وبعد ما
+  // السيرفر يزامن العنوان الصحيح كانت اللافتة بتتحدث بس الوجهة بتفضل
+  // على الإحداثيات القديمة (ومتخزنة كمان في tabFieldsRef)، فقايمة
+  // المطاعم كانت بتفضل فاضية لحد إعادة تحميل الصفحة. الوجهة اللي
+  // العميل اختارها بنفسه (مختلفة عن العنوان المحفوظ القديم) مبتتلمسش.
+  const appliedSavedAddrRef = useRef<{ lat: number; lng: number } | null>(null)
+  const localSavedAddrAtMountRef = useRef<{ lat: number; lng: number } | null>(
+    state.passenger?.savedAddress?.lat != null && state.passenger?.savedAddress?.lng != null
+      ? { lat: state.passenger.savedAddress.lat, lng: state.passenger.savedAddress.lng }
+      : null,
+  )
+  useEffect(() => {
+    const sa = state.passenger?.savedAddress
+    if (!sa || sa.lat == null || sa.lng == null) return
+    const next = { lat: sa.lat, lng: sa.lng }
+    const label = savedAddressLabel(sa)
+    const prev = appliedSavedAddrRef.current ?? localSavedAddrAtMountRef.current
+    const close = (a: { lat: number; lng: number } | null, b: { lat: number; lng: number }) =>
+      !!a && Math.abs(a.lat - b.lat) < 0.00001 && Math.abs(a.lng - b.lng) < 0.00001
+    // معبّأة تلقائياً = فاضية، أو مطابقة للعنوان المحفوظ اللي اتعبّت منه.
+    // لو مفيش عنوان قديم معروف والوجهة متحددة، أصلها مجهول — سيبها.
+    const autoFilled = !destination || (!!prev && close(prev, destination))
+    if (autoFilled) {
+      if (!destination || !close(destination, next) || destLabel !== label) {
+        setDestination({ ...next, label })
+        setDestLabel(label)
+      }
+      // النسخ المتخزنة في tabFieldsRef — عشان التبديل بين التبويبات
+      // ميرجّعش الوجهة القديمة بعد ما اتحدثت.
+      for (const k of Object.keys(tabFieldsRef.current)) {
+        const f = tabFieldsRef.current[k]
+        if (f.destination && prev && close(prev, f.destination) && !close(f.destination, next)) {
+          tabFieldsRef.current[k] = { ...f, destination: { ...next, label }, destLabel: label }
+        }
+      }
+    }
+    appliedSavedAddrRef.current = next
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.passenger?.savedAddress])
   // (v9) رقم صاحب المطعم ممكن يتسجل خام (0155...) من لوحة الإدارة،
   // بينما رقم الدخول E.164 (+20...) — نقارن بعد التطبيع من الطرفين،
   // والرقم ييجي من ملف الراكب أو الكابتن (أيهما موجود) عشان التبويب
@@ -6166,7 +6226,7 @@ export default function App() {
         ))}
       </div>
       {approvedRestaurants.length === 0 && <p className="muted">لسه مفيش مطاعم متعاقد معاها — الأدمن بيضيف المطاعم من لوحة الإدارة.</p>}
-      {approvedRestaurants.length > 0 && nearbyRestaurants.length === 0 && <p className="muted">مفيش مطاعم قريبة من مكانك دلوقتي — جرّب تغيّر عنوان التوصيل.</p>}
+      {approvedRestaurants.length > 0 && nearbyRestaurants.length === 0 && (passengerSynced ? <p className="muted">مفيش مطاعم قريبة من مكانك دلوقتي — جرّب تغيّر عنوان التوصيل.</p> : <p className="muted">جارٍ تحميل عنوانك والمطاعم القريبة…</p>)}
       {approvedRestaurants.length > 0 && nearbyRestaurants.length > 0 && filteredRestaurants.length === 0 && <p className="muted">مفيش مطاعم في التصنيف ده لسه.</p>}
       {filteredRestaurants.map((r) => restaurantRow(r))}
     </div>
@@ -6784,7 +6844,7 @@ export default function App() {
                 <button type="button" onClick={() => setCustTab('food')}>عرض الكل ←</button>
               </div>
               {approvedRestaurants.length === 0 && <p className="muted">لسه مفيش مطاعم متعاقد معاها — الأدمن بيضيف المطاعم من لوحة الإدارة.</p>}
-              {approvedRestaurants.length > 0 && nearbyRestaurants.length === 0 && <p className="muted">مفيش مطاعم قريبة من مكانك دلوقتي.</p>}
+              {approvedRestaurants.length > 0 && nearbyRestaurants.length === 0 && (passengerSynced ? <p className="muted">مفيش مطاعم قريبة من مكانك دلوقتي.</p> : <p className="muted">جارٍ تحميل عنوانك والمطاعم القريبة…</p>)}
               {nearbyRestaurants.slice(0, 3).map((r) => restaurantRow(r))}
             </>
           )}
@@ -8134,9 +8194,9 @@ export default function App() {
             التليفون، ولو مفيش كابتن أصلاً بيتكتب كده صراحةً. */}
         <br />الكابتن: {(!o.driverCode && !o.driverPhone) ? 'لسه متسندش لكابتن' : <>{displayDriverName({ name: o.driverName, phone: o.driverPhone })} ({displayDriverCode({ code: o.driverCode, phone: o.driverPhone })}) — {o.driverPhone ? <a className="phone-chip" href={`tel:${o.driverPhone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {o.driverPhone}</a> : '—'}</>}
         <div className="row">
-          {['new', 'confirmed', 'preparing'].includes(o.status) && <button className="btn" onClick={() => void updateRestaurantOrder(o.id, { status: 'ready' })}>جاهز للتوصيل 🏍️</button>}
-          {o.status === 'ready' && <button className="btn" onClick={() => void updateRestaurantOrder(o.id, { status: 'picked_up' })}>الكابتن استلم الطلب 📦</button>}
-          {o.status === 'picked_up' && <button className="btn" onClick={() => void updateRestaurantOrder(o.id, { status: 'delivered' })}>اتوصلت ✅</button>}
+          {['new', 'confirmed', 'preparing'].includes(o.status) && <button className="btn" onClick={() => void supportAdvanceOrder(o, 'ready')}>جاهز للتوصيل 🏍️</button>}
+          {o.status === 'ready' && <button className="btn" onClick={() => void supportAdvanceOrder(o, 'picked_up')}>الكابتن استلم الطلب 📦</button>}
+          {o.status === 'picked_up' && <button className="btn" onClick={() => void supportAdvanceOrder(o, 'delivered')}>اتوصلت ✅</button>}
           {active && <button className="btn danger" disabled={supportActionBusy} onClick={() => void (async () => { if (supportActionBusy) return; setSupportActionBusy(true); try { const ok = await askConfirm({ title: 'تلغي الطلب؟', message: `تلغي الطلب #${displayNoFor(o.orderNo, o.id)}؟`, confirmLabel: 'إلغاء الطلب', danger: true }); if (ok) await updateRestaurantOrder(o.id, { status: 'cancelled' }) } finally { setSupportActionBusy(false) } })()}>{supportActionBusy ? 'بيتلغي…' : 'إلغاء الطلب'}</button>}
           {/* (v45) إلغاء وإرجاع — بس بعد ما الكابتن يستلم الأكل ويدفع تمنه. */}
           {active && o.status === 'picked_up' && <button className="btn danger" disabled={supportActionBusy} onClick={() => void (async () => { if (supportActionBusy) return; setSupportActionBusy(true); try { await cancelAndReturnRestaurantOrder(o, 'support') } finally { setSupportActionBusy(false) } })()}>{supportActionBusy ? 'بيتلغي…' : 'إلغاء وإرجاع ↩️'}</button>}
@@ -8431,6 +8491,13 @@ export default function App() {
     } finally {
       setAdminOrderBusy(null)
     }
+  }
+
+  /** (v51) تقديم الطلب من كونسول الدعم — نفس تنبيه مسار الأدمن بالحالة
+   *  الجديدة الفعلية. قبل كده الحالة كانت بتتحدث من غير أي تنبيه. */
+  async function supportAdvanceOrder(o: RestaurantOrder, ns: RestaurantOrderStatus) {
+    await updateRestaurantOrder(o.id, { status: ns })
+    showNotice(`طلب #${displayNoFor(o.orderNo, o.id)} بقى «${RESTAURANT_ORDER_LABELS[ns]}» ✅`)
   }
 
   /** (v34) الأدمن يلغي طلب مطعم — بتأكيد جوه التطبيق وحارس دبل-تاب. */
