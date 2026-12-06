@@ -167,6 +167,23 @@ export interface DriverProfile {
   currentLng: number | null
 }
 
+/** (v72) طلب انضمام كمندوب توصيل مطاعم — كابتن المشاوير بيبعته من
+ *  ملفه الشخصي، والأدمن أو مسؤول المتابعة يوافق أو يرفض من لوحة
+ *  الإدارة أو شاشة المتابعة. الموافقة بتقلب دور السواق لمندوب توصيل
+ *  (ومركبته موتوسيكل)؛ الرفض بيعلّم الطلب مرفوض بس. مفيش طريق ذاتي
+ *  يبقى بيه الواحد مندوب مطاعم — التعيين من فوق بس. */
+export interface CourierApplication {
+  id: string
+  driverCode: string
+  driverName: string
+  phone: string
+  vehicle: VehicleType
+  status: 'pending' | 'approved' | 'rejected'
+  createdAt: number
+  decidedAt?: number | null
+  decidedBy?: string | null
+}
+
 export type RideStatus =
   | 'searching'
   | 'matched'

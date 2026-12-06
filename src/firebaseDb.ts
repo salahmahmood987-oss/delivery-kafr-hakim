@@ -45,7 +45,7 @@ import { isFirebaseConfigured } from './firebaseConfig'
 import { getFirebaseApp } from './firebaseApp'
 import { preparePhotoForFirestore } from './imageUpload'
 import { cleanAddressLabel, cleanFloorValue, calcPromoDiscount } from './pricing'
-import type { AdminSettings, DriverProfile, LaunchWaitlistEntry, LocationTrail, MenuItem, MonitoringAlert, OfflineGap, OrderChat, OrderChatMessage, PassengerProfile, PaymentRequest, PromoCode, PromoRedemption, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, SalaryPayment, SavedAddress, ShiftId, ShiftReport, SupportChat, SupportMessage, SupportTicket, VehicleType, WaitlistEntry, WorkMode } from './types'
+import type { AdminSettings, CourierApplication, DriverProfile, LaunchWaitlistEntry, LocationTrail, MenuItem, MonitoringAlert, OfflineGap, OrderChat, OrderChatMessage, PassengerProfile, PaymentRequest, PromoCode, PromoRedemption, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, SalaryPayment, SavedAddress, ShiftId, ShiftReport, SupportChat, SupportMessage, SupportTicket, VehicleType, WaitlistEntry, WorkMode } from './types'
 import { COMMISSION_RATE, RESTAURANT_COMMISSION_RATE } from './types'
 
 export const firebaseEnabled = isFirebaseConfigured
@@ -1282,6 +1282,45 @@ export function subscribeMonitoringAlerts(cb: (alerts: MonitoringAlert[]) => voi
     return () => unsub()
   } catch (e) {
     reportError('مزامنة تنبيهات المراقبة', e)
+    return () => {}
+  }
+}
+
+/** (v72) يحوّل مستند طلب انضمام كمندوب مطاعم لكائن كامل. */
+function normalizeCourierApplication(id: string, data: Record<string, unknown>): CourierApplication {
+  const d = data as unknown as Partial<CourierApplication>
+  return {
+    id: d.id ?? id,
+    driverCode: d.driverCode ?? '',
+    driverName: d.driverName ?? 'كابتن',
+    phone: d.phone ?? '',
+    vehicle: d.vehicle === 'motorcycle' ? 'motorcycle' : 'tuk-tuk',
+    status: d.status === 'approved' ? 'approved' : d.status === 'rejected' ? 'rejected' : 'pending',
+    createdAt: typeof d.createdAt === 'number' ? d.createdAt : 0,
+    decidedAt: typeof d.decidedAt === 'number' ? d.decidedAt : null,
+    decidedBy: typeof d.decidedBy === 'string' ? d.decidedBy : null,
+  }
+}
+
+/** (v72) يحفظ طلب انضمام كمندوب مطاعم — كابتن المشاوير بيبعته من
+ *  ملفه الشخصي، والأدمن/المشرف بيقرر عليه من لوحة الإدارة أو المتابعة. */
+export async function saveCourierApplication(app: CourierApplication): Promise<void> {
+  await saveDoc('courierApplications', app.id, { ...app })
+}
+
+/** (v72) اشتراك حي في طلبات الانضمام — للأدمن وموظف المتابعة. */
+export function subscribeCourierApplications(cb: (apps: CourierApplication[]) => void): () => void {
+  try {
+    const db = getDb()
+    if (!db) return () => {}
+    const unsub = onSnapshot(
+      query(collection(db, 'courierApplications'), limit(100)),
+      (snap) => cb(snap.docs.map((d) => normalizeCourierApplication(d.id, d.data() as Record<string, unknown>))),
+      (err) => reportError('مزامنة طلبات الانضمام', err),
+    )
+    return () => unsub()
+  } catch (e) {
+    reportError('مزامنة طلبات الانضمام', e)
     return () => {}
   }
 }

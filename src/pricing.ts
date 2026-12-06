@@ -1,5 +1,5 @@
 import { FARE_MAX, FARE_MIN, vehicleCanServe } from './types.ts'
-import type { DriverRole, ServiceKind, VehicleType, WorkMode } from './types.ts'
+import type { CourierApplication, DriverRole, ServiceKind, VehicleType, WorkMode } from './types.ts'
 
 /** (v34) أجرة التوصيل من المسافة — مصدر واحد للحقيقة (single source of
  *  truth) لكل حسابات أجرة توصيل المطاعم: الكيلومتر الجزئي يتحسب كيلو
@@ -466,21 +466,55 @@ export function roleToWorkMode(role: DriverRole): WorkMode {
   return role === 'courier' ? 'orders' : 'rides'
 }
 
-/** (v70) الدور الصريح المختار عند التسجيل — بلا اشتقاق صامت من المركبة:
- *  مستند من غير دور مختار بيرجع null (مش «كابتن مشاوير» ولا «مندوب»
- *  بالافتراضي)؛ الاشتقاق من المركبة للمستندات القديمة بس في driverRoleOf. */
-export function explicitDriverRole(d: { role?: string | null; vehicleType?: string | null }): DriverRole | null {
-  if (d.role === 'rider' || d.role === 'courier') return d.role
-  return null
+// ---------------------------------------------------------------------------
+//  التسجيل والأدوار (v72) — التسجيل الذاتي = كابتن مشاوير بس:
+//  مندوب توصيل المطاعم تعيين من الأدمن/المتابعة بس (أو بطلب انضمام
+//  يوافقوا عليه). اختيار الدور عند التسجيل اتشال في v72 (كان في v70).
+// ---------------------------------------------------------------------------
+
+/** (v72) دور التسجيل الذاتي — ثابت كابتن مشاوير (مفيش اختيار دور
+ *  عند التسجيل؛ الاختيار الوحيد هو المركبة). */
+export function registrationRoleForNewDriver(): DriverRole {
+  return 'rider'
 }
 
-/** (v70) اختيار الدور عند التسجيل اكتمل؟ مندوب التوصيل جاهز بمجرد
- *  اختيار الدور (الموتوسيكل مفروض عليه)؛ كابتن المشاوير لازم يختار
- *  مركبته كمان (مفيش توكتوك افتراضي). */
-export function rolePickReady(role: DriverRole | null, vehicle: VehicleType | null): boolean {
-  if (role === 'courier') return true
-  if (role === 'rider') return vehicle === 'tuk-tuk' || vehicle === 'motorcycle'
-  return false
+/** (v72) اختيار المركبة عند التسجيل اكتمل؟ لازم مركبة مختارة صراحةً
+ *  (توكتوك أو موتوسيكل — مفيش افتراضي). */
+export function vehiclePickReady(vehicle: VehicleType | null): boolean {
+  return vehicle === 'tuk-tuk' || vehicle === 'motorcycle'
+}
+
+/** (v72) طلب انضمام جديد كمندوب مطاعم — الحالة pending لحد ما
+ *  الأدمن أو مسؤول المتابعة يوافق أو يرفض. */
+export function newCourierApplication(driverCode: string, driverName: string, phone: string, vehicle: VehicleType, now: number): CourierApplication {
+  return {
+    id: `CA-${driverCode}-${now}`,
+    driverCode,
+    driverName: driverName.trim() || 'كابتن',
+    phone,
+    vehicle,
+    status: 'pending',
+    createdAt: now,
+    decidedAt: null,
+    decidedBy: null,
+  }
+}
+
+/** (v72) عنده طلب انضمام معلّق؟ (يمنع طلب تاني لحد ما يتقرر الأول). */
+export function hasPendingApplication(apps: CourierApplication[], driverCode: string): boolean {
+  return apps.some((a) => a.driverCode === driverCode && a.status === 'pending')
+}
+
+/** (v72) قرار على طلب انضمام — الموافقة بتقلب دور السواق لمندوب
+ *  توصيل ومركبته موتوسيكل (الأدمن بيتأكد في المكالمة أن معاه
+ *  موتوسيكل قبل الموافقة — لو معاه توكتوك بس ما يتوافقش)؛ الرفض
+ *  بيعلّم الطلب مرفوض بس (من غير ما يغيّر الدور). */
+export function courierApplicationDecision(app: CourierApplication, approve: boolean, decidedBy: string, now: number): { application: CourierApplication; driverPatch: { role: DriverRole; vehicleType: VehicleType; workMode: WorkMode } | null } {
+  const application: CourierApplication = { ...app, status: approve ? 'approved' : 'rejected', decidedAt: now, decidedBy }
+  return {
+    application,
+    driverPatch: approve ? { role: 'courier', vehicleType: 'motorcycle', workMode: 'orders' } : null,
+  }
 }
 
 /** (v70) نوع الأجر حسب الدور — للمرتبات في الإدارة: المندوب مرتب

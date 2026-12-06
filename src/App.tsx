@@ -13,8 +13,8 @@ import { IconBack, IconBell, IconChat, IconCheck, IconDriver, IconEdit, IconHist
 import logoUrl from './assets/icon-1024.png'
 import { APP_VERSION, VERSION_URL } from './version'
 import { DRIVER_ROLE_LABELS, SHIFT_LABELS } from './types'
-import { absentShiftAlertMessage, calcPromoDiscount, calcRestaurantDeliveryFee, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverPayKind, driverRoleOf, driverTitle, isDriverReachable, isDriverVanished, isStageLate, lateShiftAlertMessage, lateStatusForShift, monthKeyOf, monthLabelAr, pickupCodeFor, promoTotalAfterDiscount, restaurantMonthTotals, restoreDriverServerFields, returnAmountFor, roleAllowsService, rolePickReady, roleToWorkMode, shiftActiveAt, shiftRemainingMinutes, shiftStartDate, type ShiftHours } from './pricing'
-import { approvePaymentTx, applyCommissionTx, applyRatingTx, applySettlementTx, claimRestaurantOrderTx, createRestaurantOrder, createRestaurantOrderWithPromoTx, createSupportTicket, deleteDocById, firebaseEnabled, loadAdminSettings, loadDoc, loadDocChecked, loadLaunch, loadLaunchChecked, loadSupportPhones, markOrderChatRead, nextOrderNumber, nextRestaurantOrderNumber, normalizeSavedAddress, orderChatThreadId, promoRejectMessage, saveAdminSettings, saveLocationTrail, saveMenuItem, saveMonitoringAlert, saveMonitoringPhones, saveOfflineGap, savePromoCode, saveRestaurant, saveSalaryPayment, saveShiftReport, saveSupportPhones, sendOrderChatMessage, sendSupportMessage, setFirestoreErrorHandler, settleDriverOwedTx, subscribeCall, subscribeDrivers, subscribeLaunchWaitlist, subscribeMenuItems, subscribeMonitoringAlerts, subscribeMonitoringPhones, subscribeMySupportChats, subscribeMySupportTickets, subscribeOfflineGaps, subscribeOrderChat, subscribePassengers, subscribePayments, subscribePromoCodes, subscribeRestaurantOrders, subscribeRestaurants, subscribeRides, subscribeSalaryPayments, subscribeShiftReports, subscribeSupportChat, subscribeSupportChats, subscribeSupportPhones, subscribeSupportTickets, subscribeWaitlist, supportThreadIdFor, transferBreakdownOrderTx, transferRestaurantOrderTx, updateCallDoc, updateRestaurantOrder, updateSupportTicket, uploadImageAsDataUrl, saveDoc, validatePromoCode } from './firebaseDb'
+import { absentShiftAlertMessage, calcPromoDiscount, calcRestaurantDeliveryFee, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, courierApplicationDecision, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverPayKind, driverRoleOf, driverTitle, hasPendingApplication, isDriverReachable, isDriverVanished, isStageLate, lateShiftAlertMessage, lateStatusForShift, monthKeyOf, monthLabelAr, newCourierApplication, pickupCodeFor, promoTotalAfterDiscount, registrationRoleForNewDriver, restaurantMonthTotals, restoreDriverServerFields, returnAmountFor, roleAllowsService, roleToWorkMode, shiftActiveAt, shiftRemainingMinutes, shiftStartDate, vehiclePickReady, type ShiftHours } from './pricing'
+import { approvePaymentTx, applyCommissionTx, applyRatingTx, applySettlementTx, claimRestaurantOrderTx, createRestaurantOrder, createRestaurantOrderWithPromoTx, createSupportTicket, deleteDocById, firebaseEnabled, loadAdminSettings, loadDoc, loadDocChecked, loadLaunch, loadLaunchChecked, loadSupportPhones, markOrderChatRead, nextOrderNumber, nextRestaurantOrderNumber, normalizeSavedAddress, orderChatThreadId, promoRejectMessage, saveAdminSettings, saveCourierApplication, saveLocationTrail, saveMenuItem, saveMonitoringAlert, saveMonitoringPhones, saveOfflineGap, savePromoCode, saveRestaurant, saveSalaryPayment, saveShiftReport, saveSupportPhones, sendOrderChatMessage, sendSupportMessage, setFirestoreErrorHandler, settleDriverOwedTx, subscribeCall, subscribeCourierApplications, subscribeDrivers, subscribeLaunchWaitlist, subscribeMenuItems, subscribeMonitoringAlerts, subscribeMonitoringPhones, subscribeMySupportChats, subscribeMySupportTickets, subscribeOfflineGaps, subscribeOrderChat, subscribePassengers, subscribePayments, subscribePromoCodes, subscribeRestaurantOrders, subscribeRestaurants, subscribeRides, subscribeSalaryPayments, subscribeShiftReports, subscribeSupportChat, subscribeSupportChats, subscribeSupportPhones, subscribeSupportTickets, subscribeWaitlist, supportThreadIdFor, transferBreakdownOrderTx, transferRestaurantOrderTx, updateCallDoc, updateRestaurantOrder, updateSupportTicket, uploadImageAsDataUrl, saveDoc, validatePromoCode } from './firebaseDb'
 import { VoiceCall } from './voiceCall'
 import type { VoiceCallEvent } from './voiceCall'
 import { getFirebaseAuth } from './firebaseApp'
@@ -45,7 +45,7 @@ import {
   SERVICE_LABELS,
   VEHICLE_LABELS,
 } from './types'
-import type { AdminSettings, BreakdownReport, DriverProfile, DriverRole, LatLng, LaunchSettings, MenuItem, Offer, OfflineGap, OrderChat, PaymentRequest, PromoCode, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, Role, SalaryPayment, SavedAddress, ServiceKind, ShiftId, SupportChat, SupportTicket, VehicleType, WorkMode } from './types'
+import type { AdminSettings, BreakdownReport, CourierApplication, DriverProfile, DriverRole, LatLng, LaunchSettings, MenuItem, Offer, OfflineGap, OrderChat, PaymentRequest, PromoCode, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, Role, SalaryPayment, SavedAddress, ServiceKind, ShiftId, SupportChat, SupportTicket, VehicleType, WorkMode } from './types'
 
 function stars(value: number, onRate?: (n: number) => void) {
   return (
@@ -943,10 +943,18 @@ export default function App() {
    *  الإدارة). بيتظبط عند تأكيد الـ OTP: كابتن جديد = true، كابتن
    *  مسجل قبل كده = false. */
   const [vehiclePickable, setVehiclePickable] = useState(false)
-  /** (v70) اختيار الدور عند التسجيل — سواق جديد لسه مختارش دوره:
+  /** (v72) اختيار المركبة عند التسجيل — سواق جديد لسه مختارش مركبته:
    *  مفيش افتراضي صامت؛ الشاشة دي بتحجب الرئيسية لحد ما يختار
-   *  (مندوب = موتوسيكل بس؛ كابتن = توكتوك أو موتوسيكل). */
-  const [rolePick, setRolePick] = useState<{ role: DriverRole | null; vehicle: VehicleType | null } | null>(null)
+   *  (توكتوك أو موتوسيكل). التسجيل الذاتي = كابتن مشاوير بس (الدور
+   *  ثابت)؛ مندوب المطاعم تعيين من الأدمن/المتابعة بس. */
+  const [vehiclePick, setVehiclePick] = useState<{ vehicle: VehicleType | null } | null>(null)
+  /** (v72) طلب انضمام كمندوب مطاعم — استمارة كابتن المشاوير. */
+  const [courierJoinOpen, setCourierJoinOpen] = useState(false)
+  const [courierJoinName, setCourierJoinName] = useState('')
+  const [courierJoinVehicle, setCourierJoinVehicle] = useState<VehicleType | null>(null)
+  const [courierJoinSent, setCourierJoinSent] = useState(false)
+  const [courierJoinBusy, setCourierJoinBusy] = useState(false)
+  const [courierAppBusy, setCourierAppBusy] = useState<string | null>(null)
   const [pickup, setPickup] = useState<LatLng | null>(null)
   const [destination, setDestination] = useState<LatLng | null>(null)
   const [pickupLabel, setPickupLabel] = useState('')
@@ -1887,13 +1895,14 @@ export default function App() {
   useEffect(() => {
     if (!firebaseEnabled) return undefined
     if (!isAdmin && !isMonitor) {
-      setState((s) => (s.monitoringAlerts.length || s.shiftReports.length || s.salaryPayments.length || s.offlineGaps.length ? { ...s, monitoringAlerts: [], shiftReports: [], salaryPayments: [], offlineGaps: [] } : s))
+      setState((s) => (s.monitoringAlerts.length || s.shiftReports.length || s.salaryPayments.length || s.offlineGaps.length || s.courierApplications.length ? { ...s, monitoringAlerts: [], shiftReports: [], salaryPayments: [], offlineGaps: [], courierApplications: [] } : s))
       return undefined
     }
     const unsubs: Array<() => void> = []
     unsubs.push(subscribeMonitoringAlerts((remote) => setState((s) => ({ ...s, monitoringAlerts: remote }))))
     unsubs.push(subscribeShiftReports((remote) => setState((s) => ({ ...s, shiftReports: remote }))))
     unsubs.push(subscribeOfflineGaps((remote) => setState((s) => ({ ...s, offlineGaps: remote }))))
+    unsubs.push(subscribeCourierApplications((remote) => setState((s) => ({ ...s, courierApplications: remote }))))
     if (isAdmin) {
       unsubs.push(subscribeSalaryPayments((remote) => setState((s) => ({ ...s, salaryPayments: remote }))))
     }
@@ -3342,10 +3351,12 @@ export default function App() {
       // (v14) كابتن جديد لسه مسجلش = يقدر يختار مركبته مرة واحدة في الملف الشخصي.
       setVehiclePickable(!src)
       if (!src && !supportList.includes(phone)) {
-        // (v70) سواق جديد: مفيش افتراضي صامت — اختيار الدور أولاً قبل
-        // إنشاء الملف على السيرفر (لا كابتن مشاوير ولا توكتوك افتراضي).
+        // (v72) سواق جديد: مفيش افتراضي صامت — اختيار المركبة أولاً
+        // قبل إنشاء الملف على السيرفر. التسجيل الذاتي = كابتن مشاوير
+        // بس (الدور ثابت)؛ مندوب المطاعم تعيين من الأدمن/المتابعة بس
+        // (أو بطلب انضمام من الملف الشخصي).
         // رقم الدعم مستثنى (موظف مش سواق — بيدخل الكونسول).
-        setRolePick({ role: null, vehicle: null })
+        setVehiclePick({ vehicle: null })
         setDriverProfileLoaded(true)
         update({ driver: { ...defaultDriver(), phone, code, createdAt: Date.now() } })
       } else {
@@ -3430,12 +3441,12 @@ export default function App() {
     setOtpInput('')
   }
 
-  /** (v70) تأكيد اختيار الدور عند التسجيل — بينشئ ملف السواق على
-   *  السيرفر بالدور والمركبة المختارين صراحةً (مفيش افتراضي). */
-  function confirmRolePick() {
-    if (!rolePick || !rolePickReady(rolePick.role, rolePick.vehicle)) return
-    const role = rolePick.role as DriverRole
-    const vehicle: VehicleType = role === 'courier' ? 'motorcycle' : (rolePick.vehicle as VehicleType)
+  /** (v72) تأكيد اختيار المركبة عند التسجيل — بينشئ ملف السواق على
+   *  السيرفر ككابتن مشاوير بالمركبة المختارة صراحةً (مفيش افتراضي،
+   *  ومفيش اختيار دور — الدور ثابت كابتن مشاوير). */
+  function confirmVehiclePick() {
+    if (!vehiclePick || !vehiclePickReady(vehiclePick.vehicle)) return
+    const vehicle = vehiclePick.vehicle as VehicleType
     const phone = state.driver.phone
     const code = state.driver.code || driverCodeForPhone(phone)
     const driver: DriverProfile = {
@@ -3444,8 +3455,8 @@ export default function App() {
       phone,
       code,
       vehicleType: vehicle,
-      workMode: roleToWorkMode(role),
-      role,
+      workMode: 'rides',
+      role: registrationRoleForNewDriver(),
       shift: 'none',
       monthlySalary: 8000,
       owedToAdmin: 0,
@@ -3456,11 +3467,57 @@ export default function App() {
     update({ driver })
     setDriverProfileLoaded(true)
     setVehiclePickable(false)
-    setRolePick(null)
+    setVehiclePick(null)
     setRole('driver')
     void saveDoc('drivers', code, driver as unknown as Record<string, unknown>)
     void recordDeviceAndIp('drivers', code)
-    showNotice(role === 'courier' ? 'اتسجلت مندوب توصيل 📦 — أهلاً بيك!' : 'اتسجلت كابتن مشاوير 🛺 — أهلاً بيك!')
+    showNotice('اتسجلت كابتن مشاوير 🛺 — أهلاً بيك!')
+  }
+
+  /** (v72) إرسال طلب انضمام كمندوب مطاعم — من الملف الشخصي لكابتن
+   *  المشاوير. طلب واحد معلّق بس في المرة (لو عنده طلب معلّق مينفعش
+   *  يبعت تاني لحد ما يتقرر الأول). */
+  async function submitCourierJoin() {
+    const driverCode = effectiveDriver.code
+    if (!driverCode || courierJoinBusy) return
+    if (hasPendingApplication(state.courierApplications, driverCode)) {
+      showNotice('عندك طلب انضمام معلّق — هنكلمك قريب ✅')
+      return
+    }
+    const name = courierJoinName.trim()
+    const vehicle = courierJoinVehicle
+    if (!name || !vehicle) {
+      showNotice('اكتب اسمك واختار مركبتك.')
+      return
+    }
+    setCourierJoinBusy(true)
+    try {
+      const app = newCourierApplication(driverCode, name, effectiveDriver.phone, vehicle, Date.now())
+      await saveCourierApplication(app)
+      setCourierJoinSent(true)
+      setCourierJoinOpen(false)
+      showNotice('طلبك اتبعت — هنكلمك قريب ✅')
+    } finally {
+      setCourierJoinBusy(false)
+    }
+  }
+
+  /** (v72) الموافقة/الرفض على طلب انضمام كمندوب مطاعم — من لوحة
+   *  الإدارة أو شاشة المتابعة. الموافقة بتقلب دور السواق لمندوب
+   *  توصيل ومركبته موتوسيكل؛ الرفض بيعلّم الطلب مرفوض بس (من غير
+   *  ما يغيّر الدور). */
+  async function reviewCourierApplication(app: CourierApplication, approve: boolean) {
+    if (courierAppBusy) return
+    setCourierAppBusy(app.id)
+    try {
+      const decidedBy = effectiveDriver.phone || state.driver.phone
+      const { application, driverPatch } = courierApplicationDecision(app, approve, decidedBy, Date.now())
+      if (driverPatch) await saveDoc('drivers', app.driverCode, driverPatch)
+      await saveCourierApplication(application)
+      showNotice(approve ? `وافقت على ${application.driverName} — بقى مندوب توصيل 📦 ✅` : `رفضت طلب ${application.driverName} ❌`)
+    } finally {
+      setCourierAppBusy(null)
+    }
   }
 
   async function verifyOtp() {
@@ -6337,36 +6394,31 @@ export default function App() {
     </div>
   )
 
-  /** (v70) شاشة اختيار الدور عند التسجيل — بتحجب كل حاجة لحد ما السواق
-   *  الجديد يختار دوره صراحةً (مفيش اختيار افتراضي محدد مسبقاً). */
-  const rolePickView = rolePick ? (
+  /** (v72) شاشة اختيار المركبة عند التسجيل — بتحجب كل حاجة لحد ما
+   *  السواق الجديد يختار مركبته صراحةً (مفيش اختيار افتراضي).
+   *  التسجيل الذاتي = كابتن مشاوير بس (الدور ثابت)؛ مندوب المطاعم
+   *  بيتعيّن من الإدارة — مش من التسجيل. */
+  const vehiclePickView = vehiclePick ? (
     <div className="card kh-dark">
       <div className="kh-card-head">
         <div>
           <span className="lbl">أول مرة تسجّل كسواق</span>
-          <b>اختار دورك 👤</b>
+          <b>اختار مركبتك 🛺</b>
         </div>
       </div>
-      <p className="muted">اختار دورك مرة واحدة — مينفعش تغيّره بعد كده من التطبيق (التغيير عند الأدمن بس). مندوب التوصيل بيوصل أوردرات مطاعم (مرتب شهري + شفتات)، وكابتن المشاوير بيوصل مشاوير ركاب وطلب خاص (عمولة 10%).</p>
+      <p className="muted">هتتسجل كابتن مشاوير — مشاوير ركاب وطلب خاص (عمولة 10%)، وبتفتح وتقفل براحتك. اختار مركبتك: توكتوك أو موتوسيكل. (مندوب توصيل المطاعم بيتعيّن من الإدارة — مش من التسجيل.)</p>
       <div className="kh-veh">
-        <button type="button" className={rolePick.role === 'courier' ? 'active' : ''} onClick={() => setRolePick({ role: 'courier', vehicle: 'motorcycle' })}>📦 مندوب توصيل</button>
-        <button type="button" className={rolePick.role === 'rider' ? 'active' : ''} onClick={() => setRolePick({ role: 'rider', vehicle: null })}>🛺 كابتن مشاوير</button>
+        <button type="button" className={vehiclePick.vehicle === 'tuk-tuk' ? 'active' : ''} onClick={() => setVehiclePick({ vehicle: 'tuk-tuk' })}>🛺 توكتوك</button>
+        <button type="button" className={vehiclePick.vehicle === 'motorcycle' ? 'active' : ''} onClick={() => setVehiclePick({ vehicle: 'motorcycle' })}>🏍️ موتوسيكل</button>
       </div>
-      {rolePick.role === 'courier' && (
-        <p className="muted">مندوب التوصيل: موتوسيكل بس 🏍️ — أوردرات مطاعم، مرتب شهري + شفتات.</p>
-      )}
-      {rolePick.role === 'rider' && (
-        <>
-          <p className="muted">كابتن المشاوير: اختار مركبتك — توكتوك أو موتوسيكل.</p>
-          <div className="kh-veh">
-            <button type="button" className={rolePick.vehicle === 'tuk-tuk' ? 'active' : ''} onClick={() => setRolePick({ ...rolePick, vehicle: 'tuk-tuk' })}>🛺 توكتوك</button>
-            <button type="button" className={rolePick.vehicle === 'motorcycle' ? 'active' : ''} onClick={() => setRolePick({ ...rolePick, vehicle: 'motorcycle' })}>🏍️ موتوسيكل</button>
-          </div>
-        </>
-      )}
-      <button className="btn" disabled={!rolePickReady(rolePick.role, rolePick.vehicle)} onClick={() => confirmRolePick()}>تأكيد دوري ✅</button>
+      <button className="btn" disabled={!vehiclePickReady(vehiclePick.vehicle)} onClick={() => confirmVehiclePick()}>تأكيد مركبتي ✅</button>
     </div>
   ) : null
+
+  /** (v72) آخر طلب انضمام للسواق الحالي — لحالة زر الانضمام في الملف الشخصي. */
+  const myLatestCourierApp = [...state.courierApplications]
+    .filter((a) => a.driverCode === effectiveDriver.code)
+    .sort((a, b) => b.createdAt - a.createdAt)[0] ?? null
 
   // الملف الشخصي للكابتن: بياناته وبطاقته وصورته (v10: لوحة داكنة + شريط كحلي + مختار مركبة زي الرئيسية)
   const driverProfileView = (
@@ -6397,13 +6449,13 @@ export default function App() {
             <input placeholder="اللون — مش متسجل" value={state.driver.color} onChange={(e) => update({ driver: { ...state.driver, color: e.target.value } })} />
             <input placeholder="الموديل — مش متسجل" value={state.driver.model} onChange={(e) => update({ driver: { ...state.driver, model: e.target.value } })} />
           </div>
-          {/* (v69) اختيار الدور عند التسجيل — مساران منفصلان: مندوب
-              توصيل (مطاعم بس، مرتب + شفتات) أو كابتن مشاوير (مشاوير
-              ركاب + طلب خاص، عمولة 10%). الدور نفسه يحدد الشغل. */}
+          {/* (v72) التسجيل الذاتي = كابتن مشاوير بس (الدور ثابت)؛
+              مندوب المطاعم بيتعيّن من الإدارة/المتابعة (أو بطلب
+              انضمام من هنا). الدور نفسه يحدد الشغل. */}
           <div className="kh-sec-head"><h3>دورك في التطبيق</h3></div>
-          {/* (v70) الدور للعرض بس — بيتحدد مرة واحدة عند التسجيل،
-              والتغيير بعد كده عند الأدمن بس (مفيش تبديل من هنا). */}
-          <p className="muted">دورك: <b>{DRIVER_ROLE_LABELS[myRole]}</b> — الدور بيتحدد مرة واحدة عند التسجيل، ولو عايز تغيّره كلّم الأدمن.</p>
+          {/* (v72) الدور للعرض بس — التسجيل كابتن مشاوير، ومندوب
+              المطاعم بيتعيّن من الإدارة/المتابعة (مفيش تبديل من هنا). */}
+          <p className="muted">دورك: <b>{DRIVER_ROLE_LABELS[myRole]}</b> — التسجيل كابتن مشاوير، ومندوب المطاعم بيتعيّن من الإدارة أو المتابعة.</p>
           <div className="kh-sec-head"><h3>نوع مركبتك</h3></div>
           {vehiclePickable ? (
             <>
@@ -6447,6 +6499,33 @@ export default function App() {
           <button className="btn small" onClick={() => { setVehiclePickable(false); setDriverFormOpen(true) }}><IconEdit /> تعديل بياناتي</button>
         </div>
       )}
+      {/* (v72) طلب انضمام كمندوب مطاعم — لكابتن المشاوير بس (المندوب
+          أصلاً مندوب). طلب واحد معلّق بس في المرة. */}
+      {myRole === 'rider' && (<>
+        <div className="kh-sec-head"><h3>📦 انضم كمندوب مطاعم</h3></div>
+        {myLatestCourierApp?.status === 'pending' || (courierJoinSent && myLatestCourierApp?.status !== 'rejected') ? (
+          <p className="muted">طلبك اتبعت — هنكلمك قريب ✅{myLatestCourierApp?.status === 'pending' ? ` (طلب معلّق من ${fmtTime(myLatestCourierApp.createdAt)})` : ''}</p>
+        ) : courierJoinOpen ? (
+          <div className="grid">
+            <input placeholder="الاسم" value={courierJoinName} onChange={(e) => setCourierJoinName(e.target.value)} />
+            <input dir="ltr" placeholder="رقم التليفون" value={effectiveDriver.phone} readOnly />
+            <div className="kh-veh">
+              <button type="button" className={courierJoinVehicle === 'tuk-tuk' ? 'active' : ''} onClick={() => setCourierJoinVehicle('tuk-tuk')}>🛺 توكتوك</button>
+              <button type="button" className={courierJoinVehicle === 'motorcycle' ? 'active' : ''} onClick={() => setCourierJoinVehicle('motorcycle')}>🏍️ موتوسيكل</button>
+            </div>
+            <p className="muted">اختار مركبتك — مندوب المطاعم موتوسيكل بس، وهنكلمك ونتأكد أن معاك موتوسيكل قبل الموافقة.</p>
+            <div className="row">
+              <button className="btn" disabled={courierJoinBusy || !courierJoinName.trim() || !courierJoinVehicle} onClick={() => void submitCourierJoin()}>ابعت الطلب 📩</button>
+              <button className="btn soft" onClick={() => setCourierJoinOpen(false)}>إلغاء</button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <p className="muted">عايز تبقى مندوب توصيل مطاعم (مرتب شهري + شفتات)؟ ابعت طلب انضمام وهنكلمك.</p>
+            <button className="btn" onClick={() => { setCourierJoinName(state.driver.name || ''); setCourierJoinVehicle(state.driver.vehicleType || null); setCourierJoinOpen(true) }}>📦 انضم كمندوب مطاعم</button>
+          </>
+        )}
+      </>)}
       {/* (v46) لوحة عمل السائقين — اتنقلت هنا من الرئيسية. */}
       <div className="kh-sec-head"><h3>لوحة عمل السائقين</h3></div>
       {driverDashboardSection}
@@ -10191,6 +10270,29 @@ export default function App() {
     offline: { label: 'أوفلاين', color: '#64748b', emoji: '⚪' },
     vanished: { label: 'مختفي 📵', color: '#7c3aed', emoji: '📵' },
   }
+  /** (v72) قايمة طلبات الانضمام كمندوب مطاعم — مشتركة بين لوحة
+   *  الإدارة (تبويب المزيد) وشاشة المتابعة. الموافقة بتقلب دور
+   *  السواق لمندوب توصيل (موتوسيكل)؛ الرفض بيعلّم الطلب مرفوض بس. */
+  const courierApplicationsSection = (
+    <>
+      <h3><span className="icon-chip sm">📦</span>طلبات الانضمام كمندوب مطاعم ({state.courierApplications.filter((a) => a.status === 'pending').length} مستنية)</h3>
+      <p className="muted">كباتن المشاوير اللي عايزين يبقوا مناديب توصيل مطاعم — اتصل بيه الأول واتأكد أن معاه موتوسيكل قبل الموافقة (لو معاه توكتوك بس ما توافقش).</p>
+      {state.courierApplications.length === 0 && <p>مفيش طلبات انضمام لسه.</p>}
+      {[...state.courierApplications].sort((a, b) => b.createdAt - a.createdAt).map((a) => (
+        <div key={a.id} className="ride">
+          <b>{a.driverName}</b> ({a.driverCode}) — <a className="phone-chip" href={`tel:${a.phone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {a.phone}</a>
+          <br />المركبة: {VEHICLE_LABELS[a.vehicle]} — الحالة: {a.status === 'pending' ? '⏳ مستني' : a.status === 'approved' ? '✅ اتوافق عليه' : '❌ مرفوض'} — اتبعت: {fmtTime(a.createdAt)}
+          {a.status === 'pending' && (
+            <div className="row" style={{ marginTop: 6 }}>
+              <button className="btn" disabled={courierAppBusy === a.id} onClick={() => void reviewCourierApplication(a, true)}>✅ وافق — بقى مندوب توصيل</button>
+              <button className="btn danger" disabled={courierAppBusy === a.id} onClick={() => void reviewCourierApplication(a, false)}>❌ ارفض</button>
+            </div>
+          )}
+        </div>
+      ))}
+    </>
+  )
+
   const monitorContent = (() => {
     const hours: ShiftHours = { shift1Start: state.admin.shift1Start ?? 12, shift1End: state.admin.shift1End ?? 24, shift2Start: state.admin.shift2Start ?? 15, shift2End: state.admin.shift2End ?? 3 }
     const activeOrderFor = (d: DriverProfile): RestaurantOrder | null =>
@@ -10366,6 +10468,7 @@ export default function App() {
             ))}
           </>
         )}
+        {courierApplicationsSection}
         <h3><span className="icon-chip sm">📊</span>تقارير الشفتات</h3>
         {recentReports.length === 0 && <p>لسه مفيش تقارير شفتات — أول تقرير هيظهر بعد أول شفت يخلص.</p>}
         {recentReports.map((rep) => (
@@ -10936,6 +11039,7 @@ export default function App() {
           {p.lastRegisterIp ? <><br />🌐 آخر IP اتسجّل منه: {p.lastRegisterIp}{ipShareCount(p.lastRegisterIp) > 1 ? ` — ${ipShareCount(p.lastRegisterIp)} حسابات بنفس الـ IP` : ''}</> : null}
         </div>
       ))}
+      {courierApplicationsSection}
       <h3><span className="icon-chip sm"><IconBell /></span>قايمة انتظار 🔔</h3>
       <p className="muted">أرقام سابها عملاء عشان نبلغهم (قايمة قديمة من قبل التوسع): {state.waitlist.length}</p>
       {state.waitlist.length === 0 && <p>مفيش حد في القايمة.</p>}
@@ -11466,8 +11570,8 @@ export default function App() {
       )}
       {supportLandingPending || monitorLandingPending ? (
         <div className="card"><p>جارٍ تحميل حسابك…</p></div>
-      ) : rolePick ? (
-        rolePickView
+      ) : vehiclePick ? (
+        vehiclePickView
       ) : (
         <>
       {role === 'passenger' && (isSupport && !isAdmin && !supportAsCustomer ? supportConsoleView : isMonitor && !monitorViewOff ? monitorView : passengerView)}

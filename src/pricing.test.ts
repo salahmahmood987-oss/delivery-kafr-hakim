@@ -1,7 +1,7 @@
 // Node logic test for src/pricing.ts (v37) — run with:
 //   node --experimental-strip-types src/pricing.test.ts   (from the app dir)
 // or: node src/pricing.test.ts  (Node 24 strips types by default)
-import { absentShiftAlertMessage, calcDeliveryFee, calcPromoDiscount, calcRestaurantDeliveryFee, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverPayKind, driverRoleOf, driverTitle, explicitDriverRole, hourInShift, isDriverReachable, isDriverVanished, isStageLate, lateShiftAlertMessage, lateStatusForShift, monthKeyOf, monthLabelAr, pickupCodeFor, promoTotalAfterDiscount, restaurantMonthTotals, restoreDriverServerFields, returnAmountFor, roleAllowsService, rolePickReady, shiftRemainingMinutes, shiftStartDate, stageAllowedMinutes } from './pricing.ts'
+import { absentShiftAlertMessage, calcDeliveryFee, calcPromoDiscount, calcRestaurantDeliveryFee, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, courierApplicationDecision, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverPayKind, driverRoleOf, driverTitle, hasPendingApplication, hourInShift, isDriverReachable, isDriverVanished, isStageLate, lateShiftAlertMessage, lateStatusForShift, monthKeyOf, monthLabelAr, newCourierApplication, pickupCodeFor, promoTotalAfterDiscount, registrationRoleForNewDriver, restaurantMonthTotals, restoreDriverServerFields, returnAmountFor, roleAllowsService, shiftRemainingMinutes, shiftStartDate, stageAllowedMinutes, vehiclePickReady } from './pricing.ts'
 
 let failures = 0
 function check(name: string, actual: unknown, expected: unknown) {
@@ -263,18 +263,27 @@ check('routing: rider tuk-tuk + ride_motorcycle -> no', roleAllowsService('rider
 check('routing: rider motorcycle + ride_motorcycle -> yes', roleAllowsService('rider', 'motorcycle', 'ride_motorcycle'), true)
 check('routing: rider motorcycle + restaurant -> no', roleAllowsService('rider', 'motorcycle', 'restaurant'), false)
 
-// (v70) اختيار الدور عند التسجيل — مفيش افتراضي صامت: الدور الصريح
-// بس هو اللي يتحسب؛ مستند من غير دور مختار = null (مش اشتقاق من المركبة).
-check('explicit role: rider kept', explicitDriverRole({ role: 'rider' }), 'rider')
-check('explicit role: courier kept', explicitDriverRole({ role: 'courier' }), 'courier')
-check('explicit role: null role + tuk-tuk -> null (no silent default)', explicitDriverRole({ role: null, vehicleType: 'tuk-tuk' }), null)
-check('explicit role: no role field -> null', explicitDriverRole({ vehicleType: 'tuk-tuk' }), null)
-check('explicit role: empty doc -> null', explicitDriverRole({}), null)
-check('role pick: nothing chosen -> not ready', rolePickReady(null, null), false)
-check('role pick: courier ready without vehicle pick', rolePickReady('courier', null), true)
-check('role pick: rider without vehicle -> not ready', rolePickReady('rider', null), false)
-check('role pick: rider + tuk-tuk ready', rolePickReady('rider', 'tuk-tuk'), true)
-check('role pick: rider + motorcycle ready', rolePickReady('rider', 'motorcycle'), true)
+// (v72) التسجيل الذاتي = كابتن مشاوير بس — مفيش اختيار دور عند التسجيل:
+// الدور ثابت rider، والاختيار الوحيد هو المركبة (مفيش افتراضي).
+check('v72 registration: new driver role is rider (no role choice)', registrationRoleForNewDriver(), 'rider')
+check('v72 vehicle pick: nothing chosen -> not ready', vehiclePickReady(null), false)
+check('v72 vehicle pick: tuk-tuk ready', vehiclePickReady('tuk-tuk'), true)
+check('v72 vehicle pick: motorcycle ready', vehiclePickReady('motorcycle'), true)
+
+// (v72) طلب انضمام كمندوب مطاعم — بيتحفظ pending، وطلب معلّق واحد
+// بس بيمنع طلب تاني، والموافقة بتقلب الدور لمندوب (موتوسيكل).
+const JOIN_NOW = 1796580000000
+const joinApp = newCourierApplication('D-201550364699', 'كابتن-4699', '+201550364699', 'motorcycle', JOIN_NOW)
+check('v72 join: new application is pending', joinApp.status, 'pending')
+check('v72 join: application keeps driver + phone + vehicle', `${joinApp.driverCode}|${joinApp.phone}|${joinApp.vehicle}`, 'D-201550364699|+201550364699|motorcycle')
+check('v72 join: pending blocks a second request', hasPendingApplication([joinApp], 'D-201550364699'), true)
+check('v72 join: other driver not blocked', hasPendingApplication([joinApp], 'D-201550364698'), false)
+check('v72 join: decided request does not block', hasPendingApplication([{ ...joinApp, status: 'rejected' }], 'D-201550364699'), false)
+check('v72 join: approval flips role to courier', courierApplicationDecision(joinApp, true, '+201550364683', JOIN_NOW + 1000).driverPatch?.role, 'courier')
+check('v72 join: approval forces motorcycle', courierApplicationDecision(joinApp, true, '+201550364683', JOIN_NOW + 1000).driverPatch?.vehicleType, 'motorcycle')
+check('v72 join: approval marks application approved', courierApplicationDecision(joinApp, true, '+201550364683', JOIN_NOW + 1000).application.status, 'approved')
+check('v72 join: rejection leaves role unchanged', courierApplicationDecision(joinApp, false, '+201550364683', JOIN_NOW + 1000).driverPatch, null)
+check('v72 join: rejection marks application rejected', courierApplicationDecision(joinApp, false, '+201550364683', JOIN_NOW + 1000).application.status, 'rejected')
 
 // (v70) نوع الأجر حسب الدور — المرتب للمناديب بس، كابتن المشاوير عمولة
 check('pay kind: courier -> salary', driverPayKind('courier'), 'salary')
