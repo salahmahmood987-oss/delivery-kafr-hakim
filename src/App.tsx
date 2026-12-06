@@ -12,7 +12,7 @@ import { IconBack, IconBell, IconChat, IconCheck, IconDriver, IconEdit, IconHist
 import logoUrl from './assets/icon-1024.png'
 import { APP_VERSION, VERSION_URL } from './version'
 import { calcDeliveryFee, calcPromoDiscount, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverTitle, monthKeyOf, monthLabelAr, pickupCodeFor, promoTotalAfterDiscount, restaurantMonthTotals, returnAmountFor } from './pricing'
-import { approvePaymentTx, applyCommissionTx, applyRatingTx, claimRestaurantOrderTx, createRestaurantOrder, createRestaurantOrderWithPromoTx, createSupportTicket, deleteDocById, firebaseEnabled, loadAdminSettings, loadDoc, loadDocChecked, loadLaunch, loadLaunchChecked, loadSupportPhones, markOrderChatRead, nextOrderNumber, nextRestaurantOrderNumber, normalizeSavedAddress, orderChatThreadId, promoRejectMessage, saveAdminSettings, saveMenuItem, savePromoCode, saveRestaurant, saveSupportPhones, sendOrderChatMessage, sendSupportMessage, setFirestoreErrorHandler, subscribeCall, subscribeDrivers, subscribeLaunchWaitlist, subscribeMenuItems, subscribeMySupportTickets, subscribeOrderChat, subscribePassengers, subscribePayments, subscribePromoCodes, subscribeRestaurantOrders, subscribeRestaurants, subscribeRides, subscribeSupportChat, subscribeSupportChats, subscribeSupportPhones, subscribeSupportTickets, subscribeWaitlist, transferRestaurantOrderTx, updateCallDoc, updateRestaurantOrder, updateSupportTicket, uploadImageAsDataUrl, saveDoc, validatePromoCode } from './firebaseDb'
+import { approvePaymentTx, applyCommissionTx, applyRatingTx, claimRestaurantOrderTx, createRestaurantOrder, createRestaurantOrderWithPromoTx, createSupportTicket, deleteDocById, firebaseEnabled, loadAdminSettings, loadDoc, loadDocChecked, loadLaunch, loadLaunchChecked, loadSupportPhones, markOrderChatRead, nextOrderNumber, nextRestaurantOrderNumber, normalizeSavedAddress, orderChatThreadId, promoRejectMessage, saveAdminSettings, saveMenuItem, savePromoCode, saveRestaurant, saveSupportPhones, sendOrderChatMessage, sendSupportMessage, setFirestoreErrorHandler, subscribeCall, subscribeDrivers, subscribeLaunchWaitlist, subscribeMenuItems, subscribeMySupportChats, subscribeMySupportTickets, subscribeOrderChat, subscribePassengers, subscribePayments, subscribePromoCodes, subscribeRestaurantOrders, subscribeRestaurants, subscribeRides, subscribeSupportChat, subscribeSupportChats, subscribeSupportPhones, subscribeSupportTickets, subscribeWaitlist, supportThreadIdFor, transferRestaurantOrderTx, updateCallDoc, updateRestaurantOrder, updateSupportTicket, uploadImageAsDataUrl, saveDoc, validatePromoCode } from './firebaseDb'
 import { VoiceCall } from './voiceCall'
 import type { VoiceCallEvent } from './voiceCall'
 import { getFirebaseAuth } from './firebaseApp'
@@ -843,7 +843,7 @@ export default function App() {
     setSupportTicketFilter('all')
     setSupportTicketQuery('')
     setSupportTicketId(null)
-    setSupportChatPhone(null)
+    setSupportChatId(null)
     setSupportReplyDraft('')
     setSupportOrderSel(null)
     setSupportOrderSearch('')
@@ -1206,6 +1206,9 @@ export default function App() {
   const [lightbox, setLightbox] = useState<string | null>(null)
   // شات الدعم (v50): محادثتي أنا (راكب/كابتن) + مسودة رسالتي
   const [mySupportChat, setMySupportChat] = useState<SupportChat | null>(null)
+  // (v64) كل خيوط الدعم بتاعتي (الشات العام + خيوط الطلبات) — عشان
+  // شارة «فيه رد جديد» تتحسب على كل خيوطي مش على الخيط المفتوح بس.
+  const [mySupportChats, setMySupportChats] = useState<SupportChat[]>([])
   const [supportDraft, setSupportDraft] = useState('')
   const [supportBusy, setSupportBusy] = useState(false)
   // (v28) شات الطلب بين الكابتن والعميل — خريطة threadId ← المحادثة،
@@ -1254,7 +1257,11 @@ export default function App() {
   // «جارٍ تحميل…» لحد ما السيرفر يرد.
   const [passengerSynced, setPassengerSynced] = useState(false)
   const [supportTicketId, setSupportTicketId] = useState<string | null>(null)
-  const [supportChatPhone, setSupportChatPhone] = useState<string | null>(null)
+  const [supportChatId, setSupportChatId] = useState<string | null>(null)
+  // (v64) الطلب اللي خيط شات الدعم المفتوح عنه عند العميل/الكابتن —
+  // null = الشات العام (مشكلة شخصية). الخيط بيتحدد من الطلب اللي
+  // اتفتح منه الدعم، مش من رقم التليفون بس.
+  const [supportChatOrder, setSupportChatOrder] = useState<SupportOrderItem | null>(null)
   const [supportReplyDraft, setSupportReplyDraft] = useState('')
   const [supportReplyBusy, setSupportReplyBusy] = useState(false)
   const [supportOrderSel, setSupportOrderSel] = useState<SupportOrderItem | null>(null)
@@ -1268,8 +1275,8 @@ export default function App() {
   const [supportTransferPick, setSupportTransferPick] = useState<string | null>(null)
   // (v25) إضافة موظف دعم جديد من لوحة الإدارة — مسودة الرقم في الخانة
   const [newSupportPhone, setNewSupportPhone] = useState('')
-  // شات الدعم عند الأدمن: رقم المحادثة المفتوحة + مسودة الرد
-  const [adminSupportPhone, setAdminSupportPhone] = useState<string | null>(null)
+  // شات الدعم عند الأدمن: معرّف الخيط المفتوح + مسودة الرد
+  const [adminSupportThreadId, setAdminSupportThreadId] = useState<string | null>(null)
   const [adminSupportDraft, setAdminSupportDraft] = useState('')
   const [adminSupportBusy, setAdminSupportBusy] = useState(false)
   const supportListRef = useRef<HTMLDivElement | null>(null)
@@ -1415,10 +1422,16 @@ export default function App() {
   // (v50) شات الدعم: رقمي E.164 هو مفتاح محادثتي، واسمي من ملفي
   const mySupportPhone = toE164Phone(appRole === 'passenger' ? (state.passenger?.phone ?? '') : (state.driver.phone ?? '')) ?? ''
   const mySupportName = appRole === 'passenger' ? (state.passenger?.name ?? 'عميل') : displayDriverName(state.driver)
-  // فيه رد جديد من الدعم مستنيني أشوفه؟ (آخر رد أحدث من آخر رسالة بعتها)
-  const hasSupportReply = !!mySupportChat?.lastReplyAt && (!mySupportChat.lastCustomerAt || mySupportChat.lastReplyAt > mySupportChat.lastCustomerAt)
+  // (v64) الخيط النشط عندي: خيط الطلب المفتوح، أو الشات العام لو مفيش
+  // طلب مفتوح. كل الإرسال والاشتراك والقراءة بتم على الخيط ده.
+  const myActiveSupportThreadId = supportChatOrder ? supportThreadIdFor(mySupportPhone, supportChatOrder.id) : mySupportPhone
+  // فيه رد جديد من الدعم مستنيني أشوفه في الخيط المفتوح؟ (آخر رد أحدث من آخر رسالة بعتها)
+  const myActiveThreadHasReply = !!mySupportChat?.lastReplyAt && (!mySupportChat.lastCustomerAt || mySupportChat.lastReplyAt > mySupportChat.lastCustomerAt)
+  // (v64) فيه رد جديد في أي خيط من خيوطي؟ — الشارة على كارت «كلم
+  // الدعم» بتتحسب على كل الخيوط، مش على المفتوح بس.
+  const hasSupportReply = myActiveThreadHasReply || mySupportChats.some((c) => !!c.lastReplyAt && (!c.lastCustomerAt || c.lastReplyAt > c.lastCustomerAt))
   // المحادثة المفتوحة عند الأدمن — من القايمة المتزامنة حياً (مش اشتراك تاني)
-  const adminSupportChat = state.supportChats.find((c) => c.phone === adminSupportPhone) ?? null
+  const adminSupportChat = state.supportChats.find((c) => c.id === adminSupportThreadId) ?? null
   /** (v39) فيه محادثة دعم فيها رسالة جديدة مستنية رد؟ — الجملة اللي
    *  بتشرح الشارة الحمرا بتظهر بس لما يكون فيه فعلاً حاجة مقروءة؛
    *  قبل كده كانت ثابتة حتى بعد ما كل الشارات اتقريت. */
@@ -1712,13 +1725,29 @@ export default function App() {
   }, [])
   // (v50) مزامنة حية لمحادثة الدعم بتاعتي — الرد من الدعم أو الأدمن
   // يوصل فوراً لشاشة الشات، من غير تحديث يدوي. العميل/الكابتن بيشوف
-  // محادثته هو بس (الاشتراك على مستند رقمه بس).
+  // محادثته هو بس (الاشتراك على مستند الخيط النشط بس — خيط الطلب
+  // المفتوح أو الشات العام، v64).
   useEffect(() => {
     if (!firebaseEnabled || !mySupportPhone || appRole === null || !verifiedPhones[appRole]) {
       setMySupportChat(null)
       return undefined
     }
-    return subscribeSupportChat(mySupportPhone, setMySupportChat)
+    return subscribeSupportChat(myActiveSupportThreadId, setMySupportChat)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firebaseEnabled, mySupportPhone, appRole, verifiedPhones, myActiveSupportThreadId])
+  // (v64) مزامنة حية لكل خيوط الدعم بتاعتي — عشان شارة الرد الجديد
+  // والتنقل بين الخيوط. الخيط المفتوح بيتحدد من الطلب، فلو الرقم أو
+  // الدور اتغيّر بنرجع للشات العام.
+  useEffect(() => {
+    setSupportChatOrder(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mySupportPhone, appRole])
+  useEffect(() => {
+    if (!firebaseEnabled || !mySupportPhone || appRole === null || !verifiedPhones[appRole]) {
+      setMySupportChats([])
+      return undefined
+    }
+    return subscribeMySupportChats(mySupportPhone, setMySupportChats)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [firebaseEnabled, mySupportPhone, appRole, verifiedPhones])
   // (v50) مزامنة حية لكل محادثات الدعم — للإدارة وموظف الدعم بس
@@ -3533,7 +3562,7 @@ export default function App() {
         problemLabel: reason,
       })
       if (id) {
-        await sendSupportMessage({ phone: mySupportPhone, role: 'driver', name: mySupportName, sender: 'customer', text: `🎧 بلاغ جديد: ${reason} — طلب #${displayNoFor(o.orderNo, o.id)}` })
+        await sendSupportMessage({ phone: mySupportPhone, role: 'driver', name: mySupportName, sender: 'customer', text: `🎧 بلاغ جديد: ${reason} — طلب #${displayNoFor(o.orderNo, o.id)}`, threadId: supportThreadIdFor(mySupportPhone, o.id), order: { id: o.id, no: displayNoFor(o.orderNo, o.id), kind: 'restaurant' } })
       }
       showNotice('تم تحويل الطلب ✅')
       setSupportMenu({ view: 'current' })
@@ -3588,7 +3617,7 @@ export default function App() {
           problemLabel: reason,
         })
         if (id) {
-          await sendSupportMessage({ phone: mySupportPhone, role: 'driver', name: mySupportName, sender: 'customer', text: `🎧 بلاغ جديد: ${reason} — طلب #${displayNoFor(o.orderNo, o.id)}` })
+          await sendSupportMessage({ phone: mySupportPhone, role: 'driver', name: mySupportName, sender: 'customer', text: `🎧 بلاغ جديد: ${reason} — طلب #${displayNoFor(o.orderNo, o.id)}`, threadId: supportThreadIdFor(mySupportPhone, o.id), order: { id: o.id, no: displayNoFor(o.orderNo, o.id), kind: 'restaurant' } })
         }
       }
       showNotice('تم تحويل الطلب ✅')
@@ -4372,17 +4401,39 @@ export default function App() {
     const tagPart = t.kind === 'personal' ? ' — 🏷️ بلاغ عام' : ''
     return `${who} — ${t.problemLabel}${orderPart}${tagPart}`
   }
-  /** (v39) عنوان محادثة دعم — أحدث بلاغ مفتوح لصاحب المحادثة بصيغة
-   *  ticketTitleText، وإلا الاسم + أيقونة المركبة بفواصل صريحة.
-   *  قبل كده العنوان كان «محادثة كابتن-4683 — 🛺 كابتن» (اسم مكرر
-   *  وأيقونة في غير مكانها). */
-  const chatTitleFor = (phone: string, role: 'passenger' | 'driver', name: string): string => {
-    const ticket = state.supportTickets
-      .filter((t) => t.reporterPhone === phone && t.status === 'open')
+  /** (v64) تذاكر خيط دعم معين — بلاغات نفس المُبلِّغ عن نفس الطلب
+   *  (أو البلاغات الشخصية للشات العام). */
+  const ticketsForThread = (chat: SupportChat): SupportTicket[] =>
+    state.supportTickets.filter((t) => t.reporterPhone === chat.phone && (chat.orderId ? t.orderId === chat.orderId : t.kind === 'personal'))
+
+  /** (v64) سطر بيانات الطلب لخيط دعم — رقم الطلب والمطعم والحالة
+   *  والمبلغ من الطلب الحي، أو من بيانات الخيط لو الطلب مش موجود
+   *  (طلب قديم). للشات العام: «مشكلة شخصية». */
+  const supportChatThreadLine = (chat: SupportChat): string => {
+    if (!chat.orderId) return '👤 مشكلة شخصية'
+    if (chat.orderKind === 'restaurant') {
+      const o = state.restaurantOrders.find((x) => x.id === chat.orderId)
+      if (o) return `📦 طلب #${displayNoFor(o.orderNo, o.id)} — ${o.restaurantName} — ${RESTAURANT_ORDER_LABELS[o.status]} — ${money(o.foodTotal - (o.discountEgp ?? 0) + o.deliveryFee)}`
+    }
+    if (chat.orderKind === 'ride') {
+      const r = state.rides.find((x) => x.orderNo === chat.orderId || (chat.orderNo != null && x.orderNo.replace(/^#/, '') === chat.orderNo.replace(/^#/, '')))
+      if (r) return `🛵 مشوار ${r.orderNo} — ${rideStatusLabel(r.status)} — ${money(r.fare)} — من ${r.pickup.label} → ${r.destination.label}`
+    }
+    return `📦 طلب #${chat.orderNo ? displayNoFor(chat.orderNo, chat.orderId) : chat.orderId} (طلب قديم)`
+  }
+
+  /** (v39) عنوان محادثة دعم — أحدث بلاغ مفتوح في الخيط نفسه بصيغة
+   *  ticketTitleText، وإلا بيانات الطلب، وإلا الاسم + أيقونة المركبة
+   *  بفواصل صريحة. قبل كده العنوان كان «محادثة كابتن-4683 — 🛺 كابتن»
+   *  (اسم مكرر وأيقونة في غير مكانها). */
+  const chatTitleFor = (chat: SupportChat): string => {
+    const ticket = ticketsForThread(chat)
+      .filter((t) => t.status === 'open')
       .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))[0]
     if (ticket) return ticketTitleText(ticket)
-    return role === 'driver'
-      ? `${displayDriverName({ name, phone })} ${driverVehicleIcon(phone)}`
+    if (chat.orderId) return supportChatThreadLine(chat)
+    return chat.role === 'driver'
+      ? `${displayDriverName({ name: chat.name, phone: chat.phone })} ${driverVehicleIcon(chat.phone)}`
       : 'عميل 👤'
   }
   /** (v39) تفاصيل بلاغ قديم (قبل v38 — من غير حقل detail): مفيش فراغ
@@ -4390,7 +4441,10 @@ export default function App() {
    *  شات الدعم بتاع المُبلِّغ، وإلا نص المشكلة + رقم الطلب. */
   const ticketDetailFallback = (t: SupportTicket): string => {
     if (t.detail && t.detail.trim()) return t.detail
-    const chat = state.supportChats.find((c) => c.phone === t.reporterPhone)
+    // (v64) رسالة «بلاغ جديد» بقت في خيط الطلب نفسه — ندور على خيط
+    // البلاغ الأول، وبعدين الشات العام (للبلاغات القديمة).
+    const chat = state.supportChats.find((c) => c.id === supportThreadIdFor(t.reporterPhone, t.orderId))
+      ?? state.supportChats.find((c) => c.phone === t.reporterPhone)
     // (v62) البلاغات المتكررة بنفس المشكلة (إلغاء طلب مثلاً) كانت
     // بتجيب أول رسالة «بلاغ جديد» (الأقدم — #1021) بدل رسالة الطلب
     // ده (#1032): ندور الأول على رسالة فيها رقم طلب البلاغ نفسه،
@@ -4442,6 +4496,49 @@ export default function App() {
   const chatPreview = (text: string, tickets: SupportTicket[]) => {
     const cleaned = cleanSupportMessageText(text, tickets)
     return cleaned.length > 80 ? `${cleaned.slice(0, 80)}…` : cleaned
+  }
+
+  /** (v64) خيوط الدعم متقسمة: خيوط الطلبات لوحدها، وبعدين الشاتات
+   *  العامة — كل مجموعة مرتبة بالأحدث (آخر رسالة عميل) أولاً. */
+  const supportChatGroups = (): { orderThreads: SupportChat[]; personalThreads: SupportChat[] } => {
+    const sorted = [...state.supportChats].sort((a, b) => (b.lastCustomerAt ?? '').localeCompare(a.lastCustomerAt ?? ''))
+    return { orderThreads: sorted.filter((c) => !!c.orderId), personalThreads: sorted.filter((c) => !c.orderId) }
+  }
+
+  /** (v64) قايمة خيوط الدعم — خيوط الطلبات لوحدها وبعدين المحادثات
+   *  العامة، كل خيط بسطر بياناته ومعاينة آخر رسالة. بتستخدم في
+   *  الكونسول وفي لوحة الإدارة (نفس الكونسول بتاع v63). */
+  function supportChatListJSX(selfLabel: string, needsAdminLabel: string, onOpen: (c: SupportChat) => void) {
+    const { orderThreads, personalThreads } = supportChatGroups()
+    const row = (c: SupportChat) => {
+      const unread = !!c.lastCustomerAt && (!c.lastSeenBySupportAt || c.lastCustomerAt > c.lastSeenBySupportAt)
+      const last = c.messages[c.messages.length - 1]
+      return (
+        <div key={c.id} className={`ride${unread ? ' chat-unread' : ''}`} onClick={(e) => { if ((e.target as HTMLElement).closest('a,button')) return; onOpen(c) }} style={{ cursor: 'pointer' }}>
+          <b>{c.role === 'driver' ? displayDriverName({ name: c.name, phone: c.phone }) : (c.name || 'بدون اسم')}</b> {c.role === 'driver' ? `${driverVehicleIcon(c.phone)}` : '👤 راكب'} — <a className="phone-chip" href={`tel:${c.phone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {c.phone}</a>
+          {unread && <span> 🔴 رسالة جديدة</span>}
+          {c.needsAdmin && <span> {needsAdminLabel}</span>}
+          <br /><span className="muted">{supportChatThreadLine(c)}</span>
+          <br /><span className="muted">{last ? `${last.sender === 'customer' ? (c.role === 'driver' ? 'الكابتن' : 'العميل') : last.sender === 'admin' ? selfLabel : 'الدعم'}: ${chatPreview(last.text, ticketsForThread(c))}` : 'لسه مفيش رسايل'}</span>
+        </div>
+      )
+    }
+    return (
+      <>
+        {orderThreads.length > 0 && (
+          <>
+            <p className="muted" style={{ marginTop: 8 }}><b>📦 خيوط الطلبات</b> — كل طلب لوحده ببياناته</p>
+            {orderThreads.map(row)}
+          </>
+        )}
+        {personalThreads.length > 0 && (
+          <>
+            <p className="muted" style={{ marginTop: 8 }}><b>👤 محادثات عامة</b> — مشاكل شخصية</p>
+            {personalThreads.map(row)}
+          </>
+        )}
+      </>
+    )
   }
 
   /** (v31) تسمية عدد الأصناف بالعربي الصح: 1 «صنف واحد»، 2 «صنفان»،
@@ -6447,7 +6544,7 @@ export default function App() {
           showNotice('مقدرناش نبعت الطلب للدعم — اتأكد من النت وحاول تاني.')
           return
         }
-        await sendSupportMessage({ phone: mySupportPhone, role: appRole, name: mySupportName, sender: 'customer', text: `🎧 بلاغ جديد: عايز ألغي الطلب — طلب #${displayNoFor(o.orderNo, o.id)}` })
+        await sendSupportMessage({ phone: mySupportPhone, role: appRole, name: mySupportName, sender: 'customer', text: `🎧 بلاغ جديد: عايز ألغي الطلب — طلب #${displayNoFor(o.orderNo, o.id)}`, threadId: supportThreadIdFor(mySupportPhone, o.id), order: { id: o.id, no: displayNoFor(o.orderNo, o.id), kind: 'restaurant' } })
       } else {
         showNotice('بعت طلب الإلغاء للدعم قبل كده ✅ — كلمهم في الشات')
       }
@@ -6457,6 +6554,8 @@ export default function App() {
       // 'support'، والعلامة بتفوّت التصفير مرة واحدة — من غيرها
       // الـ setSupportMenu اللي فوق بيتشال والعميل بيوصل لشاشة
       // الدعم الرئيسية بدل الشات (ده اللي حصل في v53).
+      // (v64) الشات اللي بيتفتح هو خيط الطلب ده مش الشات العام.
+      setSupportChatOrder(supportOrderItemForRestaurantOrder(o))
       supportMenuPresetRef.current = true
       setSupportMenu({ view: 'chat' })
       setRole('support')
@@ -7898,12 +7997,13 @@ export default function App() {
     showNotice('الأسعار والعمولات اتحفظت — بتتطبق على كل الأجهزة فوراً.')
   }
 
-  /** يبعت رسالتي في شات الدعم (v50) — من رقمي ودوري واسمي. */
+  /** يبعت رسالتي في شات الدعم (v50) — من رقمي ودوري واسمي، على الخيط
+   *  النشط (خيط الطلب المفتوح أو الشات العام — v64). */
   async function sendMySupportMessage() {
     const text = supportDraft.trim()
     if (!text || supportBusy || !mySupportPhone || appRole === null) return
     setSupportBusy(true)
-    const ok = await sendSupportMessage({ phone: mySupportPhone, role: appRole, name: mySupportName, sender: 'customer', text })
+    const ok = await sendSupportMessage({ phone: mySupportPhone, role: appRole, name: mySupportName, sender: 'customer', text, threadId: myActiveSupportThreadId, order: supportChatOrder ? { id: supportChatOrder.id, no: supportChatOrder.orderNo, kind: supportChatOrder.kind } : null })
     setSupportBusy(false)
     if (!ok) {
       showNotice('مقدرناش نبعت رسالتك — اتأكد من النت وحاول تاني.')
@@ -7918,14 +8018,14 @@ export default function App() {
     const chat = adminSupportChat
     if (!text || adminSupportBusy || !chat) return
     setAdminSupportBusy(true)
-    const ok = await sendSupportMessage({ phone: chat.phone, role: chat.role, name: chat.name, sender: 'admin', text })
+    const ok = await sendSupportMessage({ phone: chat.phone, role: chat.role, name: chat.name, sender: 'admin', text, threadId: chat.id, order: chat.orderId ? { id: chat.orderId, no: chat.orderNo ?? '', kind: chat.orderKind ?? 'ride' } : null })
     setAdminSupportBusy(false)
     if (!ok) {
       showNotice('مقدرناش نبعت الرد — اتأكد من النت وحاول تاني.')
       return
     }
     setAdminSupportDraft('')
-    markSupportChatSeen(chat.phone)
+    markSupportChatSeen(chat.id)
   }
 
   // (v25) الطلب الحالي — الشات الحي مع الدعم متاح بس لما يكون مع المستخدم
@@ -7938,6 +8038,22 @@ export default function App() {
   /** سطر واحد لطلب في قوايم الدعم — مشوار أو أوردر مطعم */
   function supportOrderItemForRide(r: Ride): SupportOrderItem {
     return { kind: 'ride', id: r.orderNo, orderNo: r.orderNo, label: `مشوار ${r.orderNo}`, sub: `${rideStatusLabel(r.status)} — ${money(r.fare)} — من ${r.pickup.label} → ${r.destination.label}`, at: r.createdAt }
+  }
+  /** (v64) عنصر طلب من تذكرة دعم — عشان «افتح شات الطلب» من «تذاكري»
+   *  يفتح خيط الطلب ده. بيدوّر على الطلب الحي الأول، ولو مش موجود
+   *  (طلب قديم) بيبني العنصر من بيانات التذكرة نفسها. */
+  function supportOrderItemForTicket(t: SupportTicket): SupportOrderItem | null {
+    if (!t.orderId) return null
+    if (t.orderKind === 'restaurant') {
+      const o = state.restaurantOrders.find((x) => x.id === t.orderId)
+      if (o) return supportOrderItemForRestaurantOrder(o)
+    }
+    if (t.orderKind === 'ride') {
+      const r = state.rides.find((x) => x.orderNo === t.orderId || (t.orderNo != null && x.orderNo.replace(/^#/, '') === t.orderNo.replace(/^#/, '')))
+      if (r) return supportOrderItemForRide(r)
+    }
+    const no = t.orderKind === 'ride' ? (t.orderNo ?? t.orderId ?? '').replace(/^#/, '') : displayNoFor(t.orderNo, t.orderId ?? '')
+    return { kind: t.orderKind ?? 'ride', id: t.orderId, orderNo: no, label: `طلب #${no}`, sub: t.problemLabel, at: Date.parse(t.createdAt) || 0 }
   }
   function supportOrderItemForRestaurantOrder(o: RestaurantOrder): SupportOrderItem {
     // (v34) رقم الطلب كان بيختفي لما orderNo يكون null (طلبات قديمة)
@@ -8065,7 +8181,7 @@ export default function App() {
       showNotice('مقدرناش نبعت البلاغ — اتأكد من النت وحاول تاني.')
       return
     }
-    await sendSupportMessage({ phone: mySupportPhone, role: 'driver', name: mySupportName, sender: 'customer', text: `🎧 بلاغ جديد: العميل مش بيرد — طلب #${order.orderNo.replace(/^#/, '')}` })
+    await sendSupportMessage({ phone: mySupportPhone, role: 'driver', name: mySupportName, sender: 'customer', text: `🎧 بلاغ جديد: العميل مش بيرد — طلب #${order.orderNo.replace(/^#/, '')}`, threadId: supportThreadIdFor(mySupportPhone, order.orderId), order: { id: order.orderId, no: order.orderNo, kind: order.kind } })
     showNotice('تم إبلاغ الدعم ✅')
   }
 
@@ -8100,7 +8216,7 @@ export default function App() {
       showNotice('مقدرناش نبعت البلاغ — اتأكد من النت وحاول تاني.')
       return
     }
-    await sendSupportMessage({ phone: mySupportPhone, role: appRole, name: mySupportName, sender: 'customer', text: `🎧 بلاغ جديد: ${input.problem}${input.detail ? ` — ${input.detail}` : ''}${input.order ? ` — طلب #${displayNoFor(input.order.orderNo, input.order.id)}` : ''}` })
+    await sendSupportMessage({ phone: mySupportPhone, role: appRole, name: mySupportName, sender: 'customer', text: `🎧 بلاغ جديد: ${input.problem}${input.detail ? ` — ${input.detail}` : ''}${input.order ? ` — طلب #${displayNoFor(input.order.orderNo, input.order.id)}` : ''}`, threadId: supportThreadIdFor(mySupportPhone, input.order?.id ?? null), order: input.order ? { id: input.order.id, no: displayNoFor(input.order.orderNo, input.order.id), kind: input.order.kind } : null })
     // (v36) البلاغ الشخصي بيروح لـ «تذاكري» عشان المستخدم يشوفه اتعمل —
     // قبل كده كان بيرجع للقايمة الرئيسية من غير أي أثر ظاهر.
     if (input.kind === 'personal') {
@@ -8111,8 +8227,11 @@ export default function App() {
       return
     }
     if (hasCurrentOrder) {
+      // (v64) الشات اللي بيتفتح هو خيط الطلب اللي اتبلّغ عنه.
+      setSupportChatOrder(input.order)
       setSupportMenu({ view: 'chat' })
     } else {
+      setSupportChatOrder(input.order)
       showNotice('تم إرسال المشكلة للدعم ✅ هنرد عليك في الشات')
       setSupportMenu({ view: 'menu' })
     }
@@ -8183,24 +8302,26 @@ export default function App() {
     // تتحل). لو فيه بلاغات تانية مفتوحة على نفس المحادثة، الكرون
     // بيعيد التصعيد لو احتاج.
     const t = state.supportTickets.find((x) => x.id === id)
-    if (t?.reporterPhone) void saveDoc('supportChats', t.reporterPhone, { needsAdmin: false })
+    // (v64) التصعيد بيتصفّر على خيط البلاغ نفسه (خيط الطلب أو الشات
+    // العام) — مش على شات التليفون دايماً.
+    if (t?.reporterPhone) void saveDoc('supportChats', supportThreadIdFor(t.reporterPhone, t.orderId), { needsAdmin: false })
     showNotice('البلاغ اتحلّ ✅')
   }
 
   /** يبعت رد موظف الدعم في المحادثة المفتوحة في الكونسول — بيظهر للعميل/الكابتن باسم «الدعم». */
   async function sendSupportConsoleReply() {
     const text = supportReplyDraft.trim()
-    const chat = state.supportChats.find((c) => c.phone === supportChatPhone)
+    const chat = state.supportChats.find((c) => c.id === supportChatId)
     if (!text || supportReplyBusy || !chat) return
     setSupportReplyBusy(true)
-    const ok = await sendSupportMessage({ phone: chat.phone, role: chat.role, name: chat.name, sender: 'support', text })
+    const ok = await sendSupportMessage({ phone: chat.phone, role: chat.role, name: chat.name, sender: 'support', text, threadId: chat.id, order: chat.orderId ? { id: chat.orderId, no: chat.orderNo ?? '', kind: chat.orderKind ?? 'ride' } : null })
     setSupportReplyBusy(false)
     if (!ok) {
       showNotice('مقدرناش نبعت الرد — اتأكد من النت وحاول تاني.')
       return
     }
     setSupportReplyDraft('')
-    markSupportChatSeen(chat.phone)
+    markSupportChatSeen(chat.id)
   }
 
   /** الأدمن يضيف رقم موظف دعم جديد — بيتطبَّع E.164 وبيتمنع التكرار. */
@@ -8305,11 +8426,11 @@ export default function App() {
   // يكون معاك طلب حالي، أو بعد ما تبعت بلاغ عن طلب حالي.
   // (v34) شارة «فيه رد جديد» بتتشال لما العميل يفتح الشات ويقرا الرد —
   // قبل كده كانت بتفضل حتى بعد القراءة، لأن مفيش حاجة كانت بتحدّث
-  // آخر نشاط للعميل بعد الرد.
+  // آخر نشاط للعميل بعد الرد. (v64) بتتشال على الخيط المفتوح بس.
   useEffect(() => {
-    if (supportMenu.view !== 'chat' || !hasSupportReply || !mySupportPhone) return
-    void saveDoc('supportChats', mySupportPhone, { lastCustomerAt: new Date().toISOString() })
-  }, [supportMenu.view, hasSupportReply, mySupportPhone])
+    if (supportMenu.view !== 'chat' || !myActiveThreadHasReply || !mySupportPhone) return
+    void saveDoc('supportChats', myActiveSupportThreadId, { lastCustomerAt: new Date().toISOString() })
+  }, [supportMenu.view, myActiveThreadHasReply, mySupportPhone, myActiveSupportThreadId])
 
   const supportChatView = (
     <div className={appRole === 'driver' ? 'card kh-dark' : 'card'}>
@@ -8321,6 +8442,13 @@ export default function App() {
         {supportStatusPill}
       </div>
       <p className="muted">عندك سؤال أو مشكلة؟ ابعتها وهنرد عليك بسرعة — الرد هيوصلك هنا على طول.</p>
+      {/* (v64) الخيط المفتوح: خيط الطلب أو الشات العام — عشان العميل
+          يعرف رسايله رايحة لأنهو طلب. */}
+      {supportChatOrder ? (
+        <p className="muted">📦 {supportChatOrder.label} — {supportChatOrder.sub}</p>
+      ) : (
+        <p className="muted">💬 محادثة عامة — مشكلة شخصية</p>
+      )}
       <div className="chat-list" ref={supportListRef}>
         {(!mySupportChat || mySupportChat.messages.length === 0) && (
           <p className="muted">لسه مفيش رسايل — ابعت أول رسالة تحت 👇</p>
@@ -8453,7 +8581,7 @@ export default function App() {
             <span className="kh-support-card-body"><b>تذكرة جديدة</b><span className="muted">بلاغ جديد من غير طلب — مشكلة في حسابك أو التطبيق</span></span>
           </div>
           {hasCurrentOrder ? (
-            <div className="kh-support-card" onClick={() => setSupportMenu({ view: 'chat' })}>
+            <div className="kh-support-card" onClick={() => { const target = [...supportCurrentOrders].sort((a, b) => b.at - a.at)[0] ?? null; setSupportChatOrder(target); setSupportMenu({ view: 'chat' }) }}>
               <span className="kh-support-card-ic">💬</span>
               <span className="kh-support-card-body"><b>كلم الدعم</b><span className="muted">شات مباشر مع فريق الدعم{hasSupportReply ? ' — فيه رد جديد مستنيك 🔴' : ''}</span></span>
             </div>
@@ -8480,6 +8608,11 @@ export default function App() {
                   {/* (v40) حقائق الطلب تحت التفاصيل — قراءة بس. */}
                   {ticketOrderFacts(sel)}
                   <p className="muted">{sel.status === 'resolved' ? '✅ تم الحل' : '🔴 مفتوح'}{sel.createdAt ? ` — ${fmtDate(new Date(sel.createdAt).getTime())}` : ''}</p>
+                  {/* (v64) افتح شات التذكرة دي — خيط الطلب نفسه، أو الشات
+                      العام للبلاغات الشخصية. */}
+                  <div className="row">
+                    <button className="btn" onClick={() => { setSupportChatOrder(supportOrderItemForTicket(sel)); setMyTicketSelId(null); setSupportMenu({ view: 'chat' }) }}>💬 افتح الشات</button>
+                  </div>
                 </div>
               )
             }
@@ -8711,7 +8844,7 @@ export default function App() {
   }
 
   // المحادثة المفتوحة في كونسول الدعم — من القايمة المتزامنة حياً
-  const supportConsoleChat = state.supportChats.find((c) => c.phone === supportChatPhone) ?? null
+  const supportConsoleChat = state.supportChats.find((c) => c.id === supportChatId) ?? null
   // كل الطلبات في كونسول الدعم (مشاوير + مطاعم) — الأحدث أولاً، مع بحث برقم الطلب أو التليفون
   const supportAllOrders: SupportOrderItem[] = [...state.rides.map(supportOrderItemForRide), ...state.restaurantOrders.map(supportOrderItemForRestaurantOrder)]
     .filter((o) => {
@@ -8733,9 +8866,10 @@ export default function App() {
   /** (v34) تعليم محادثة دعم كمقروءة من طرف الدعم — الشارة الحمرا في
    *  الكونسول والإدارة بتتشال لما موظف الدعم يفتح المحادثة (أو يرد)،
    *  مش بس لما يرد. قبل كده مفيش حقل «آخر قراءة» أصلاً فالشارة كانت
-   *  بتفضل حتى بعد ما تتقرا. */
-  function markSupportChatSeen(phone: string) {
-    void saveDoc('supportChats', phone, { lastSeenBySupportAt: new Date().toISOString() })
+   *  بتفضل حتى بعد ما تتقرا. (v64) المعرّف هو معرّف الخيط
+   *  (رقم التليفون للشات العام، أو `{phone}__{orderId}` لخيط طلب). */
+  function markSupportChatSeen(threadId: string) {
+    void saveDoc('supportChats', threadId, { lastSeenBySupportAt: new Date().toISOString() })
   }
 
   /** (v34) رقم طلب للعرض من تذكرة دعم — المشاوير رقمها جاهز (#10004
@@ -8775,7 +8909,7 @@ export default function App() {
       </div>
       <div className="kh-admin-tabs">
         <button type="button" className={supportTab === 'tickets' ? 'active' : ''} onClick={() => { setSupportTab('tickets'); setSupportTicketId(null); setSupportOrderSel(null) }}>🎧 التذاكر</button>
-        <button type="button" className={supportTab === 'chats' ? 'active' : ''} onClick={() => { setSupportTab('chats'); setSupportChatPhone(null); setSupportReplyDraft('') }}>💬 المحادثات</button>
+        <button type="button" className={supportTab === 'chats' ? 'active' : ''} onClick={() => { setSupportTab('chats'); setSupportChatId(null); setSupportReplyDraft('') }}>💬 المحادثات</button>
         <button type="button" className={supportTab === 'orders' ? 'active' : ''} onClick={() => { setSupportTab('orders'); setSupportOrderSel(null) }}>📦 الطلبات</button>
       </div>
       {supportTab === 'tickets' && (
@@ -8798,7 +8932,7 @@ export default function App() {
               </p>
               {supportOrderSel && supportOrderDetail(supportOrderSel)}
               <div className="row">
-                <button className="btn" onClick={() => { setSupportChatPhone(supportOpenTicket.reporterPhone); setSupportReplyDraft(''); setSupportTab('chats') }}>💬 رد في الشات</button>
+                <button className="btn" onClick={() => { setSupportChatId(supportThreadIdFor(supportOpenTicket.reporterPhone, supportOpenTicket.orderId)); setSupportReplyDraft(''); setSupportTab('chats') }}>💬 رد في الشات</button>
                 {supportOpenTicket.status === 'open' && <button className="btn amber" onClick={() => void resolveSupportTicket(supportOpenTicket.id)}>تم الحل ✅</button>}
               </div>
             </div>
@@ -8827,32 +8961,19 @@ export default function App() {
         <>
           <p className="muted">محادثات العملاء والسواقين — {state.supportChats.length} محادثة.{hasUnreadSupportChats ? ' اللي عليها 🔴 فيها رسالة جديدة مستنية رد.' : ''}</p>
           {state.supportChats.length === 0 && <p>مفيش محادثات دعم لسه.</p>}
-          {[...state.supportChats]
-            .sort((a, b) => (b.lastCustomerAt ?? '').localeCompare(a.lastCustomerAt ?? ''))
-            .map((c) => {
-              const unread = !!c.lastCustomerAt && (!c.lastSeenBySupportAt || c.lastCustomerAt > c.lastSeenBySupportAt)
-              const last = c.messages[c.messages.length - 1]
-              return (
-                <div key={c.phone} className={`ride${unread ? ' chat-unread' : ''}`} onClick={(e) => { if ((e.target as HTMLElement).closest('a,button')) return; setSupportChatPhone(c.phone); setSupportReplyDraft(''); markSupportChatSeen(c.phone) }} style={{ cursor: 'pointer' }}>
-                  <b>{c.role === 'driver' ? displayDriverName({ name: c.name, phone: c.phone }) : (c.name || 'بدون اسم')}</b> {c.role === 'driver' ? `${driverVehicleIcon(c.phone)}` : '👤 راكب'} — <a className="phone-chip" href={`tel:${c.phone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {c.phone}</a>
-                  {unread && <span> 🔴 رسالة جديدة</span>}
-                  {c.needsAdmin && <span> ⚠️ محتاجة تدخل الأدمن</span>}
-                  <br /><span className="muted">{last ? `${last.sender === 'customer' ? (c.role === 'driver' ? 'الكابتن' : 'العميل') : last.sender === 'admin' ? 'الإدارة' : 'الدعم'}: ${chatPreview(last.text, state.supportTickets.filter((t) => t.reporterPhone === c.phone))}` : 'لسه مفيش رسايل'}</span>
-                </div>
-              )
-            })}
-          {supportChatPhone && supportConsoleChat && (
+          {supportChatListJSX('الإدارة', '⚠️ محتاجة تدخل الأدمن', (c) => { setSupportChatId(c.id); setSupportReplyDraft(''); markSupportChatSeen(c.id) })}
+          {supportChatId && supportConsoleChat && (
             <div className="box">
               <div className="row">
-                <b>محادثة {chatTitleFor(supportConsoleChat.phone, supportConsoleChat.role, supportConsoleChat.name)}</b>
-                <button className="btn small soft" onClick={() => setSupportChatPhone(null)}>✕ قفل المحادثة</button>
+                <b>محادثة {chatTitleFor(supportConsoleChat)}</b>
+                <button className="btn small soft" onClick={() => setSupportChatId(null)}>✕ قفل المحادثة</button>
               </div>
               <div className="chat-list">
                 {supportConsoleChat.messages.length === 0 && <p className="muted">لسه مفيش رسايل في المحادثة دي.</p>}
                 {supportConsoleChat.messages.map((m, i) => (
                   <div key={`${m.createdAt}-${i}`} className={`chat-msg ${m.sender === 'support' ? 'mine' : 'theirs'}`}>
                     <div className="chat-sender">{m.sender === 'customer' ? (supportConsoleChat.role === 'driver' ? 'الكابتن' : 'العميل') : m.sender === 'admin' ? 'الإدارة' : 'الدعم'}</div>
-                    <div>{cleanSupportMessageText(m.text, state.supportTickets.filter((t) => t.reporterPhone === supportConsoleChat.phone))}</div>
+                    <div>{cleanSupportMessageText(m.text, ticketsForThread(supportConsoleChat))}</div>
                     {m.createdAt && <div className="chat-time">{fmtTime(Date.parse(m.createdAt))}</div>}
                   </div>
                 ))}
@@ -8976,6 +9097,13 @@ export default function App() {
     const latest = stateRef.current.restaurantOrders.find((x) => x.id === o.id) ?? o
     const ns = next[latest.status]
     if (!ns || adminOrderBusy) return
+    // (v64) حارس الاستلام — نفس حارس الكونسول (v55): استلام من غير
+    // كابتن ممنوع، وإلا الطلب بيتقدم لـ «اتستلم»/«اتوصّل» من غير كابتن
+    // أصلاً (حصل فعلاً في #1013 و#1016 — متلمسوش، المنع للمستقبل بس).
+    if (ns === 'picked_up' && !latest.driverCode) {
+      showNotice('الطلب لسه متسندش لكابتن — عيّن كابتن الأول قبل الاستلام.')
+      return
+    }
     setAdminOrderBusy(o.id)
     try {
       // (v60) ختم وقت التسليم — عشان محفظة الكابتن تحسب التوصيل في فترته الصح.
@@ -9410,7 +9538,8 @@ export default function App() {
               <div className="muted">اتبعت: {fmtDate(o.createdAt)} — {fmtTime(o.createdAt)}</div>
               {(o.transferReasons?.length ?? 0) > 0 && <div className="muted">أسباب التحويل: {(o.transferReasons ?? []).join('، ')}</div>}
               <div className="row" style={{ marginTop: 8 }}>
-                {ns && <button className="btn small" disabled={adminOrderBusy === o.id} onClick={() => void adminAdvanceOrder(o)}>{adminOrderBusy === o.id ? 'بيتحدث…' : `التالي: ${RESTAURANT_ORDER_LABELS[ns]}`}</button>}
+                {/* (v64) زرار «التالي: اتستلم» مخفي لما مفيش كابتن — زي الكونسول (v55). */}
+                {ns && !(ns === 'picked_up' && !o.driverCode) && <button className="btn small" disabled={adminOrderBusy === o.id} onClick={() => void adminAdvanceOrder(o)}>{adminOrderBusy === o.id ? 'بيتحدث…' : `التالي: ${RESTAURANT_ORDER_LABELS[ns]}`}</button>}
                 {live && <button className="btn small danger" disabled={adminOrderBusy === o.id} onClick={() => void adminCancelOrder(o)}>{adminOrderBusy === o.id ? 'بيتلغي…' : 'إلغاء الطلب'}</button>}
                 {/* (v45) إلغاء وإرجاع — بس بعد ما الكابتن يستلم الأكل ويدفع تمنه. */}
                 {live && o.status === 'picked_up' && <button className="btn small danger" disabled={adminOrderBusy === o.id} onClick={() => void adminCancelAndReturnOrder(o)}>{adminOrderBusy === o.id ? 'بيتلغي…' : 'إلغاء وإرجاع ↩️'}</button>}
@@ -9534,32 +9663,19 @@ export default function App() {
       <h3><span className="icon-chip sm"><IconChat /></span>الدعم 💬</h3>
       <p className="muted">محادثات العملاء والسواقين — {state.supportChats.length} محادثة.{hasUnreadSupportChats ? ' اللي عليها 🔴 فيها رسالة جديدة مستنية رد.' : ''}</p>
       {state.supportChats.length === 0 && <p>مفيش محادثات دعم لسه.</p>}
-      {[...state.supportChats]
-        .sort((a, b) => (b.lastCustomerAt ?? '').localeCompare(a.lastCustomerAt ?? ''))
-        .map((c) => {
-          const unread = !!c.lastCustomerAt && (!c.lastSeenBySupportAt || c.lastCustomerAt > c.lastSeenBySupportAt)
-          const last = c.messages[c.messages.length - 1]
-          return (
-            <div key={c.phone} className={`ride${unread ? ' chat-unread' : ''}`} onClick={(e) => { if ((e.target as HTMLElement).closest('a,button')) return; setAdminSupportPhone(c.phone); setAdminSupportDraft(''); markSupportChatSeen(c.phone) }} style={{ cursor: 'pointer' }}>
-              <b>{c.role === 'driver' ? displayDriverName({ name: c.name, phone: c.phone }) : (c.name || 'بدون اسم')}</b> {c.role === 'driver' ? `${driverVehicleIcon(c.phone)}` : '👤 راكب'} — <a className="phone-chip" href={`tel:${c.phone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {c.phone}</a>
-              {unread && <span> 🔴 رسالة جديدة</span>}
-              {c.needsAdmin && <span> ⚠️ محتاجة تدخلك</span>}
-              <br /><span className="muted">{last ? `${last.sender === 'customer' ? (c.role === 'driver' ? 'الكابتن' : 'العميل') : last.sender === 'admin' ? 'أنت' : 'الدعم'}: ${chatPreview(last.text, state.supportTickets.filter((t) => t.reporterPhone === c.phone))}` : 'لسه مفيش رسايل'}</span>
-            </div>
-          )
-        })}
-      {adminSupportPhone && adminSupportChat && (
+      {supportChatListJSX('أنت', '⚠️ محتاجة تدخلك', (c) => { setAdminSupportThreadId(c.id); setAdminSupportDraft(''); markSupportChatSeen(c.id) })}
+      {adminSupportThreadId && adminSupportChat && (
         <div className="box">
           <div className="row">
-            <b>محادثة {chatTitleFor(adminSupportChat.phone, adminSupportChat.role, adminSupportChat.name)}</b>
-            <button className="btn small soft" onClick={() => setAdminSupportPhone(null)}>✕ قفل المحادثة</button>
+            <b>محادثة {chatTitleFor(adminSupportChat)}</b>
+            <button className="btn small soft" onClick={() => setAdminSupportThreadId(null)}>✕ قفل المحادثة</button>
           </div>
           <div className="chat-list" ref={adminSupportListRef}>
             {adminSupportChat.messages.length === 0 && <p className="muted">لسه مفيش رسايل في المحادثة دي.</p>}
             {adminSupportChat.messages.map((m, i) => (
               <div key={`${m.createdAt}-${i}`} className={`chat-msg ${m.sender === 'admin' ? 'mine' : 'theirs'}`}>
                 <div className="chat-sender">{m.sender === 'customer' ? (adminSupportChat.role === 'driver' ? 'الكابتن' : 'العميل') : m.sender === 'admin' ? 'أنت' : 'الدعم'}</div>
-                <div>{cleanSupportMessageText(m.text, state.supportTickets.filter((t) => t.reporterPhone === adminSupportChat.phone))}</div>
+                <div>{cleanSupportMessageText(m.text, ticketsForThread(adminSupportChat))}</div>
                 {m.createdAt && <div className="chat-time">{fmtTime(Date.parse(m.createdAt))}</div>}
               </div>
             ))}
@@ -10024,7 +10140,7 @@ export default function App() {
         </div>
         <div className="kh-sheet-foot">
           <button className="btn big" disabled={deliveredBusyId === deliveredPromptOrder.id} onClick={() => void (async () => { const ok = await deliverRestaurantOrder(deliveredPromptOrder); if (ok) setDeliveredPromptOrderId(null) })()}>{deliveredBusyId === deliveredPromptOrder.id ? 'بيتسلّم…' : 'أه تم التسليم ✅'}</button>
-          <button className="btn big soft" onClick={() => { setDeliveredPromptOrderId(null); supportMenuPresetRef.current = true; setSupportMenu({ view: 'chat' }); setRole('support') }}>كلم الدعم 🎧</button>
+          <button className="btn big soft" onClick={() => { const o = deliveredPromptOrder; setDeliveredPromptOrderId(null); if (o) setSupportChatOrder(supportOrderItemForRestaurantOrder(o)); supportMenuPresetRef.current = true; setSupportMenu({ view: 'chat' }); setRole('support') }}>كلم الدعم 🎧</button>
         </div>
       </div>
     </div>

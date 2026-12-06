@@ -660,16 +660,31 @@ export async function applyCommissionTx(
 }
 
 // ---------------------------------------------------------------------------
-//  شات الدعم (v50) — محادثة واحدة لكل رقم موبايل في supportChats/{phone}.
+//  شات الدعم (v50) — محادثة واحدة لكل رقم موبايل في supportChats/{phone}،
+//  ومن v64: كل طلب له خيط لوحده supportChats/{phone}__{orderId} —
+//  رسايل عميل واحد عن طلباته المختلفة مبتتكومش في شات واحد، والخيط
+//  بيوصل للدعم/الأدمن باسم العميل ورقمه ورقم الطلب والمطعم والحالة.
 //  المساعد (زعتر) بيقرا المحادثات من Firestore وبيرد عليها من برّه التطبيق،
 //  والأدمن بيرد من لوحة الإدارة. العميل/الكابتن بيشوف محادثته هو بس.
+//  (v64) شكل المستند متغيّرش في الحقول الأساسية — الكرون اللي بيرد كل
+//  15 دقيقة بيقرا نفس الحقول (messages/lastCustomerAt/lastReplyAt/
+//  needsAdmin) فبيرد على الخيوط الجديدة من غير أي تعديل فيه.
 // ---------------------------------------------------------------------------
+
+/** (v64) معرّف خيط دعم طلب: `{phone}__{orderId}` — الخيط العام
+ *  (مشكلة شخصية) معرّفه رقم التليفون نفسه زي قبل كده. الـ `#` في
+ *  رقم المشوار بتتشال عشان المعرّف يبقى ثابت من أي مصدر. */
+export function supportThreadIdFor(phone: string, orderId: string | null): string {
+  if (!orderId) return phone
+  return `${phone}__${orderId.replace(/^#/, '')}`
+}
 
 /** يحوّل مستند محادثة دعم من Firestore لكائن SupportChat كامل. */
 function normalizeSupportChat(id: string, data: Record<string, unknown>): SupportChat {
   const d = data as unknown as Partial<SupportChat>
   const rawMsgs = Array.isArray(d.messages) ? d.messages : []
   return {
+    id,
     phone: d.phone ?? id,
     app: 'delivery-kafr-hakim',
     role: d.role === 'driver' ? 'driver' : 'passenger',
@@ -681,6 +696,9 @@ function normalizeSupportChat(id: string, data: Record<string, unknown>): Suppor
         text: m.text,
         createdAt: typeof m.createdAt === 'string' ? m.createdAt : '',
       })),
+    orderId: typeof d.orderId === 'string' ? d.orderId : null,
+    orderNo: typeof d.orderNo === 'string' ? d.orderNo : null,
+    orderKind: d.orderKind === 'ride' || d.orderKind === 'restaurant' ? d.orderKind : null,
     lastCustomerAt: typeof d.lastCustomerAt === 'string' ? d.lastCustomerAt : null,
     lastReplyAt: typeof d.lastReplyAt === 'string' ? d.lastReplyAt : null,
     lastSeenBySupportAt: typeof d.lastSeenBySupportAt === 'string' ? d.lastSeenBySupportAt : null,
@@ -709,15 +727,16 @@ export function subscribeSupportChats(cb: (chats: SupportChat[]) => void): () =>
 }
 
 /**
- * اشتراك حي في محادثة دعم واحدة (بالرقم) — الرد من الدعم أو الأدمن
+ * اشتراك حي في محادثة دعم واحدة (بالمعرّف: رقم التليفون للشات العام،
+ * أو `{phone}__{orderId}` لخيط طلب — v64) — الرد من الدعم أو الأدمن
  * يوصل فوراً لشاشة الشات عند العميل/الكابتن، من غير تحديث يدوي.
  */
-export function subscribeSupportChat(phone: string, cb: (chat: SupportChat | null) => void): () => void {
+export function subscribeSupportChat(threadId: string, cb: (chat: SupportChat | null) => void): () => void {
   try {
     const db = getDb()
     if (!db) return () => {}
     const unsub = onSnapshot(
-      doc(db, 'supportChats', phone),
+      doc(db, 'supportChats', threadId),
       (snap) => cb(snap.exists() ? normalizeSupportChat(snap.id, snap.data() as Record<string, unknown>) : null),
       (err) => reportError('مزامنة شات الدعم', err),
     )
@@ -729,10 +748,36 @@ export function subscribeSupportChat(phone: string, cb: (chat: SupportChat | nul
 }
 
 /**
+ * (v64) اشتراك حي في كل خيوط الدعم بتاعتي (بالرقم) — الشات العام +
+ *  خيوط الطلبات: عشان شارة «فيه رد جديد» تتحسب على كل خيوطي مش على
+ *  الخيط المفتوح بس، والعميل يقدر يتنقل بين خيوطه.
+ */
+export function subscribeMySupportChats(phone: string, cb: (chats: SupportChat[]) => void): () => void {
+  try {
+    const db = getDb()
+    if (!db) return () => {}
+    const q = query(collection(db, 'supportChats'), where('phone', '==', phone))
+    const unsub = onSnapshot(
+      q,
+      (snap) => cb(snap.docs.map((d) => normalizeSupportChat(d.id, d.data() as Record<string, unknown>))),
+      (err) => reportError('مزامنة خيوط الدعم بتاعتي', err),
+    )
+    return () => unsub()
+  } catch (e) {
+    reportError('مزامنة خيوط الدعم بتاعتي', e)
+    return () => {}
+  }
+}
+
+/**
  * يبعت رسالة دعم في معاملة ذرّية: لو المحادثة مش موجودة بتتإنشئ
  * (أول رسالة)، ولو موجودة الرسالة بتتضاف بـ arrayUnion — فبعتتين
  * متزامنتين من جهازين مبيضيّعوش بعض. بيرجع false لو مفيش إعداد
  * Firebase أو فشل الإرسال (والواجهة بتقول للمستخدم يحاول تاني).
+ * (v64) `threadId` هو معرّف الخيط (رقم التليفون للشات العام، أو
+ * `{phone}__{orderId}` لخيط طلب) — من غيره بيتبعت للشات العام زي
+ * قبل كده. `order` بيتخزن على المستند أول ما يتإنشئ عشان الكونسول
+ * يعرض بيانات الطلب من الخيط نفسه.
  */
 export async function sendSupportMessage(input: {
   phone: string
@@ -740,14 +785,19 @@ export async function sendSupportMessage(input: {
   name: string
   sender: SupportMessage['sender']
   text: string
+  /** معرّف الخيط — الافتراضي رقم التليفون (الشات العام) */
+  threadId?: string
+  /** بيانات الطلب اللي الخيط عنه — null للشات العام */
+  order?: { id: string; no: string; kind: 'ride' | 'restaurant' } | null
 }): Promise<boolean> {
   try {
     const db = getDb()
     if (!db) return false
     const now = new Date().toISOString()
     const msg: SupportMessage = { sender: input.sender, text: input.text, createdAt: now }
+    const docId = input.threadId ?? input.phone
     await runTransaction(db, async (tx) => {
-      const ref = doc(db, 'supportChats', input.phone)
+      const ref = doc(db, 'supportChats', docId)
       const snap = await tx.get(ref)
       if (!snap.exists()) {
         tx.set(ref, {
@@ -756,6 +806,9 @@ export async function sendSupportMessage(input: {
           role: input.role,
           name: input.name,
           messages: [msg],
+          orderId: input.order?.id ?? null,
+          orderNo: input.order?.no ?? null,
+          orderKind: input.order?.kind ?? null,
           lastCustomerAt: input.sender === 'customer' ? now : null,
           lastReplyAt: input.sender === 'customer' ? null : now,
           needsAdmin: false,

@@ -496,15 +496,26 @@ export interface SupportMessage {
   createdAt: string
 }
 
-/** محادثة دعم واحدة لكل رقم موبايل (v50) — مستند supportChats/{phone}
- *  (phone هو رقم الجلسة E.164). نفس السكيما في Top Service — شات الدعم
+/** محادثة دعم (v50) — مستند supportChats/{id}: الشات العام مفتاحه رقم
+ *  التليفون، وخيط الطلب مفتاحه `{phone}__{orderId}` (v64: كل طلب له
+ *  خيط لوحده — الاسم ورقم التليفون ورقم الطلب والمطعم والحالة باينين
+ *  للدعم/الأدمن من الخيط نفسه). نفس السكيما في Top Service — شات الدعم
  *  مشترك بين التطبيقين، والمساعد بيرد من Firestore على طول. */
 export interface SupportChat {
+  /** معرّف المستند — رقم التليفون للشات العام، أو
+   *  `{phone}__{orderId}` لخيط طلب (v64) */
+  id: string
   phone: string
   app: 'delivery-kafr-hakim'
   role: 'passenger' | 'driver'
   name: string
   messages: SupportMessage[]
+  /** (v64) معرّف الطلب اللي الخيط عنه — null للشات العام/المشاكل الشخصية */
+  orderId?: string | null
+  /** (v64) رقم الطلب الظاهر — null للشات العام */
+  orderNo?: string | null
+  /** (v64) نوع الطلب — null للشات العام */
+  orderKind?: 'ride' | 'restaurant' | null
   /** آخر مرة العميل/الكابتن بعت رسالة — null لو لسه مبعتش */
   lastCustomerAt: string | null
   /** آخر مرة الدعم رد — null لو لسه مفيش رد */
