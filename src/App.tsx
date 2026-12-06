@@ -7183,6 +7183,10 @@ export default function App() {
             {o.driverCode && ['new', 'confirmed', 'preparing', 'ready', 'picked_up'].includes(o.status) && (
               <button type="button" className="btn small" style={{ position: 'relative', marginTop: 6 }} onClick={(e) => { e.stopPropagation(); openOrderChatForRestaurant(o) }}>💬 كلم الكابتن{orderChatBadge(orderChatThreadId('restaurant', o.id), 'customer')}</button>
             )}
+            {/* (v66) زرار دعم الطلب — ظاهر على الكارت دايماً من غير ما
+                يتفتح، بيفتح خيط دعم الطلب ده من غير ما يعمل بلاغ جديد.
+                نفس نمط «كلم الدعم 🎧» في مسار الإلغاء ونافذة التسليم. */}
+            <button type="button" className="btn small soft" style={{ marginTop: 6, marginInlineStart: 6 }} onClick={(e) => { e.stopPropagation(); setSupportChatOrder(supportOrderItemForRestaurantOrder(o)); supportMenuPresetRef.current = true; setSupportMenu({ view: 'chat' }); setRole('support') }}>كلم الدعم 🎧</button>
           </div>
         </div>
         )
@@ -7201,6 +7205,8 @@ export default function App() {
             {r.driverCode && ['matched', 'driver_arrived', 'on_trip'].includes(r.status) && (
               <button type="button" className="btn small" style={{ position: 'relative', marginTop: 6 }} onClick={() => openOrderChatForRide(r)}>💬 كلم الكابتن{orderChatBadge(orderChatThreadId('ride', r.orderNo), 'customer')}</button>
             )}
+            {/* (v66) زرار دعم المشوار — بيفتح خيط دعم المشوار ده من غير بلاغ جديد. */}
+            <button type="button" className="btn small soft" style={{ marginTop: 6, marginInlineStart: 6 }} onClick={() => { setSupportChatOrder(supportOrderItemForRide(r)); supportMenuPresetRef.current = true; setSupportMenu({ view: 'chat' }); setRole('support') }}>كلم الدعم 🎧</button>
             <div className="muted">من: {r.pickup.label} — إلى: {r.destination.label}</div>
             {/* (v26) تفاصيل عنوان الوجهة */}
             {rideDestLine(r) ? <div className="muted">{rideDestLine(r)}</div> : null}
@@ -8228,6 +8234,26 @@ export default function App() {
       showNotice('سجّل برقم تليفونك الأول.')
       return
     }
+    // (v66) منع التكرار — لو فيه بلاغ مفتوح لنفس الطلب ونفس المشكلة
+    // (أو نفس المشكلة الشخصية ونفس التفاصيل)، منعملش تذكرة جديدة
+    // ولا رسالة نظام جديدة — نفتح خيط البلاغ الموجود على طول.
+    // نفس نمط reportCustomerUnreachable وcancelMyRestaurantOrder
+    // (myTickets اشتراك حي برقم المُبلِّغ، فالبلاغ اللي اتعمل من
+    // دقيقتين باين فيه). من غير ده، الإبلاغ مرتين عن نفس المشكلة
+    // كان بيعمل تذكرتين مفتوحتين على نفس الطلب.
+    const dupTicket = myTickets.find((t) =>
+      t.status === 'open' &&
+      t.problemKey === input.problem &&
+      (input.order
+        ? t.orderId === input.order.id
+        : t.orderId === null && (t.detail ?? '') === (input.detail?.trim() ?? ''))
+    )
+    if (dupTicket) {
+      showNotice('البلاغ موجود أصلاً ✅ — الدعم شايفه')
+      setSupportChatOrder(input.order)
+      setSupportMenu({ view: 'chat' })
+      return
+    }
     const id = await createSupportTicket({
       reporterPhone: mySupportPhone,
       reporterRole: appRole,
@@ -8919,6 +8945,18 @@ export default function App() {
     return true
   })
 
+  // (v66) عدّاد البلاغات المفتوحة بيعدّ نفس القايمة المعروضة بالظبط —
+  // قبل كده كان بيعدّ كل المفتوح من state بينما القايمة مفلترة، فالرقم
+  // كان ممكن يكذّب اللي شايفه المستخدم (تحققنا من البيانات الحية:
+  // الكود نفسه بيعرض الـ 14 مفتوح كلهم، والفرق اللي شافه المدقق كان
+  // غالباً عدّ يدوي لصفوف شبه متطابقة — 3 بلاغات مفتوحة على نفس الطلب
+  // RO-1795437067551 كلها باينة «طلب #7551»). مع فلتر «الكل» وبحث
+  // فاضي العدّاد = الإجمالي؛ ومع فلتر/بحث شغال بيعدّ المطابق بس
+  // وبيوضّح الإجمالي بين قوسين.
+  const supportOpenFilteredCount = supportFilteredTickets.filter((t) => t.status === 'open').length
+  const supportOpenTotalCount = state.supportTickets.filter((t) => t.status === 'open').length
+  const supportTicketFilterActive = supportTicketFilter !== 'all' || supportTicketQuery.trim() !== ''
+
   const supportConsoleView = (
     <div className="card kh-dark">
       <div className="kh-card-head">
@@ -8928,7 +8966,7 @@ export default function App() {
           <span className="lbl">{`كونسول الدعم — ${consoleActorPhone}`}</span>
           <b>الدعم 🎧</b>
         </div>
-        <span className="kh-pill">{state.supportTickets.filter((t) => t.status === 'open').length} بلاغ مفتوح 🔴</span>
+        <span className="kh-pill">{supportOpenFilteredCount} بلاغ مفتوح{supportTicketFilterActive ? ` (من أصل ${supportOpenTotalCount})` : ''} 🔴</span>
       </div>
       {/* (v35) الكونسول مكنش فيه تسجيل خروج أصلاً — موظف الدعم مكنش
           يقدر يطلع أبداً، والجلسة المحفوظة كانت بتخطف المتصفح لأي دخول
