@@ -772,6 +772,11 @@ export default function App() {
   const mySupportEmployeePhone = supportPhones.includes(verifiedDriverPhone)
     ? verifiedDriverPhone
     : (supportPhones.includes(verifiedPassengerPhone) ? verifiedPassengerPhone : '')
+  /** (v63) هوية الفاعل في كونسول الدعم — موظف الدعم برقمه الموثق،
+   *  والأدمن برقمه الموثق لما يفتح الكونسول من تبويب الدعم في لوحة
+   *  الإدارة (رقم موظف الدعم فاضي عند الأدمن — قبل كده حلّ البلاغ
+   *  من الأدمن كان بيتسجل resolvedBy فاضي). */
+  const consoleActorPhone = mySupportEmployeePhone || (isAdmin ? verifiedDriverPhone : '')
   // هوية المستخدم الحالية — بتحدد نطاق المزامنة (مين يشوف إيه من السيرفر)
   const passengerPhone = state.passenger?.phone ?? null
   const driverCode = state.driver.code
@@ -976,7 +981,7 @@ export default function App() {
   }, [])
   const supportStatusPill = <span className="kh-pill">{browserOnline ? 'متصل' : 'غير متصل'}</span>
   // (v6) تبويبات لوحة الإدارة الفرعية على شبه الديمو
-  const [adminTab, setAdminTab] = useState<'stats' | 'accounts' | 'add-store' | 'pricing' | 'stores' | 'more'>('stats')
+  const [adminTab, setAdminTab] = useState<'stats' | 'accounts' | 'add-store' | 'pricing' | 'stores' | 'more' | 'support'>('stats')
   // (v42) بوابة أدوات المطوّر بتتقيم مرة واحدة عند تحميل الصفحة —
   // قبل كده كانت بتتقرا من الـ URL/localStorage مع كل رسمة، فأي
   // تبويب تاني على نفس الدومين يغيّرها كان ممكن يقلّب الزرار في
@@ -8171,7 +8176,7 @@ export default function App() {
 
   /** موظف الدعم يعلّم بلاغ إنه اتحلّ — بيتسجل مين حلّه وامتى. */
   async function resolveSupportTicket(id: string) {
-    await updateSupportTicket(id, { status: 'resolved', resolvedAt: new Date().toISOString(), resolvedBy: mySupportEmployeePhone })
+    await updateSupportTicket(id, { status: 'resolved', resolvedAt: new Date().toISOString(), resolvedBy: consoleActorPhone })
     // (v35) حلّ البلاغ هو اللي بيصفّر تصعيد «محتاجة تدخل الأدمن» على
     // محادثة المُبلِّغ — مش مجرد فتح الشات (فتحه كان بيصفّر التصعيد
     // بالغلط، فتذكرة TK-1796390600307 اتفكت من عند الأدمن من غير ما
@@ -8754,7 +8759,7 @@ export default function App() {
         <div>
           {/* (v38) المسافة قبل الرقم مضمونة — قبل كده العنوان كان
               بيظهر «كونسول الدعم —+20155…» من غير مسافة. */}
-          <span className="lbl">{`كونسول الدعم — ${mySupportEmployeePhone}`}</span>
+          <span className="lbl">{`كونسول الدعم — ${consoleActorPhone}`}</span>
           <b>الدعم 🎧</b>
         </div>
         <span className="kh-pill">{state.supportTickets.filter((t) => t.status === 'open').length} بلاغ مفتوح 🔴</span>
@@ -8764,7 +8769,7 @@ export default function App() {
           تاني. والزرارين دول في الكونسول نفسه عشان الملف مش بيتوصله
           من هنا (التطبيق بيقلب للكونسول تلقائياً). */}
       <div className="row" style={{ marginBottom: 8 }}>
-        <span className="kh-pill">👤 موظف دعم</span>
+        <span className="kh-pill">{isAdmin ? '👑 أدمن' : '👤 موظف دعم'}</span>
         <button className="btn small" onClick={() => { setSupportAsCustomer(true); setRole('passenger') }}>👤 استخدم كعميل</button>
         <button className="btn small soft" onClick={() => { setSupportAsCustomer(false); clearDriverVerification(); clearPassengerVerification() }}>🚪 تسجيل خروج</button>
       </div>
@@ -9034,8 +9039,8 @@ export default function App() {
   // (v42) طلبات المطاعم بعد بحث الأدمن — نفس مطابقة بحث كونسول الدعم:
   // رقم الطلب المعروض أو الخام أو الـ id أو تليفون العميل/الكابتن.
   // «7551» بيلاقي الطلب القديم (رقمه من آخر 4 أرقام من الـ id)،
-  // و«01550000000» مبيطابقش حاجة. الفلترة قبل القصّ لـ 20 عشان
-  // نتيجة البحث متضيعش لو الطلب قديم.
+  // و«01550000000» مبيطابقش حاجة. الفلترة قبل القصّ لـ 50 (v63 —
+  // كانت 20) عشان نتيجة البحث متضيعش لو الطلب قديم.
   const filteredAdminOrders = state.restaurantOrders.filter((o) => {
     const q = adminOrdersSearch.trim()
     if (!q) return true
@@ -9064,6 +9069,7 @@ export default function App() {
         <button type="button" className={adminTab === 'pricing' ? 'active' : ''} onClick={() => setAdminTab('pricing')}>الأسعار والعمولات</button>
         <button type="button" className={adminTab === 'stores' ? 'active' : ''} onClick={() => setAdminTab('stores')}>إدارة المحلات</button>
         <button type="button" className={adminTab === 'more' ? 'active' : ''} onClick={() => setAdminTab('more')}>المزيد</button>
+        <button type="button" className={adminTab === 'support' ? 'active' : ''} onClick={() => { setAdminTab('support'); setSupportTab('tickets'); setSupportTicketId(null); setSupportOrderSel(null) }}>الدعم 🎧</button>
       </div>
       {adminTab === 'stats' && (<>
       <h3><span className="icon-chip sm">📊</span>إحصائيات {statsPeriodLabel}</h3>
@@ -9369,7 +9375,7 @@ export default function App() {
       <input placeholder="🔍 ابحث برقم الطلب أو رقم التليفون…" value={adminOrdersSearch} onChange={(e) => setAdminOrdersSearch(e.target.value)} />
       {state.restaurantOrders.length === 0 && <p>مفيش طلبات مطاعم لسه.</p>}
       {state.restaurantOrders.length > 0 && filteredAdminOrders.length === 0 && <p className="muted">مفيش طلبات مطابقة للبحث.</p>}
-      {filteredAdminOrders.sort((a, b) => b.createdAt - a.createdAt).slice(0, 20).map((o) => {
+      {filteredAdminOrders.sort((a, b) => b.createdAt - a.createdAt).slice(0, 50).map((o) => {
         // (v34) كارت الأدمن بيتفتح لتفاصيل كاملة + إجراءات (تقديم حالة /
         // إلغاء) — قبل كده مكنش فيه أي زرار والضغط مكنش بيعمل حاجة،
         // والعنوان كان الـ id الداخلي RO-… بدل رقم الطلب.
@@ -9388,6 +9394,12 @@ export default function App() {
             <><br />🔄 اتحوّل {o.transferCount} {o.transferCount === 1 ? 'مرة' : 'مرات'} — آخر سبب: {o.transferReason || '—'} — بواسطة {o.transferredBy || '—'}{o.transferredAt ? ` — ${fmtDate(o.transferredAt)} ${fmtTime(o.transferredAt)}` : ''}</>
           )}
           <br /><span className="muted">{expanded ? 'التفاصيل ⌃' : 'اضغط للتفاصيل ⌄'}</span>
+          {/* (v63) زرار «إلغاء الطلب» على الكارت المقفول — قبل كده كل
+              الأزرار كانت مخفية ورا ضغطة «اضغط للتفاصيل». نفس دالة
+              الإلغاء بتاعة التفاصيل (بتأكيد جوه التطبيق + حارس
+              دبل-تاب)، وضغطة الزرار مبتفتحش الكارت (الكارت بيتجاهل
+              الدوسات على الأزرار). */}
+          {!expanded && live && <div className="row" style={{ marginTop: 8 }}><button className="btn small danger" disabled={adminOrderBusy === o.id} onClick={() => void adminCancelOrder(o)}>{adminOrderBusy === o.id ? 'بيتلغي…' : 'إلغاء الطلب'}</button></div>}
           {expanded && (
             <div className="box" style={{ marginTop: 8 }} onClick={(e) => e.stopPropagation()}>
               <div><span className="kh-window-code">🪟 شباك {pickupCodeFor(o.orderNo, o.id)}</span> <span className="muted">— آخر رقمين من رقم الطلب، الكابتن بيقوله للمطعم عند الاستلام</span></div>
@@ -9588,6 +9600,14 @@ export default function App() {
       {/* (v49) تذييل الإصدار — اللوحة بتغطي الشاشة كلها ومكانش فيها إصدار. */}
       <p className="muted" style={{ textAlign: 'center', marginTop: 16 }}>اطلبنا — الإصدار {APP_VERSION}</p>
       </>)}
+      {/* (v63) تبويب الدعم للأدمن — نفس كونسول موظف الدعم كاملاً
+          (التذاكر/المحادثات/الطلبات بكل إجراءاتها) جوه لوحة الإدارة:
+          قبل كده الأدمن كان معزول عن الكونسول بالتصميم (isSupport
+          مقموع لما isAdmin) فمكنش بيشوف التذاكر ولا يحلها ولا يحوّل
+          طلب ولا يلغي مشوار. الأسعار والإحصائيات والحسابات لسه حكراً
+          على الأدمن — التبويب ده بيعرض الكونسول بس، ودخول موظف الدعم
+          الحالي متغيّرش. */}
+      {adminTab === 'support' && supportConsoleView}
     </div>
   )
 
