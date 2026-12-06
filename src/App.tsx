@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Geolocation } from '@capacitor/geolocation'
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera'
+import { Capacitor } from '@capacitor/core'
 import { Directory, Filesystem } from '@capacitor/filesystem'
 import { FileOpener } from '@capacitor-community/file-opener'
 import MapView from './MapView'
@@ -449,9 +450,19 @@ function mergePayments(local: PaymentRequest[], remote: PaymentRequest[]): Payme
  * بيرجع ملفات من المعرض مش بتتقرأ أحياناً). لو البلاجن فشل،
  * بيرجع لاختيار الملف العادي.
  */
-function PhotoPicker({ onPick, label }: { onPick: (file: File) => void; label: string }) {
+function PhotoPicker({ onPick, label, onFail }: { onPick: (file: File) => void; label: string; onFail?: (msg: string) => void }) {
   const inputRef = useRef<HTMLInputElement | null>(null)
+  const openFileInput = () => {
+    inputRef.current?.click()
+  }
   async function pick() {
+    // (v65) على الويب البلاجن الأصلي مبيشتغلش — منتقي الملفات العادي
+    // بيتفتح مباشرة من نفس دوسة المستخدم (من غير await قبله، عشان
+    // كروم ميتجاهلش الفتح برّه نافذة الإيماءة اللي بتدوم ~5 ثواني).
+    if (Capacitor.getPlatform() === 'web') {
+      openFileInput()
+      return
+    }
     try {
       const photo = await Camera.getPhoto({
         quality: 85,
@@ -459,15 +470,36 @@ function PhotoPicker({ onPick, label }: { onPick: (file: File) => void; label: s
         resultType: CameraResultType.DataUrl,
         source: CameraSource.Prompt,
       })
-      if (!photo.dataUrl) return
+      // (v65) الكاميرا رجعت من غير dataUrl (بيحصل لما البلاجن يرجع
+      // webPath بس أو FileReader يفشل) — جرّب webPath الأول، ولو
+      // مفيش انتقل لمنتقي الملفات بدل الرجوع الصامت اللي كان بيخلي
+      // الزرار يبدو ميتاً تماماً.
+      if (!photo.dataUrl) {
+        if (photo.webPath) {
+          try {
+            const blob = await (await fetch(photo.webPath)).blob()
+            const ext = photo.format === 'png' ? 'png' : photo.format === 'webp' ? 'webp' : 'jpg'
+            onPick(new File([blob], `photo.${ext}`, { type: blob.type || 'image/jpeg' }))
+            return
+          } catch {
+            /* وقع لـ fallback تحت */
+          }
+        }
+        onFail?.('مقدرناش نجيب الصورة — اختارها من جهازك')
+        openFileInput()
+        return
+      }
       const blob = await (await fetch(photo.dataUrl)).blob()
       const ext = photo.format === 'png' ? 'png' : photo.format === 'webp' ? 'webp' : 'jpg'
       onPick(new File([blob], `photo.${ext}`, { type: blob.type || 'image/jpeg' }))
     } catch (e) {
       const msg = e instanceof Error ? e.message : ''
       if (msg.toLowerCase().includes('cancel')) return
-      // أي فشل تاني (إذن مرفوض، البلاجن مش متاح...) → اختيار ملف عادي
-      inputRef.current?.click()
+      // (v65) أي فشل تاني (إذن مرفوض، البلاجن مش متاح...) → تنبيه
+      // واضح + اختيار ملف عادي، بدل الصمت اللي كان بيخلي الزرار
+      // يبدو ميتاً.
+      onFail?.('مقدرناش نفتح الكاميرا — اختار صورة من جهازك')
+      openFileInput()
     }
   }
   return (
@@ -5713,7 +5745,7 @@ export default function App() {
           <p>كود السواق: <b>{effectiveDriver.code}</b> — التقييم: {state.driver.ratingAvg} ★ ({state.driver.ratingCount})</p>
           <div className="kh-sec-head"><h3>صورة البطاقة الشخصية</h3></div>
           <p>الصورة بتتضغط تلقائياً قبل الرفع (الحد حوالي 250 كيلوبايت) وتتحفظ في حسابك.</p>
-          <PhotoPicker onPick={setIdCardFile} label="اختار صورة البطاقة" />
+          <PhotoPicker onFail={showNotice} onPick={setIdCardFile} label="اختار صورة البطاقة" />
           <button className="btn" onClick={uploadIdCard} disabled={!idCardFile}>رفع صورة البطاقة</button>
           {state.driver.idCardUrl && (
             <div>
@@ -5723,7 +5755,7 @@ export default function App() {
           )}
           <div className="kh-sec-head"><h3>صورتي الشخصية (بتظهر للعميل)</h3></div>
           {state.driver.photoUrl && <img src={state.driver.photoUrl} alt="صورتي الشخصية" className="avatar avatar-lg" />}
-          <PhotoPicker onPick={setProfilePhotoFile} label="اختار صورتي" />
+          <PhotoPicker onFail={showNotice} onPick={setProfilePhotoFile} label="اختار صورتي" />
           <button className="btn" onClick={() => uploadProfilePhoto('driver')} disabled={!profilePhotoFile}>حفظ صورتي</button>
           <button className="btn" onClick={() => { setDriverFormOpen(false); setVehiclePickable(false); if (driverCodeIsCurrent(state.driver)) void saveDoc('drivers', state.driver.code, { name: state.driver.name.trim(), plate: state.driver.plate, color: state.driver.color, model: state.driver.model, vehicleType: state.driver.vehicleType }) }} disabled={!state.driver.name.trim() || !state.driver.phone.trim()}>حفظ بياناتي</button>
         </>
@@ -7028,7 +7060,7 @@ export default function App() {
             <p className="muted">عمولة التطبيق من كل طلب: {Math.round(r.commissionRate * 100)}% من سعر الأكل — الدفع كاش عند الاستلام.</p>
             {r.photoUrl ? <img src={r.photoUrl} alt={r.name} className="kh-rest-photo" /> : null}
             <div className="row">
-              <PhotoPicker onPick={(f) => void uploadRestaurantPhoto(r, f)} label={r.photoUrl ? 'تغيير صورة المطعم' : 'صورة المطعم'} />
+              <PhotoPicker onFail={showNotice} onPick={(f) => void uploadRestaurantPhoto(r, f)} label={r.photoUrl ? 'تغيير صورة المطعم' : 'صورة المطعم'} />
             </div>
             <div className="kh-sec-head"><h3>📍 موقع المطعم</h3></div>
             <p className="muted">الموقع ده اللي كابتن التوصيل هيشوفه في طلبات التوصيل مع زرار «اتجه للمطعم» — حدده وانت واقف في المطعم أو دوس على الخريطة.</p>
@@ -7048,7 +7080,7 @@ export default function App() {
               <div key={m.id} className="kh-menu-item">
                 {m.photoUrl ? <img src={m.photoUrl} alt={m.name} className="kh-dish-thumb" /> : null}
                 <div className="info"><b>{m.name}</b><span className="price">{money(m.price)}</span> — {m.available ? 'متاح ✅' : 'مخفي'}</div>
-                <PhotoPicker onPick={(f) => void uploadMenuItemPhoto(m, f)} label="صورة" />
+                <PhotoPicker onFail={showNotice} onPick={(f) => void uploadMenuItemPhoto(m, f)} label="صورة" />
                 <button className="btn small" onClick={() => void saveMenuItem({ ...m, available: !m.available })}>{m.available ? 'إخفاء' : 'إظهار'}</button>
               </div>
             ))}
@@ -7057,7 +7089,7 @@ export default function App() {
               <input placeholder="السعر (جنيه)" inputMode="numeric" value={newMenuPrice} onChange={(e) => setNewMenuPrice(e.target.value.replace(/[^0-9]/g, ''))} />
             </div>
             <div className="row">
-              <PhotoPicker onPick={setNewMenuPhotoFile} label="صورة الصنف (اختياري)" />
+              <PhotoPicker onFail={showNotice} onPick={setNewMenuPhotoFile} label="صورة الصنف (اختياري)" />
               {newMenuPhotoFile ? <span className="muted">📷 {newMenuPhotoFile.name}</span> : null}
             </div>
             <button
@@ -7585,7 +7617,7 @@ export default function App() {
               <b>صورتك بتظهر للكابتن لما تطلب رحلة</b>
               <p className="muted">غيّر اسمك أو صورتك من هنا</p>
               <input placeholder="الاسم" value={state.passenger.name} onChange={(e) => { if (state.passenger) update({ passenger: { ...state.passenger, name: e.target.value } }) }} />
-              <PhotoPicker onPick={setProfilePhotoFile} label="اختار صورتي" />
+              <PhotoPicker onFail={showNotice} onPick={setProfilePhotoFile} label="اختار صورتي" />
               <div className="row">
                 <button className="btn small" onClick={() => void savePassengerName()} disabled={profileNameBusy || !state.passenger.name.trim()}>{profileNameBusy ? 'بيتحفظ…' : 'حفظ اسمي'}</button>
                 <button className="btn small" onClick={() => uploadProfilePhoto('passenger')} disabled={!profilePhotoFile}>حفظ صورتي</button>
@@ -7682,7 +7714,7 @@ export default function App() {
           سدد المديونية كاملة ({money(state.driver.debt)})
         </button>
       )}
-      <PhotoPicker onPick={setPayShot} label="اختار صورة التحويل" />
+      <PhotoPicker onFail={showNotice} onPick={setPayShot} label="اختار صورة التحويل" />
       <p>صورة التحويل بتتضغط تلقائياً قبل الإرسال (الحد حوالي 250 كيلوبايت).</p>
       <button className="btn" disabled={payBusy} onClick={submitPayment}>{payBusy ? 'بيتبعت…' : 'ابعت طلب التحويل + صورة التحويل'}</button>
       <div className="kh-sec-head"><h3>رحلات الفترة ({walletEntries.length})</h3></div>
@@ -9435,7 +9467,7 @@ export default function App() {
       </div>
       <p className="muted">صورة المطعم (اختياري):</p>
       <div className="row">
-        <PhotoPicker onPick={setNewRestaurantPhotoFile} label="صورة المطعم" />
+        <PhotoPicker onFail={showNotice} onPick={setNewRestaurantPhotoFile} label="صورة المطعم" />
         {newRestaurantPhotoFile ? <span className="muted">📷 {newRestaurantPhotoFile.name}</span> : null}
       </div>
       <p className="muted">موقع المطعم على الخريطة (اختياري — صاحبه يقدر يحدده بعدين من «مطعمي»):</p>
@@ -9467,7 +9499,7 @@ export default function App() {
           <br />عمولة: {Math.round(r.commissionRate * 100)}% — طلبات: {state.restaurantOrders.filter((o) => o.restaurantId === r.id).length} — عمولات مستحقة (اللي اتوصلت بس): {money(deliveredOrdersCommission(state.restaurantOrders.filter((o) => o.restaurantId === r.id), restaurantRateOf))}
           <div className="row">
             <button className="btn small" onClick={() => void saveRestaurant({ ...r, approved: !r.approved })}>{r.approved ? 'إخفاء المطعم' : 'اعتماد المطعم'}</button>
-            <PhotoPicker onPick={(f) => void uploadRestaurantPhoto(r, f)} label="صورة المطعم" />
+            <PhotoPicker onFail={showNotice} onPick={(f) => void uploadRestaurantPhoto(r, f)} label="صورة المطعم" />
             <button className="btn small" onClick={() => setLocEditOpen((o) => ({ ...o, [r.id]: !o[r.id] }))}>📍 {locEditOpen[r.id] ? 'إخفاء الموقع' : r.lat != null && r.lng != null ? 'تعديل الموقع' : 'تحديد الموقع'}</button>
             <label>العمولة:
               <select

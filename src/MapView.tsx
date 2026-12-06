@@ -136,6 +136,57 @@ const SATELLITE_STYLE: maplibregl.StyleSpecification = {
  *  بيعيد التمركز. */
 const DEFAULT_PITCH = 40
 
+/** (v65) كشف الـ WebGL البرمجي (SwiftShader/llvmpipe) — مرة واحدة في
+ *  الجلسة (نتيجة متخزّنة): في متصفح بلا GPU حقيقي (زي متصفح التدقيق
+ *  السحابي) رسم MapLibre بالـ pitch والمباني 3D بيشبّع الـ main thread
+ *  وبيجمّد دوسات الواجهة. على موبايل حقيقي (GPU هاردوير) الدالة
+ *  بترجع false فمفيش أي تغيير في الخريطة. أي فشل في الكشف بيفترض
+ *  GPU حقيقي (fail-open للـ 3D الكامل). */
+let softwareWebglCache: boolean | null = null
+function isSoftwareWebGL(): boolean {
+  if (softwareWebglCache !== null) return softwareWebglCache
+  let software = false
+  try {
+    const canvas = document.createElement('canvas')
+    const gl = (canvas.getContext('webgl2') || canvas.getContext('webgl')) as WebGLRenderingContext | null
+    if (gl) {
+      const ext = gl.getExtension('WEBGL_debug_renderer_info')
+      const renderer = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) ?? '') : ''
+      software = /swiftshader|llvmpipe|software|basic render|mesa/i.test(renderer)
+      gl.getExtension('WEBGL_lose_context')?.loseContext()
+    }
+  } catch {
+    /* كشف فشل — افترض GPU حقيقي */
+  }
+  softwareWebglCache = software
+  return software
+}
+
+/** (v65) مراقب مهام طويلة (longtask) للتشخيص — بيسجّل في الكونسول
+ *  أي مهمة على الـ main thread أطول من 50ms (زي تجميد الواجهة اللي
+ *  شافه المدقق بعد Reload). مرة واحدة في الجلسة، وبيتجاهل
+ *  المتصفحات اللي مبتدعمش النوع ده. تشخيص بس — مفيش أي أثر على
+ *  الواجهة. */
+let longTaskObserverStarted = false
+function startLongTaskObserver() {
+  if (longTaskObserverStarted) return
+  longTaskObserverStarted = true
+  try {
+    if (typeof PerformanceObserver === 'undefined') return
+    const supported = (PerformanceObserver as unknown as { supportedEntryTypes?: string[] }).supportedEntryTypes
+    if (supported && !supported.includes('longtask')) return
+    const po = new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        // eslint-disable-next-line no-console
+        console.warn('[map] long task', Math.round(entry.duration), 'ms')
+      }
+    })
+    po.observe({ entryTypes: ['longtask'] })
+  } catch {
+    /* longtask غير مدعوم — تجاهل */
+  }
+}
+
 // (v55) نقطة الكابتن الافتراضية على خريطته هو — نقطة زرقا زي طلبات:
 // هالة فاتحة + نقطة زرقا صلبة بحافة بيضا، من غير أي سهم أو أيقونة مركبة.
 // السهم الأزرق (v53) بيظهر بس لما الملاحة شغالة (driverAsArrow).
@@ -392,7 +443,18 @@ export default function MapView({
   const ensureCustomLayers = () => {
     const map = mapRef.current
     if (!map || !map.getStyle()) return
-    if (!map.getLayer('building-3d')) {
+    // (v65) عرض برمجي (SwiftShader): طبقة المباني 3D بتتخطى —
+    // الستايل نفسه (liberty أو القمر الصناعي) بيجيبها، فبتتشال
+    // من الخريطة بعد كل تحميل ستايل، ومبتتضافش تاني.
+    if (isSoftwareWebGL()) {
+      if (map.getLayer('building-3d')) {
+        try {
+          map.removeLayer('building-3d')
+        } catch {
+          /* تجاهل */
+        }
+      }
+    } else if (!map.getLayer('building-3d')) {
       const firstSymbol = map.getStyle().layers?.find((l) => l.type === 'symbol')
       try {
         map.addLayer(
@@ -479,13 +541,20 @@ export default function MapView({
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return
+    // (v65) تشخيص المهام الطويلة + كشف الـ WebGL البرمجي قبل إنشاء
+    // الخريطة — على موبايل حقيقي مفيش أي تغيير.
+    startLongTaskObserver()
+    const softwareWebgl = isSoftwareWebGL()
     // (v61) MapLibre بياخد [lng, lat] — DEFAULT_CENTER عندنا [lat, lng].
     const map = new maplibregl.Map({
       container: containerRef.current,
       style: basemapRef.current === 'satellite' ? SATELLITE_STYLE : STREET_STYLE_URL,
       center: [DEFAULT_CENTER[1], DEFAULT_CENTER[0]],
       zoom: 14,
-      pitch: DEFAULT_PITCH,
+      // (v65) عرض برمجي بلا GPU: pitch صفر (من غير مباني 3D — شوف
+      // ensureCustomLayers) عشان الرسم ميجمّدش الواجهة؛ على الموبايل
+      // الـ pitch 40° زي ما هو.
+      pitch: softwareWebgl ? 0 : DEFAULT_PITCH,
       maxZoom: 19,
       // (v62) الحقوق مطوية افتراضياً (compact) — السطر الكامل مبيغطيش
       // على أزرار الخريطة؛ التفاصيل في collapseAttribution.
