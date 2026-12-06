@@ -466,6 +466,40 @@ export function roleToWorkMode(role: DriverRole): WorkMode {
   return role === 'courier' ? 'orders' : 'rides'
 }
 
+/** (v70) الدور الصريح المختار عند التسجيل — بلا اشتقاق صامت من المركبة:
+ *  مستند من غير دور مختار بيرجع null (مش «كابتن مشاوير» ولا «مندوب»
+ *  بالافتراضي)؛ الاشتقاق من المركبة للمستندات القديمة بس في driverRoleOf. */
+export function explicitDriverRole(d: { role?: string | null; vehicleType?: string | null }): DriverRole | null {
+  if (d.role === 'rider' || d.role === 'courier') return d.role
+  return null
+}
+
+/** (v70) اختيار الدور عند التسجيل اكتمل؟ مندوب التوصيل جاهز بمجرد
+ *  اختيار الدور (الموتوسيكل مفروض عليه)؛ كابتن المشاوير لازم يختار
+ *  مركبته كمان (مفيش توكتوك افتراضي). */
+export function rolePickReady(role: DriverRole | null, vehicle: VehicleType | null): boolean {
+  if (role === 'courier') return true
+  if (role === 'rider') return vehicle === 'tuk-tuk' || vehicle === 'motorcycle'
+  return false
+}
+
+/** (v70) نوع الأجر حسب الدور — للمرتبات في الإدارة: المندوب مرتب
+ *  شهري، وكابتن المشاوير عمولة 10% (مفيش مرتب). */
+export function driverPayKind(role: DriverRole): 'salary' | 'commission' {
+  return role === 'courier' ? 'salary' : 'commission'
+}
+
+/** (v70) نص تنبيه التأخر/الغياب عن الشفت — بلا تكرار «الشفت»:
+ *  تسمية الشفت نفسها بتبدأ بـ«الشفت» (الشفت الأول …)، فمفيش
+ *  «الشفت» قبلها. */
+export function lateShiftAlertMessage(name: string, shiftLabel: string, startTime: string): string {
+  return `⏰ متأخر على الشفت — ${name} لسه مدخلش ${shiftLabel} (بدأ ${startTime})`
+}
+
+export function absentShiftAlertMessage(name: string, shiftLabel: string): string {
+  return `🚫 غايب عن الشفت — ${name} مدخلش ${shiftLabel} من 30 دقيقة`
+}
+
 /** (v35) تنظيف نص رسالة دعم قديمة وقت العرض — الرسايل اللي اتخزنت قبل
  *  v33 فيها «طلب #» فاضي أو المعرّف الخام «طلب #RO-…». بنبدّلهم برقم
  *  العرض (7551) من غير ما نغيّر المخزّن. التذكرة بتتعرف من نص المشكلة

@@ -1,7 +1,7 @@
 // Node logic test for src/pricing.ts (v37) — run with:
 //   node --experimental-strip-types src/pricing.test.ts   (from the app dir)
 // or: node src/pricing.test.ts  (Node 24 strips types by default)
-import { calcDeliveryFee, calcPromoDiscount, calcRestaurantDeliveryFee, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverRoleOf, driverTitle, hourInShift, isDriverReachable, isDriverVanished, isStageLate, lateStatusForShift, monthKeyOf, monthLabelAr, pickupCodeFor, promoTotalAfterDiscount, restaurantMonthTotals, restoreDriverServerFields, returnAmountFor, roleAllowsService, shiftRemainingMinutes, shiftStartDate, stageAllowedMinutes } from './pricing.ts'
+import { absentShiftAlertMessage, calcDeliveryFee, calcPromoDiscount, calcRestaurantDeliveryFee, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverPayKind, driverRoleOf, driverTitle, explicitDriverRole, hourInShift, isDriverReachable, isDriverVanished, isStageLate, lateShiftAlertMessage, lateStatusForShift, monthKeyOf, monthLabelAr, pickupCodeFor, promoTotalAfterDiscount, restaurantMonthTotals, restoreDriverServerFields, returnAmountFor, roleAllowsService, rolePickReady, shiftRemainingMinutes, shiftStartDate, stageAllowedMinutes } from './pricing.ts'
 
 let failures = 0
 function check(name: string, actual: unknown, expected: unknown) {
@@ -262,6 +262,31 @@ check('routing: rider tuk-tuk + restaurant -> no', roleAllowsService('rider', 't
 check('routing: rider tuk-tuk + ride_motorcycle -> no', roleAllowsService('rider', 'tuk-tuk', 'ride_motorcycle'), false)
 check('routing: rider motorcycle + ride_motorcycle -> yes', roleAllowsService('rider', 'motorcycle', 'ride_motorcycle'), true)
 check('routing: rider motorcycle + restaurant -> no', roleAllowsService('rider', 'motorcycle', 'restaurant'), false)
+
+// (v70) اختيار الدور عند التسجيل — مفيش افتراضي صامت: الدور الصريح
+// بس هو اللي يتحسب؛ مستند من غير دور مختار = null (مش اشتقاق من المركبة).
+check('explicit role: rider kept', explicitDriverRole({ role: 'rider' }), 'rider')
+check('explicit role: courier kept', explicitDriverRole({ role: 'courier' }), 'courier')
+check('explicit role: null role + tuk-tuk -> null (no silent default)', explicitDriverRole({ role: null, vehicleType: 'tuk-tuk' }), null)
+check('explicit role: no role field -> null', explicitDriverRole({ vehicleType: 'tuk-tuk' }), null)
+check('explicit role: empty doc -> null', explicitDriverRole({}), null)
+check('role pick: nothing chosen -> not ready', rolePickReady(null, null), false)
+check('role pick: courier ready without vehicle pick', rolePickReady('courier', null), true)
+check('role pick: rider without vehicle -> not ready', rolePickReady('rider', null), false)
+check('role pick: rider + tuk-tuk ready', rolePickReady('rider', 'tuk-tuk'), true)
+check('role pick: rider + motorcycle ready', rolePickReady('rider', 'motorcycle'), true)
+
+// (v70) نوع الأجر حسب الدور — المرتب للمناديب بس، كابتن المشاوير عمولة
+check('pay kind: courier -> salary', driverPayKind('courier'), 'salary')
+check('pay kind: rider -> commission', driverPayKind('rider'), 'commission')
+
+// (v70) نص تنبيه التأخر/الغياب عن الشفت — بلا تكرار «الشفت» (التسمية
+// نفسها بتبدأ بـ«الشفت الأول»، فمفيش «الشفت» قبلها).
+const SHIFT1 = 'الشفت الأول (12 ظهراً – 12 بالليل)'
+check('absent alert exact text', absentShiftAlertMessage('كابتن-4683', SHIFT1), '🚫 غايب عن الشفت — كابتن-4683 مدخلش الشفت الأول (12 ظهراً – 12 بالليل) من 30 دقيقة')
+check('absent alert has no doubled الشفت', absentShiftAlertMessage('كابتن-4683', SHIFT1).includes('الشفت الشفت'), false)
+check('late alert exact text', lateShiftAlertMessage('كابتن-4683', SHIFT1, '12:00 م'), '⏰ متأخر على الشفت — كابتن-4683 لسه مدخلش الشفت الأول (12 ظهراً – 12 بالليل) (بدأ 12:00 م)')
+check('late alert has no doubled الشفت', lateShiftAlertMessage('كابتن-4683', SHIFT1, '12:00 م').includes('الشفت الشفت'), false)
 
 if (failures > 0) {
   throw new Error(`${failures} test(s) FAILED`)

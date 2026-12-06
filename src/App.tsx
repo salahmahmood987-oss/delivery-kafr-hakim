@@ -13,7 +13,7 @@ import { IconBack, IconBell, IconChat, IconCheck, IconDriver, IconEdit, IconHist
 import logoUrl from './assets/icon-1024.png'
 import { APP_VERSION, VERSION_URL } from './version'
 import { DRIVER_ROLE_LABELS, SHIFT_LABELS } from './types'
-import { calcPromoDiscount, calcRestaurantDeliveryFee, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverRoleOf, driverTitle, isDriverReachable, isDriverVanished, isStageLate, lateStatusForShift, monthKeyOf, monthLabelAr, pickupCodeFor, promoTotalAfterDiscount, restaurantMonthTotals, restoreDriverServerFields, returnAmountFor, roleAllowsService, roleToWorkMode, shiftActiveAt, shiftRemainingMinutes, shiftStartDate, type ShiftHours } from './pricing'
+import { absentShiftAlertMessage, calcPromoDiscount, calcRestaurantDeliveryFee, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverPayKind, driverRoleOf, driverTitle, isDriverReachable, isDriverVanished, isStageLate, lateShiftAlertMessage, lateStatusForShift, monthKeyOf, monthLabelAr, pickupCodeFor, promoTotalAfterDiscount, restaurantMonthTotals, restoreDriverServerFields, returnAmountFor, roleAllowsService, rolePickReady, roleToWorkMode, shiftActiveAt, shiftRemainingMinutes, shiftStartDate, type ShiftHours } from './pricing'
 import { approvePaymentTx, applyCommissionTx, applyRatingTx, applySettlementTx, claimRestaurantOrderTx, createRestaurantOrder, createRestaurantOrderWithPromoTx, createSupportTicket, deleteDocById, firebaseEnabled, loadAdminSettings, loadDoc, loadDocChecked, loadLaunch, loadLaunchChecked, loadSupportPhones, markOrderChatRead, nextOrderNumber, nextRestaurantOrderNumber, normalizeSavedAddress, orderChatThreadId, promoRejectMessage, saveAdminSettings, saveLocationTrail, saveMenuItem, saveMonitoringAlert, saveMonitoringPhones, saveOfflineGap, savePromoCode, saveRestaurant, saveSalaryPayment, saveShiftReport, saveSupportPhones, sendOrderChatMessage, sendSupportMessage, setFirestoreErrorHandler, settleDriverOwedTx, subscribeCall, subscribeDrivers, subscribeLaunchWaitlist, subscribeMenuItems, subscribeMonitoringAlerts, subscribeMonitoringPhones, subscribeMySupportChats, subscribeMySupportTickets, subscribeOfflineGaps, subscribeOrderChat, subscribePassengers, subscribePayments, subscribePromoCodes, subscribeRestaurantOrders, subscribeRestaurants, subscribeRides, subscribeSalaryPayments, subscribeShiftReports, subscribeSupportChat, subscribeSupportChats, subscribeSupportPhones, subscribeSupportTickets, subscribeWaitlist, supportThreadIdFor, transferBreakdownOrderTx, transferRestaurantOrderTx, updateCallDoc, updateRestaurantOrder, updateSupportTicket, uploadImageAsDataUrl, saveDoc, validatePromoCode } from './firebaseDb'
 import { VoiceCall } from './voiceCall'
 import type { VoiceCallEvent } from './voiceCall'
@@ -943,6 +943,10 @@ export default function App() {
    *  الإدارة). بيتظبط عند تأكيد الـ OTP: كابتن جديد = true، كابتن
    *  مسجل قبل كده = false. */
   const [vehiclePickable, setVehiclePickable] = useState(false)
+  /** (v70) اختيار الدور عند التسجيل — سواق جديد لسه مختارش دوره:
+   *  مفيش افتراضي صامت؛ الشاشة دي بتحجب الرئيسية لحد ما يختار
+   *  (مندوب = موتوسيكل بس؛ كابتن = توكتوك أو موتوسيكل). */
+  const [rolePick, setRolePick] = useState<{ role: DriverRole | null; vehicle: VehicleType | null } | null>(null)
   const [pickup, setPickup] = useState<LatLng | null>(null)
   const [destination, setDestination] = useState<LatLng | null>(null)
   const [pickupLabel, setPickupLabel] = useState('')
@@ -3337,84 +3341,126 @@ export default function App() {
       const src = ownDoc ?? migrated
       // (v14) كابتن جديد لسه مسجلش = يقدر يختار مركبته مرة واحدة في الملف الشخصي.
       setVehiclePickable(!src)
-      const base = state.driver
-      // (v36) الملف المحلي بيتستخدم بس لو الرقم هو نفسه — قبل كده رقم
-      // جديد من غير مستند على السيرفر كان بيورث اسم ومركبة ولوحة وبطاقة
-      // الرقم القديم، وبيتكتب على السيرفر تحت الكود الجديد.
-      const sameDriverPhone = base.phone === phone
-      // (v69) إصلاح خلل ثبات الشفت: الملف كان بيتبني من الافتراضيات
-      // (shift 'none' + مرتب 8000 + 0 مستحق) وبيتكتب على السيرفر مع
-      // كل دخول — فتعيين الأدمن كان بيضيع (والمرتب «ثبت» صدفة لأن
-      // الافتراضي 8000 = المعيّن). الحقول دي لازم تيجي من مستند
-      // السيرفر دايماً (الافتراضي بس لو السيرفر معندوش القيمة).
-      const restored = restoreDriverServerFields(src as unknown as Record<string, unknown> | null)
-      const finalVehicleType: VehicleType = (src?.vehicleType as VehicleType) ?? (sameDriverPhone && base.name ? (base.vehicleType ?? 'tuk-tuk') : 'tuk-tuk')
-      const finalRole: DriverRole = (src?.role as DriverRole) ?? driverRoleOf({ vehicleType: finalVehicleType })
-      // (v50) «متاح» المحفوظة من السيرفر لازم يعاد التحقق منها بـ GPS
-      // في الجلسة دي قبل ما تتطبق — والتوفر ميتعرضش «محمّل» غير بعد
-      // ما التحقق يخلص، عشان الحبة والملف ميتعارضوش.
-      setDriverProfileLoaded(false)
-      const restoredOnline = (src?.online as boolean) ?? (sameDriverPhone ? base.online : undefined) ?? false
-      const validated = restoredOnline ? await validateRestoredOnline(code) : { ok: false, lat: null, lng: null }
-      const driver: DriverProfile = {
-        ...defaultDriver(),
-        ...(src
-          ? {
-              ratingAvg: (src.ratingAvg as number) ?? 0,
-              ratingCount: (src.ratingCount as number) ?? 0,
-              debt: (src.debt as number) ?? 0,
-              balance: (src.balance as number) ?? 0,
-              totalPaid: (src.totalPaid as number) ?? 0,
-              photoUrl: (src.photoUrl as string | null) ?? null,
-              createdAt: (src.createdAt as number) ?? Date.now(),
-            }
-          : { createdAt: Date.now() }),
-        name: (sameDriverPhone ? base.name : '') || (src?.name as string) || '',
-        phone,
-        code,
-        // (v34) نوع المركبة من السيرفر كل ما يكون موجود — الملف المحلي
-        // هو الصح بس لو السيرفر معندوش نوع أصلاً؛ الافتراضي «توكتوك»
-        // لملف جديد خالص بس (مفيش سيرفر ولا ملف محلي).
-        vehicleType: finalVehicleType,
-        // (v69) وضع الشغل مشتّق من الدور — الدور نفسه يحدد الشغل
-        // (مفيش اختيار وضع شغل منفصل).
-        workMode: roleToWorkMode(finalRole),
-        // (v69) الدور من السيرفر، والشفت/المرتب/المستحق للإدارة من
-        // السيرفر — حقول الأدمن، مينفعش الافتراضي يكتب فوقها.
-        role: finalRole,
-        shift: restored.shift,
-        monthlySalary: restored.monthlySalary,
-        owedToAdmin: restored.owedToAdmin,
-        onlineSince: validated.ok ? (restored.onlineSince ?? Date.now()) : null,
-        // (v34) حالة «متاح» من السيرفر — الملف الافتراضي كان بيطفيها
-        // على السيرفر مع كل دخول، فالسواق كان بيبان متوقف بعد ما يسجّل.
-        // (v50) بس «متاح» المحفوظة لازم يعاد التحقق منها بـ GPS في
-        // الجلسة دي قبل ما تتطبق — من غيره الكابتن بيصحى «متاح» من
-        // غير موقع وبيستقبل طلبات وهو مش لاقي GPS.
-        online: validated.ok,
-        currentLat: validated.lat,
-        currentLng: validated.lng,
-        sharingLocation: (src?.sharingLocation as boolean) ?? (sameDriverPhone ? base.sharingLocation : undefined) ?? true,
-        plate: (sameDriverPhone ? base.plate : '') || (src?.plate as string) || '',
-        color: (sameDriverPhone ? base.color : '') || (src?.color as string) || '',
-        model: (sameDriverPhone ? base.model : '') || (src?.model as string) || '',
-        idCardUrl: (sameDriverPhone ? base.idCardUrl : null) ?? (src?.idCardUrl as string | null) ?? null,
-        idCardStatus:
-          sameDriverPhone && base.idCardStatus !== 'none'
-            ? base.idCardStatus
-            : ((src?.idCardStatus as DriverProfile['idCardStatus']) ?? 'none'),
+      if (!src && !supportList.includes(phone)) {
+        // (v70) سواق جديد: مفيش افتراضي صامت — اختيار الدور أولاً قبل
+        // إنشاء الملف على السيرفر (لا كابتن مشاوير ولا توكتوك افتراضي).
+        // رقم الدعم مستثنى (موظف مش سواق — بيدخل الكونسول).
+        setRolePick({ role: null, vehicle: null })
+        setDriverProfileLoaded(true)
+        update({ driver: { ...defaultDriver(), phone, code, createdAt: Date.now() } })
+      } else {
+        const base = state.driver
+        // (v36) الملف المحلي بيتستخدم بس لو الرقم هو نفسه — قبل كده رقم
+        // جديد من غير مستند على السيرفر كان بيورث اسم ومركبة ولوحة وبطاقة
+        // الرقم القديم، وبيتكتب على السيرفر تحت الكود الجديد.
+        const sameDriverPhone = base.phone === phone
+        // (v69) إصلاح خلل ثبات الشفت: الملف كان بيتبني من الافتراضيات
+        // (shift 'none' + مرتب 8000 + 0 مستحق) وبيتكتب على السيرفر مع
+        // كل دخول — فتعيين الأدمن كان بيضيع (والمرتب «ثبت» صدفة لأن
+        // الافتراضي 8000 = المعيّن). الحقول دي لازم تيجي من مستند
+        // السيرفر دايماً (الافتراضي بس لو السيرفر معندوش القيمة).
+        const restored = restoreDriverServerFields(src as unknown as Record<string, unknown> | null)
+        const finalVehicleType: VehicleType = (src?.vehicleType as VehicleType) ?? (sameDriverPhone && base.name ? (base.vehicleType ?? 'tuk-tuk') : 'tuk-tuk')
+        const finalRole: DriverRole = (src?.role as DriverRole) ?? driverRoleOf({ vehicleType: finalVehicleType })
+        // (v50) «متاح» المحفوظة من السيرفر لازم يعاد التحقق منها بـ GPS
+        // في الجلسة دي قبل ما تتطبق — والتوفر ميتعرضش «محمّل» غير بعد
+        // ما التحقق يخلص، عشان الحبة والملف ميتعارضوش.
+        setDriverProfileLoaded(false)
+        const restoredOnline = (src?.online as boolean) ?? (sameDriverPhone ? base.online : undefined) ?? false
+        const validated = restoredOnline ? await validateRestoredOnline(code) : { ok: false, lat: null, lng: null }
+        const driver: DriverProfile = {
+          ...defaultDriver(),
+          ...(src
+            ? {
+                ratingAvg: (src.ratingAvg as number) ?? 0,
+                ratingCount: (src.ratingCount as number) ?? 0,
+                debt: (src.debt as number) ?? 0,
+                balance: (src.balance as number) ?? 0,
+                totalPaid: (src.totalPaid as number) ?? 0,
+                photoUrl: (src.photoUrl as string | null) ?? null,
+                createdAt: (src.createdAt as number) ?? Date.now(),
+              }
+            : { createdAt: Date.now() }),
+          name: (sameDriverPhone ? base.name : '') || (src?.name as string) || '',
+          phone,
+          code,
+          // (v34) نوع المركبة من السيرفر كل ما يكون موجود — الملف المحلي
+          // هو الصح بس لو السيرفر معندوش نوع أصلاً؛ الافتراضي «توكتوك»
+          // لملف جديد خالص بس (مفيش سيرفر ولا ملف محلي).
+          vehicleType: finalVehicleType,
+          // (v69) وضع الشغل مشتّق من الدور — الدور نفسه يحدد الشغل
+          // (مفيش اختيار وضع شغل منفصل).
+          workMode: roleToWorkMode(finalRole),
+          // (v69) الدور من السيرفر، والشفت/المرتب/المستحق للإدارة من
+          // السيرفر — حقول الأدمن، مينفعش الافتراضي يكتب فوقها.
+          role: finalRole,
+          shift: restored.shift,
+          monthlySalary: restored.monthlySalary,
+          owedToAdmin: restored.owedToAdmin,
+          onlineSince: validated.ok ? (restored.onlineSince ?? Date.now()) : null,
+          // (v34) حالة «متاح» من السيرفر — الملف الافتراضي كان بيطفيها
+          // على السيرفر مع كل دخول، فالسواق كان بيبان متوقف بعد ما يسجّل.
+          // (v50) بس «متاح» المحفوظة لازم يعاد التحقق منها بـ GPS في
+          // الجلسة دي قبل ما تتطبق — من غيره الكابتن بيصحى «متاح» من
+          // غير موقع وبيستقبل طلبات وهو مش لاقي GPS.
+          online: validated.ok,
+          currentLat: validated.lat,
+          currentLng: validated.lng,
+          sharingLocation: (src?.sharingLocation as boolean) ?? (sameDriverPhone ? base.sharingLocation : undefined) ?? true,
+          plate: (sameDriverPhone ? base.plate : '') || (src?.plate as string) || '',
+          color: (sameDriverPhone ? base.color : '') || (src?.color as string) || '',
+          model: (sameDriverPhone ? base.model : '') || (src?.model as string) || '',
+          idCardUrl: (sameDriverPhone ? base.idCardUrl : null) ?? (src?.idCardUrl as string | null) ?? null,
+          idCardStatus:
+            sameDriverPhone && base.idCardStatus !== 'none'
+              ? base.idCardStatus
+              : ((src?.idCardStatus as DriverProfile['idCardStatus']) ?? 'none'),
+        }
+        update({ driver })
+        setDriverProfileLoaded(true)
+        void saveDoc('drivers', driver.code, driver as unknown as Record<string, unknown>)
+        void recordDeviceAndIp('drivers', driver.code)
+        // (v40) نفس قاعدة مسار العميل: رقم دعم داخل ككابتن بيهبط في
+        // الكونسول، فالترحيب يخاطبه كموظف دعم.
+        if (supportList.includes(phone)) showNotice('أهلاً بيك في كونسول الدعم 🎧 — دخول موظف دعم.')
+        else showNotice('رقمك اتأكد — أهلاً بيك يا كابتن!')
       }
-      update({ driver })
-      setDriverProfileLoaded(true)
-      void saveDoc('drivers', driver.code, driver as unknown as Record<string, unknown>)
-      void recordDeviceAndIp('drivers', driver.code)
-      // (v40) نفس قاعدة مسار العميل: رقم دعم داخل ككابتن بيهبط في
-      // الكونسول، فالترحيب يخاطبه كموظف دعم.
-      if (supportList.includes(phone)) showNotice('أهلاً بيك في كونسول الدعم 🎧 — دخول موظف دعم.')
-      else showNotice('رقمك اتأكد — أهلاً بيك يا كابتن!')
     }
     setOtpSent(false)
     setOtpInput('')
+  }
+
+  /** (v70) تأكيد اختيار الدور عند التسجيل — بينشئ ملف السواق على
+   *  السيرفر بالدور والمركبة المختارين صراحةً (مفيش افتراضي). */
+  function confirmRolePick() {
+    if (!rolePick || !rolePickReady(rolePick.role, rolePick.vehicle)) return
+    const role = rolePick.role as DriverRole
+    const vehicle: VehicleType = role === 'courier' ? 'motorcycle' : (rolePick.vehicle as VehicleType)
+    const phone = state.driver.phone
+    const code = state.driver.code || driverCodeForPhone(phone)
+    const driver: DriverProfile = {
+      ...defaultDriver(),
+      name: state.driver.name || '',
+      phone,
+      code,
+      vehicleType: vehicle,
+      workMode: roleToWorkMode(role),
+      role,
+      shift: 'none',
+      monthlySalary: 8000,
+      owedToAdmin: 0,
+      online: false,
+      onlineSince: null,
+      createdAt: Date.now(),
+    }
+    update({ driver })
+    setDriverProfileLoaded(true)
+    setVehiclePickable(false)
+    setRolePick(null)
+    setRole('driver')
+    void saveDoc('drivers', code, driver as unknown as Record<string, unknown>)
+    void recordDeviceAndIp('drivers', code)
+    showNotice(role === 'courier' ? 'اتسجلت مندوب توصيل 📦 — أهلاً بيك!' : 'اتسجلت كابتن مشاوير 🛺 — أهلاً بيك!')
   }
 
   async function verifyOtp() {
@@ -4077,11 +4123,11 @@ export default function App() {
         }
         const status = lateStatusForShift(shift, hours, new Date(now), d.online)
         if (status === 'late' && !hasAlert(`lateshift-${instKey}`)) {
-          void saveMonitoringAlert({ id: `lateshift-${instKey}`, driverCode: d.code, driverName: d.name, kind: 'lateShift', orderId: null, message: `⏰ متأخر على الشفت — ${d.name} لسه مدخلش الشفت ${SHIFT_LABELS[shift]} (بدأ ${new Date(startMs).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })})`, createdAt: now, resolved: false, lat: null, lng: null })
+          void saveMonitoringAlert({ id: `lateshift-${instKey}`, driverCode: d.code, driverName: d.name, kind: 'lateShift', orderId: null, message: lateShiftAlertMessage(d.name, SHIFT_LABELS[shift], new Date(startMs).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })), createdAt: now, resolved: false, lat: null, lng: null })
         }
         if (status === 'absent' && !monitorAbsentRef.current.has(instKey)) {
           monitorAbsentRef.current.add(instKey)
-          void saveMonitoringAlert({ id: `absentshift-${instKey}`, driverCode: d.code, driverName: d.name, kind: 'absentShift', orderId: null, message: `🚫 غايب عن الشفت — ${d.name} مدخلش الشفت ${SHIFT_LABELS[shift]} من 30 دقيقة`, createdAt: now, resolved: false, lat: null, lng: null })
+          void saveMonitoringAlert({ id: `absentshift-${instKey}`, driverCode: d.code, driverName: d.name, kind: 'absentShift', orderId: null, message: absentShiftAlertMessage(d.name, SHIFT_LABELS[shift]), createdAt: now, resolved: false, lat: null, lng: null })
         }
         if (d.online) {
           // دخل متأخر — تنبيه التأخر بيتحلّ (الغياب بيفضل مسجّل في التقرير)
@@ -6289,6 +6335,37 @@ export default function App() {
     </div>
   )
 
+  /** (v70) شاشة اختيار الدور عند التسجيل — بتحجب كل حاجة لحد ما السواق
+   *  الجديد يختار دوره صراحةً (مفيش اختيار افتراضي محدد مسبقاً). */
+  const rolePickView = rolePick ? (
+    <div className="card kh-dark">
+      <div className="kh-card-head">
+        <div>
+          <span className="lbl">أول مرة تسجّل كسواق</span>
+          <b>اختار دورك 👤</b>
+        </div>
+      </div>
+      <p className="muted">اختار دورك مرة واحدة — مينفعش تغيّره بعد كده من التطبيق (التغيير عند الأدمن بس). مندوب التوصيل بيوصل أوردرات مطاعم (مرتب شهري + شفتات)، وكابتن المشاوير بيوصل مشاوير ركاب وطلب خاص (عمولة 10%).</p>
+      <div className="kh-veh">
+        <button type="button" className={rolePick.role === 'courier' ? 'active' : ''} onClick={() => setRolePick({ role: 'courier', vehicle: 'motorcycle' })}>📦 مندوب توصيل</button>
+        <button type="button" className={rolePick.role === 'rider' ? 'active' : ''} onClick={() => setRolePick({ role: 'rider', vehicle: null })}>🛺 كابتن مشاوير</button>
+      </div>
+      {rolePick.role === 'courier' && (
+        <p className="muted">مندوب التوصيل: موتوسيكل بس 🏍️ — أوردرات مطاعم، مرتب شهري + شفتات.</p>
+      )}
+      {rolePick.role === 'rider' && (
+        <>
+          <p className="muted">كابتن المشاوير: اختار مركبتك — توكتوك أو موتوسيكل.</p>
+          <div className="kh-veh">
+            <button type="button" className={rolePick.vehicle === 'tuk-tuk' ? 'active' : ''} onClick={() => setRolePick({ ...rolePick, vehicle: 'tuk-tuk' })}>🛺 توكتوك</button>
+            <button type="button" className={rolePick.vehicle === 'motorcycle' ? 'active' : ''} onClick={() => setRolePick({ ...rolePick, vehicle: 'motorcycle' })}>🏍️ موتوسيكل</button>
+          </div>
+        </>
+      )}
+      <button className="btn" disabled={!rolePickReady(rolePick.role, rolePick.vehicle)} onClick={() => confirmRolePick()}>تأكيد دوري ✅</button>
+    </div>
+  ) : null
+
   // الملف الشخصي للكابتن: بياناته وبطاقته وصورته (v10: لوحة داكنة + شريط كحلي + مختار مركبة زي الرئيسية)
   const driverProfileView = (
     <div className="card kh-dark">
@@ -6322,17 +6399,9 @@ export default function App() {
               توصيل (مطاعم بس، مرتب + شفتات) أو كابتن مشاوير (مشاوير
               ركاب + طلب خاص، عمولة 10%). الدور نفسه يحدد الشغل. */}
           <div className="kh-sec-head"><h3>دورك في التطبيق</h3></div>
-          {vehiclePickable ? (
-            <>
-              <p className="muted">اختار دورك مرة واحدة عند التسجيل — مندوب التوصيل بيوصل أوردرات مطاعم (مرتب شهري + شفتات)، وكابتن المشاوير بيوصل مشاوير ركاب وطلب خاص (عمولة 10%).</p>
-              <div className="kh-veh">
-                <button type="button" className={driverRoleOf(state.driver) === 'courier' ? 'active' : ''} onClick={() => update({ driver: { ...state.driver, role: 'courier', vehicleType: 'motorcycle', workMode: 'orders' } })}>📦 مندوب توصيل</button>
-                <button type="button" className={driverRoleOf(state.driver) === 'rider' ? 'active' : ''} onClick={() => update({ driver: { ...state.driver, role: 'rider', workMode: 'rides' } })}>🛺 كابتن مشاوير</button>
-              </div>
-            </>
-          ) : (
-            <p className="muted">دورك: <b>{DRIVER_ROLE_LABELS[myRole]}</b> — لو عايز تغيّر دورك كلّم الأدمن.</p>
-          )}
+          {/* (v70) الدور للعرض بس — بيتحدد مرة واحدة عند التسجيل،
+              والتغيير بعد كده عند الأدمن بس (مفيش تبديل من هنا). */}
+          <p className="muted">دورك: <b>{DRIVER_ROLE_LABELS[myRole]}</b> — الدور بيتحدد مرة واحدة عند التسجيل، ولو عايز تغيّره كلّم الأدمن.</p>
           <div className="kh-sec-head"><h3>نوع مركبتك</h3></div>
           {vehiclePickable ? (
             <>
@@ -10553,15 +10622,15 @@ export default function App() {
           <input inputMode="numeric" value={String(Math.round(state.admin.restaurantCommissionRate * 100))} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, restaurantCommissionRate: v === '' ? 0 : parseInt(v, 10) / 100 } }) }} onBlur={saveAdminPricing} />
         </div>
         <div>
-          <label>أجرة توصيل المطاعم الافتراضية (جنيه) — بس لو المطعم لسه محددش موقعه</label>
+          <label>رسوم توصيل المطاعم الافتراضية (جنيه) — بس لو المطعم لسه محددش موقعه</label>
           <input inputMode="numeric" value={String(state.admin.deliveryFee)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, deliveryFee: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
         </div>
         <div>
-          <label>أجرة الدليفري — القاعدة الثابتة (جنيه)</label>
+          <label>رسوم الدليفري — القاعدة الثابتة (جنيه)</label>
           <input inputMode="numeric" value={String(state.admin.deliveryBaseFee ?? 15)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, deliveryBaseFee: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
         </div>
         <div>
-          <label>أجرة الدليفري — جنيه لكل كيلومتر</label>
+          <label>رسوم الدليفري — جنيه لكل كيلومتر</label>
           <input inputMode="numeric" value={String(state.admin.deliveryPerKm ?? 5)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, deliveryPerKm: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
         </div>
         <div>
@@ -10577,7 +10646,7 @@ export default function App() {
           <input inputMode="numeric" value={String(state.admin.suggestedPerKm ?? 5)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, suggestedPerKm: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
         </div>
       </div>
-      <h3><span className="icon-chip sm">🚚</span>أجرة توصيل المطاعم — شرائح ثابتة (v68)</h3>
+      <h3><span className="icon-chip sm">🚚</span>رسوم توصيل المطاعم — شرائح ثابتة (v68)</h3>
       <p className="muted">بدل 15 + 5 لكل كم: الأجرة بقت ثابتة حسب المسافة من المطعم للعميل — أكتر من الحد الأقصى مفيش توصيل أصلاً.</p>
       <div className="grid">
         <div>
@@ -10904,18 +10973,22 @@ export default function App() {
         </div>
       ))}
       <h3><span className="icon-chip sm">💰</span>مرتبات الكباتن (v68)</h3>
-      <p className="muted">المرتب الشهري الثابت لكل كابتن — سجّل مرتب الشهر الحالي لكل كابتن، وعلّمه مدفوع لما تدفعه. الشهر الحالي: {monthLabelAr(monthKeyOf(Date.now()))}</p>
+      <p className="muted">المرتب الشهري الثابت لمناديب التوصيل — سجّل مرتب الشهر الحالي لكل مندوب، وعلّمه مدفوع لما تدفعه. كابتن المشاوير مالوش مرتب (عمولة 10%). الشهر الحالي: {monthLabelAr(monthKeyOf(Date.now()))}</p>
       {state.drivers.length === 0 && <p>مفيش كباتن لسه.</p>}
       {state.drivers.map((d) => {
         const month = monthKeyOf(Date.now())
         const rec = state.salaryPayments.find((p) => p.driverCode === d.code && p.month === month)
+        // (v70) المرتب للمناديب بس — كابتن المشاوير مالوش مرتب (عمولة 10%).
+        const isCourier = driverPayKind(driverRoleOf(d)) === 'salary'
         return (
           <div key={d.code} className="ride">
-            {avatar(d.photoUrl, d.name)} <b>{displayDriverName(d)}</b> — المرتب: {money(d.monthlySalary ?? state.admin.defaultMonthlySalary ?? 8000)} — {monthLabelAr(month)}: {rec ? (rec.paid ? `✅ مدفوع${rec.paidAt ? ` ${fmtDate(rec.paidAt)}` : ''}` : '⏳ متسجّل ولسه متدفعش') : 'لسه متسجّلش'}
-            <div className="row" style={{ marginTop: 6 }}>
-              {!rec && <button className="btn small" onClick={() => void (async () => { await saveSalaryPayment({ id: `${d.code}_${month}`, driverCode: d.code, driverName: displayDriverName(d), month, amount: d.monthlySalary ?? state.admin.defaultMonthlySalary ?? 8000, paid: false, paidAt: null, createdAt: Date.now() }); showNotice(`مرتب ${displayDriverName(d)} عن ${monthLabelAr(month)} اتسجّل ⏳`) })()}>سجّل مرتب الشهر 📝</button>}
-              {rec && !rec.paid && <button className="btn small" onClick={() => void markSalaryPaid(rec)}>المرتب اتدفع ✅</button>}
-            </div>
+            {avatar(d.photoUrl, d.name)} <b>{displayDriverName(d)}</b> — {isCourier ? <>المرتب: {money(d.monthlySalary ?? state.admin.defaultMonthlySalary ?? 8000)} — {monthLabelAr(month)}: {rec ? (rec.paid ? `✅ مدفوع${rec.paidAt ? ` ${fmtDate(rec.paidAt)}` : ''}` : '⏳ متسجّل ولسه متدفعش') : 'لسه متسجّلش'}</> : <>العمولة: 10% من الأجرة — مفيش مرتب</>}
+            {isCourier && (
+              <div className="row" style={{ marginTop: 6 }}>
+                {!rec && <button className="btn small" onClick={() => void (async () => { await saveSalaryPayment({ id: `${d.code}_${month}`, driverCode: d.code, driverName: displayDriverName(d), month, amount: d.monthlySalary ?? state.admin.defaultMonthlySalary ?? 8000, paid: false, paidAt: null, createdAt: Date.now() }); showNotice(`مرتب ${displayDriverName(d)} عن ${monthLabelAr(month)} اتسجّل ⏳`) })()}>سجّل مرتب الشهر 📝</button>}
+                {rec && !rec.paid && <button className="btn small" onClick={() => void markSalaryPaid(rec)}>المرتب اتدفع ✅</button>}
+              </div>
+            )}
           </div>
         )
       })}
@@ -11391,6 +11464,8 @@ export default function App() {
       )}
       {supportLandingPending || monitorLandingPending ? (
         <div className="card"><p>جارٍ تحميل حسابك…</p></div>
+      ) : rolePick ? (
+        rolePickView
       ) : (
         <>
       {role === 'passenger' && (isSupport && !isAdmin && !supportAsCustomer ? supportConsoleView : isMonitor && !monitorViewOff ? monitorView : passengerView)}
