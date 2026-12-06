@@ -509,7 +509,11 @@ function PhotoPicker({ onPick, label, onFail }: { onPick: (file: File) => void; 
         ref={inputRef}
         type="file"
         accept="image/*"
-        style={{ display: 'none' }}
+        // (v67) لازم الحقل يفضل مرسوم عشان كروم يقبل الـ .click() البرمجي —
+        // `display: 'none'` كان بيخلي كروم يتجاهل الفتح بصمت، فالزرار كان
+        // يبدو ميتاً حتى بعد إصلاح v65. النمط ده بيخفيه تماماً عن العين
+        // من غير ما يخرجه من الـ layout.
+        style={{ position: 'absolute', width: 1, height: 1, opacity: 0, overflow: 'hidden', pointerEvents: 'none' }}
         onChange={(e) => {
           const f = e.target.files?.[0]
           if (f) onPick(f)
