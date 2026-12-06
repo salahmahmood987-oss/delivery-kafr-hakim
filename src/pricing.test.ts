@@ -287,6 +287,12 @@ check('absent alert exact text', absentShiftAlertMessage('كابتن-4683', SHIF
 check('absent alert has no doubled الشفت', absentShiftAlertMessage('كابتن-4683', SHIFT1).includes('الشفت الشفت'), false)
 check('late alert exact text', lateShiftAlertMessage('كابتن-4683', SHIFT1, '12:00 م'), '⏰ متأخر على الشفت — كابتن-4683 لسه مدخلش الشفت الأول (12 ظهراً – 12 بالليل) (بدأ 12:00 م)')
 check('late alert has no doubled الشفت', lateShiftAlertMessage('كابتن-4683', SHIFT1, '12:00 م').includes('الشفت الشفت'), false)
+// (v71) اسم السواق الفاضي في تنبيهات المراقبة — بيتبدل بـ displayDriverName fallback
+check('empty driver name in late alert -> كابتن-4683', lateShiftAlertMessage(displayDriverName({ name: '', phone: '+201550364683' }), SHIFT1, '12:00 م'), '⏰ متأخر على الشفت — كابتن-4683 لسه مدخلش الشفت الأول (12 ظهراً – 12 بالليل) (بدأ 12:00 م)')
+check('blank driver name in absent alert -> كابتن-4683', absentShiftAlertMessage(displayDriverName({ name: '   ', phone: '01550364683' }), SHIFT1), '🚫 غايب عن الشفت — كابتن-4683 مدخلش الشفت الأول (12 ظهراً – 12 بالليل) من 30 دقيقة')
+check('late alert has no doubled space after —', lateShiftAlertMessage(displayDriverName({ name: '', phone: '+201550364683' }), SHIFT1, '12:00 م').includes('—  '), false)
+check('absent alert has no doubled space after —', absentShiftAlertMessage(displayDriverName({ name: '', phone: '+201550364683' }), SHIFT1).includes('—  '), false)
+check('driverTitle empty name -> كابتن-4683', driverTitle({ name: '', phone: '+201550364683' }), 'كابتن-4683')
 
 if (failures > 0) {
   throw new Error(`${failures} test(s) FAILED`)

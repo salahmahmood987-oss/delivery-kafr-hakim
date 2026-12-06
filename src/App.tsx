@@ -4024,6 +4024,7 @@ export default function App() {
     for (const o of state.restaurantOrders) {
       if (!o.driverCode) continue
       const driver = state.drivers.find((d) => d.code === o.driverCode)
+      const driverLabel = displayDriverName(driver ?? { name: o.driverName, phone: o.driverPhone, code: o.driverCode ?? undefined })
       const rest = state.restaurants.find((r) => r.id === o.restaurantId)
       if (CLAIMABLE_RESTAURANT_STATUSES.includes(o.status) && o.claimedAt) {
         const dist = driver?.currentLat != null && driver?.currentLng != null && rest?.lat != null && rest?.lng != null
@@ -4031,7 +4032,7 @@ export default function App() {
           : 0
         if (isStageLate('toPickup', o.claimedAt, dist, now) && !(o.late && o.lateStage === 'toPickup')) {
           void updateRestaurantOrder(o.id, { late: true, lateStage: 'toPickup' })
-          void saveMonitoringAlert({ id: `late-${o.id}-toPickup`, driverCode: o.driverCode, driverName: o.driverName ?? 'كابتن', kind: 'latePickup', orderId: o.id, orderNo: displayNoFor(o.orderNo, o.id), message: `⏰ تأخر في الاستلام — ${o.driverName ?? 'كابتن'} لسه مستلمش طلب #${displayNoFor(o.orderNo, o.id)} من ${o.restaurantName}`, createdAt: now, resolved: false, lat: null, lng: null })
+          void saveMonitoringAlert({ id: `late-${o.id}-toPickup`, driverCode: o.driverCode, driverName: driverLabel, kind: 'latePickup', orderId: o.id, orderNo: displayNoFor(o.orderNo, o.id), message: `⏰ تأخر في الاستلام — ${driverLabel} لسه مستلمش طلب #${displayNoFor(o.orderNo, o.id)} من ${o.restaurantName}`, createdAt: now, resolved: false, lat: null, lng: null })
         }
       }
       if (o.status === 'picked_up') {
@@ -4043,10 +4044,10 @@ export default function App() {
           : 0
         if (isStageLate('toDeliver', stageStart, dist, now) && !(o.late && o.lateStage === 'toDeliver')) {
           void updateRestaurantOrder(o.id, { late: true, lateStage: 'toDeliver' })
-          void saveMonitoringAlert({ id: `late-${o.id}-toDeliver`, driverCode: o.driverCode, driverName: o.driverName ?? 'كابتن', kind: 'lateDeliver', orderId: o.id, orderNo: displayNoFor(o.orderNo, o.id), message: `⏰ تأخر في التوصيل — ${o.driverName ?? 'كابتن'} لسه مسلّمش طلب #${displayNoFor(o.orderNo, o.id)} للعميل`, createdAt: now, resolved: false, lat: null, lng: null })
+          void saveMonitoringAlert({ id: `late-${o.id}-toDeliver`, driverCode: o.driverCode, driverName: driverLabel, kind: 'lateDeliver', orderId: o.id, orderNo: displayNoFor(o.orderNo, o.id), message: `⏰ تأخر في التوصيل — ${driverLabel} لسه مسلّمش طلب #${displayNoFor(o.orderNo, o.id)} للعميل`, createdAt: now, resolved: false, lat: null, lng: null })
         }
         if (o.arrivedAt && now - o.arrivedAt > 5 * 60 * 1000 && !hasAlert(`lateconfirm-${o.id}`)) {
-          void saveMonitoringAlert({ id: `lateconfirm-${o.id}`, driverCode: o.driverCode, driverName: o.driverName ?? 'كابتن', kind: 'lateConfirm', orderId: o.id, orderNo: displayNoFor(o.orderNo, o.id), message: `⏰ وصل من 5 دقايق ولسه مأكدش التوصيل — ${o.driverName ?? 'كابتن'}، طلب #${displayNoFor(o.orderNo, o.id)} — أكّد التوصيل`, createdAt: now, resolved: false, lat: null, lng: null })
+          void saveMonitoringAlert({ id: `lateconfirm-${o.id}`, driverCode: o.driverCode, driverName: driverLabel, kind: 'lateConfirm', orderId: o.id, orderNo: displayNoFor(o.orderNo, o.id), message: `⏰ وصل من 5 دقايق ولسه مأكدش التوصيل — ${driverLabel}، طلب #${displayNoFor(o.orderNo, o.id)} — أكّد التوصيل`, createdAt: now, resolved: false, lat: null, lng: null })
         }
       }
     }
@@ -4062,6 +4063,7 @@ export default function App() {
         monitorPrevShiftActiveRef.current.set(d.code, shiftActive)
         continue
       }
+      const driverLabel = displayDriverName(d)
       if (d.currentLat != null && d.currentLng != null) {
         const prev = monitorPosRef.current.get(d.code)
         if (prev) {
@@ -4087,10 +4089,10 @@ export default function App() {
         if (!activeOrder && !activeRide) {
           monitorIdleMinRef.current.set(d.code, (monitorIdleMinRef.current.get(d.code) ?? 0) + 0.5)
           if (stationaryMin > 15 && !hasAlert(`idle-${d.code}-${dateStr(now)}`)) {
-            void saveMonitoringAlert({ id: `idle-${d.code}-${dateStr(now)}`, driverCode: d.code, driverName: d.name, kind: 'idle', orderId: null, message: `😴 خمول — ${d.name} متاح من غير أوردر وواقف بقاله أكتر من 15 دقيقة`, createdAt: now, resolved: false, lat: d.currentLat ?? null, lng: d.currentLng ?? null })
+            void saveMonitoringAlert({ id: `idle-${d.code}-${dateStr(now)}`, driverCode: d.code, driverName: driverLabel, kind: 'idle', orderId: null, message: `😴 خمول — ${driverLabel} متاح من غير أوردر وواقف بقاله أكتر من 15 دقيقة`, createdAt: now, resolved: false, lat: d.currentLat ?? null, lng: d.currentLng ?? null })
           }
         } else if (activeOrder && stationaryMin > 10 && !hasAlert(`nomove-${d.code}-${activeOrder.id}`)) {
-          void saveMonitoringAlert({ id: `nomove-${d.code}-${activeOrder.id}`, driverCode: d.code, driverName: d.name, kind: 'noMove', orderId: activeOrder.id, orderNo: displayNoFor(activeOrder.orderNo, activeOrder.id), message: `🛑 واقف — ${d.name} معاه طلب #${displayNoFor(activeOrder.orderNo, activeOrder.id)} وواقف بقاله أكتر من 10 دقايق`, createdAt: now, resolved: false, lat: d.currentLat ?? null, lng: d.currentLng ?? null })
+          void saveMonitoringAlert({ id: `nomove-${d.code}-${activeOrder.id}`, driverCode: d.code, driverName: driverLabel, kind: 'noMove', orderId: activeOrder.id, orderNo: displayNoFor(activeOrder.orderNo, activeOrder.id), message: `🛑 واقف — ${driverLabel} معاه طلب #${displayNoFor(activeOrder.orderNo, activeOrder.id)} وواقف بقاله أكتر من 10 دقايق`, createdAt: now, resolved: false, lat: d.currentLat ?? null, lng: d.currentLng ?? null })
         }
       }
       // (v69) اختفاء — أونلاين في شفته بس مفيش نبضة من 10 دقايق (نت
@@ -4101,7 +4103,7 @@ export default function App() {
           const vid = `vanished-${d.code}-${dateStr(now)}-${new Date(now).getHours()}`
           if (!hasAlert(vid)) {
             const lastSeen = d.lastHeartbeat ?? d.onlineSince ?? now
-            void saveMonitoringAlert({ id: vid, driverCode: d.code, driverName: d.name, kind: 'vanished', orderId: null, message: `📵 الكابتن ${d.name} مختفي — مفيش اتصال من 10 دقائق (آخر ظهور ${new Date(lastSeen).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })} — آخر موقع معروف على الخريطة)`, createdAt: now, resolved: false, lat: d.currentLat ?? null, lng: d.currentLng ?? null })
+            void saveMonitoringAlert({ id: vid, driverCode: d.code, driverName: driverLabel, kind: 'vanished', orderId: null, message: `📵 ${driverTitle(d)} مختفي — مفيش اتصال من 10 دقائق (آخر ظهور ${new Date(lastSeen).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })} — آخر موقع معروف على الخريطة)`, createdAt: now, resolved: false, lat: d.currentLat ?? null, lng: d.currentLng ?? null })
           }
         } else {
           for (const a of alerts) {
@@ -4123,11 +4125,11 @@ export default function App() {
         }
         const status = lateStatusForShift(shift, hours, new Date(now), d.online)
         if (status === 'late' && !hasAlert(`lateshift-${instKey}`)) {
-          void saveMonitoringAlert({ id: `lateshift-${instKey}`, driverCode: d.code, driverName: d.name, kind: 'lateShift', orderId: null, message: lateShiftAlertMessage(d.name, SHIFT_LABELS[shift], new Date(startMs).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })), createdAt: now, resolved: false, lat: null, lng: null })
+          void saveMonitoringAlert({ id: `lateshift-${instKey}`, driverCode: d.code, driverName: driverLabel, kind: 'lateShift', orderId: null, message: lateShiftAlertMessage(driverLabel, SHIFT_LABELS[shift], new Date(startMs).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })), createdAt: now, resolved: false, lat: null, lng: null })
         }
         if (status === 'absent' && !monitorAbsentRef.current.has(instKey)) {
           monitorAbsentRef.current.add(instKey)
-          void saveMonitoringAlert({ id: `absentshift-${instKey}`, driverCode: d.code, driverName: d.name, kind: 'absentShift', orderId: null, message: absentShiftAlertMessage(d.name, SHIFT_LABELS[shift]), createdAt: now, resolved: false, lat: null, lng: null })
+          void saveMonitoringAlert({ id: `absentshift-${instKey}`, driverCode: d.code, driverName: driverLabel, kind: 'absentShift', orderId: null, message: absentShiftAlertMessage(driverLabel, SHIFT_LABELS[shift]), createdAt: now, resolved: false, lat: null, lng: null })
         }
         if (d.online) {
           // دخل متأخر — تنبيه التأخر بيتحلّ (الغياب بيفضل مسجّل في التقرير)
@@ -4141,7 +4143,7 @@ export default function App() {
       if (wasOnline && !d.online && shiftActive && !activeOrder && !activeRide) {
         monitorOfflineRef.current.set(d.code, (monitorOfflineRef.current.get(d.code) ?? 0) + 1)
         if (!hasAlert(`offmid-${d.code}-${dateStr(now)}`)) {
-          void saveMonitoringAlert({ id: `offmid-${d.code}-${dateStr(now)}`, driverCode: d.code, driverName: d.name, kind: 'offlineMidShift', orderId: null, message: `📴 أوفلاين في نص الشفت — ${d.name} نزل أوفلاين والشفت لسه شغال`, createdAt: now, resolved: false, lat: null, lng: null })
+          void saveMonitoringAlert({ id: `offmid-${d.code}-${dateStr(now)}`, driverCode: d.code, driverName: driverLabel, kind: 'offlineMidShift', orderId: null, message: `📴 أوفلاين في نص الشفت — ${driverLabel} نزل أوفلاين والشفت لسه شغال`, createdAt: now, resolved: false, lat: null, lng: null })
         }
       }
       if (!wasOnline && d.online) {
@@ -4159,7 +4161,7 @@ export default function App() {
         const pendingReturn = state.restaurantOrders.some((o) => o.driverCode === d.code && o.returnRequired === true && !o.returnedAt)
         if (!activeOrder && !activeRide && !pendingReturn) {
           void saveDoc('drivers', d.code, { online: false, onlineSince: null, shiftCloseRequested: null })
-          void saveMonitoringAlert({ id: `shiftend-${d.code}-${dateStr(now)}-${shift}`, driverCode: d.code, driverName: d.name, kind: 'shiftEnded', orderId: null, message: `🔒 الشفت اتقفلت — ${d.name} سلّم الأوردر والشفت اتقفلت (طلب إغلاق من الأدمن/المشرف)`, createdAt: now, resolved: true, lat: null, lng: null })
+          void saveMonitoringAlert({ id: `shiftend-${d.code}-${dateStr(now)}-${shift}`, driverCode: d.code, driverName: driverLabel, kind: 'shiftEnded', orderId: null, message: `🔒 الشفت اتقفلت — ${driverLabel} سلّم الأوردر والشفت اتقفلت (طلب إغلاق من الأدمن/المشرف)`, createdAt: now, resolved: true, lat: null, lng: null })
         }
       }
       // تقرير الشفت لما يخلص — بيتكتب مرة واحدة (المعرّف حتمي + حارس الجلسة)
@@ -4193,7 +4195,7 @@ export default function App() {
           void saveShiftReport({
             id: reportId,
             driverCode: d.code,
-            driverName: d.name,
+            driverName: driverLabel,
             shift,
             date: dateStr(startMs),
             startedAt: startMs,
@@ -10646,7 +10648,7 @@ export default function App() {
           <input inputMode="numeric" value={String(state.admin.suggestedPerKm ?? 5)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, suggestedPerKm: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
         </div>
       </div>
-      <h3><span className="icon-chip sm">🚚</span>رسوم توصيل المطاعم — شرائح ثابتة (v68)</h3>
+      <h3><span className="icon-chip sm">🚚</span>رسوم توصيل المطاعم — شرائح ثابتة</h3>
       <p className="muted">بدل 15 + 5 لكل كم: الأجرة بقت ثابتة حسب المسافة من المطعم للعميل — أكتر من الحد الأقصى مفيش توصيل أصلاً.</p>
       <div className="grid">
         <div>
@@ -10654,7 +10656,7 @@ export default function App() {
           <input inputMode="numeric" value={String(state.admin.restaurantTier1Km ?? 5)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, restaurantTier1Km: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
         </div>
         <div>
-          <label>أجرة الشريحة الأولى (جنيه)</label>
+          <label>رسوم الشريحة الأولى (جنيه)</label>
           <input inputMode="numeric" value={String(state.admin.restaurantTier1Fee ?? 20)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, restaurantTier1Fee: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
         </div>
         <div>
@@ -10662,7 +10664,7 @@ export default function App() {
           <input inputMode="numeric" value={String(state.admin.restaurantTier2Km ?? 7)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, restaurantTier2Km: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
         </div>
         <div>
-          <label>أجرة الشريحة التانية (جنيه)</label>
+          <label>رسوم الشريحة التانية (جنيه)</label>
           <input inputMode="numeric" value={String(state.admin.restaurantTier2Fee ?? 25)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, restaurantTier2Fee: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
         </div>
         <div>
@@ -10670,11 +10672,11 @@ export default function App() {
           <input inputMode="numeric" value={String(state.admin.restaurantTierMaxKm ?? 10)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, restaurantTierMaxKm: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
         </div>
         <div>
-          <label>أجرة الشريحة التالتة (جنيه)</label>
+          <label>رسوم الشريحة التالتة (جنيه)</label>
           <input inputMode="numeric" value={String(state.admin.restaurantTier3Fee ?? 30)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, restaurantTier3Fee: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
         </div>
       </div>
-      <h3><span className="icon-chip sm">🕐</span>مواعيد الشفتات (v68)</h3>
+      <h3><span className="icon-chip sm">🕐</span>مواعيد الشفتات</h3>
       <p className="muted">الكابتن بيبقى متاح بس في ساعات شفته — الشفت الأول 12 ظهراً لـ 12 بالليل، والتاني 3 عصراً لـ 3 فجراً (بيعدّي نص الليل).</p>
       <div className="grid">
         <div>
@@ -10958,7 +10960,7 @@ export default function App() {
           <button className="btn small danger" onClick={() => void removeSupportPhone(p)}>حذف ❌</button>
         </div>
       ))}
-      <h3><span className="icon-chip sm">👁️</span>موظفو المتابعة (v68)</h3>
+      <h3><span className="icon-chip sm">👁️</span>موظفو المتابعة</h3>
       <p className="muted">أرقام موظفي المتابعة — كل رقم في القايمة دي يقدر يدخل بدور «موظف متابعة» (برقمه وكود التحقق) ويشوف شاشة المتابعة: الخريطة الحية للمناديب، الأوردرات المستنية، التنبيهات والتقارير، ويحوّل الأوردرات عند الحاجة. الإعدادات والمرتبات بتفضل معاك أنت بس.</p>
       <div className="row">
         <input placeholder="رقم تليفون موظف المتابعة — 015xxxxxxxxx" inputMode="tel" value={newMonitoringPhone} onChange={(e) => setNewMonitoringPhone(e.target.value)} style={{ flex: 1 }} />
@@ -10972,7 +10974,7 @@ export default function App() {
           <button className="btn small danger" onClick={() => void removeMonitoringPhone(p)}>حذف ❌</button>
         </div>
       ))}
-      <h3><span className="icon-chip sm">💰</span>مرتبات الكباتن (v68)</h3>
+      <h3><span className="icon-chip sm">💰</span>مرتبات الكباتن</h3>
       <p className="muted">المرتب الشهري الثابت لمناديب التوصيل — سجّل مرتب الشهر الحالي لكل مندوب، وعلّمه مدفوع لما تدفعه. كابتن المشاوير مالوش مرتب (عمولة 10%). الشهر الحالي: {monthLabelAr(monthKeyOf(Date.now()))}</p>
       {state.drivers.length === 0 && <p>مفيش كباتن لسه.</p>}
       {state.drivers.map((d) => {
