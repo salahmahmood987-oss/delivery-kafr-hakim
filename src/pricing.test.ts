@@ -1,7 +1,7 @@
 // Node logic test for src/pricing.ts (v37) — run with:
 //   node --experimental-strip-types src/pricing.test.ts   (from the app dir)
 // or: node src/pricing.test.ts  (Node 24 strips types by default)
-import { calcDeliveryFee, calcPromoDiscount, calcRestaurantDeliveryFee, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverTitle, hourInShift, isStageLate, monthKeyOf, monthLabelAr, pickupCodeFor, promoTotalAfterDiscount, restaurantMonthTotals, returnAmountFor, shiftRemainingMinutes, stageAllowedMinutes } from './pricing.ts'
+import { calcDeliveryFee, calcPromoDiscount, calcRestaurantDeliveryFee, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverRoleOf, driverTitle, hourInShift, isDriverReachable, isDriverVanished, isStageLate, lateStatusForShift, monthKeyOf, monthLabelAr, pickupCodeFor, promoTotalAfterDiscount, restaurantMonthTotals, restoreDriverServerFields, returnAmountFor, roleAllowsService, shiftRemainingMinutes, shiftStartDate, stageAllowedMinutes } from './pricing.ts'
 
 let failures = 0
 function check(name: string, actual: unknown, expected: unknown) {
@@ -204,6 +204,64 @@ check('return: stored amount wins', returnAmountFor({ foodTotal: 100, returnAmou
 check('return: no stored amount falls back to foodTotal', returnAmountFor({ foodTotal: 160 }), 160)
 check('return: delivery fee is NOT included (food 100 + fee 60 -> 100)', returnAmountFor({ foodTotal: 100, returnAmount: 100 }), 100)
 check('return: cancelled-with-return counts as cancelled, zero commission', restaurantMonthTotals([{ createdAt: 1, status: 'cancelled', foodTotal: 100, deliveryFee: 60, commission: 10 }], 0.1).commission, 0)
+
+// (v69) استعادة حقول السيرفر عند الدخول — انحدار خلل الشفت: مستند فيه
+// شفت1 + مرتب 9000 + مستحق 150 لازم يرجع زي ما هو، والمستند الفاضي
+// يرجع الافتراضيات، والقيم الغلط تتجاهل (مش تسقط الشفت).
+check('restore: server shift1 kept', restoreDriverServerFields({ shift: 'shift1', monthlySalary: 9000, owedToAdmin: 150, onlineSince: 123 }), { shift: 'shift1', monthlySalary: 9000, owedToAdmin: 150, onlineSince: 123 })
+check('restore: empty doc -> defaults', restoreDriverServerFields({}), { shift: 'none', monthlySalary: 8000, owedToAdmin: 0, onlineSince: null })
+check('restore: null doc -> defaults', restoreDriverServerFields(null), { shift: 'none', monthlySalary: 8000, owedToAdmin: 0, onlineSince: null })
+check('restore: bogus shift -> none', restoreDriverServerFields({ shift: 'bogus' }).shift, 'none')
+check('restore: negative salary -> 8000', restoreDriverServerFields({ monthlySalary: -5 }).monthlySalary, 8000)
+check('restore: non-number salary -> 8000', restoreDriverServerFields({ monthlySalary: 'x' }).monthlySalary, 8000)
+check('restore: non-number owed -> 0', restoreDriverServerFields({ owedToAdmin: 'x' }).owedToAdmin, 0)
+check('restore: shift2 kept', restoreDriverServerFields({ shift: 'shift2' }).shift, 'shift2')
+
+// (v69) نبضة الاتصال والاختفاء — 10 دقايق من غير نبضة = مختفي
+const NOW = Date.now()
+check('vanished: online, heartbeat 11 min ago', isDriverVanished({ online: true, lastHeartbeat: NOW - 11 * 60 * 1000 }, NOW), true)
+check('reachable: online, heartbeat 9 min ago', isDriverVanished({ online: true, lastHeartbeat: NOW - 9 * 60 * 1000 }, NOW), false)
+check('vanished: offline never vanishes', isDriverVanished({ online: false, lastHeartbeat: NOW - 60 * 60 * 1000 }, NOW), false)
+check('vanished: onlineSince fallback (old client)', isDriverVanished({ online: true, lastHeartbeat: null, onlineSince: NOW - 5 * 60 * 1000 }, NOW), false)
+check('vanished: no heartbeat and no onlineSince -> not vanished', isDriverVanished({ online: true, lastHeartbeat: null, onlineSince: null }, NOW), false)
+check('reachable: online + fresh heartbeat', isDriverReachable({ online: true, lastHeartbeat: NOW - 60 * 1000 }, NOW), true)
+check('reachable: vanished is not reachable', isDriverReachable({ online: true, lastHeartbeat: NOW - 11 * 60 * 1000 }, NOW), false)
+check('reachable: offline is not reachable', isDriverReachable({ online: false, lastHeartbeat: NOW }, NOW), false)
+
+// (v69) التأخر عن الشفت — شفت1 12–24، شفت2 15–03
+const H = { shift1Start: 12, shift1End: 24, shift2Start: 15, shift2End: 3 }
+const at = (h: number, m = 0) => { const d = new Date(2026, 11, 6, h, m, 0, 0); return d }
+check('late: shift1 12:05 offline -> onTime', lateStatusForShift('shift1', H, at(12, 5), false), 'onTime')
+check('late: shift1 12:11 offline -> late', lateStatusForShift('shift1', H, at(12, 11), false), 'late')
+check('late: shift1 12:31 offline -> absent', lateStatusForShift('shift1', H, at(12, 31), false), 'absent')
+check('late: shift1 11:50 -> notStarted', lateStatusForShift('shift1', H, at(11, 50), false), 'notStarted')
+check('late: shift1 00:30 (before today\'s shift) -> notStarted', lateStatusForShift('shift1', H, at(0, 30), false), 'notStarted')
+check('late: shift1 daytime shift over at 17:00 -> ended', lateStatusForShift('shift1', { shift1Start: 8, shift1End: 16, shift2Start: 15, shift2End: 3 }, at(17, 0), false), 'ended')
+check('late: online at 12:30 -> onTime', lateStatusForShift('shift1', H, at(12, 30), true), 'onTime')
+check('late: shift2 15:11 offline -> late', lateStatusForShift('shift2', H, at(15, 11), false), 'late')
+check('late: shift2 15:31 offline -> absent', lateStatusForShift('shift2', H, at(15, 31), false), 'absent')
+check('late: shift2 02:00 offline -> absent', lateStatusForShift('shift2', H, at(2, 0), false), 'absent')
+check('late: shift2 14:00 -> notStarted', lateStatusForShift('shift2', H, at(14, 0), false), 'notStarted')
+check('late: shift2 start date at 02:00 is yesterday 15:00', shiftStartDate('shift2', H, at(2, 0)).getHours(), 15)
+check('late: shift2 start date at 02:00 is yesterday', shiftStartDate('shift2', H, at(2, 0)).getDate(), 5)
+check('late: shift1 start date at 13:00 is today 12:00', shiftStartDate('shift1', H, at(13, 0)).getHours(), 12)
+
+// (v69) فصل الأدوار والتوجيه — مندوب التوصيل مطاعم بس، كابتن المشاوير
+// مشاوير ركاب + طلب خاص؛ التوكتوك مشاوير بس (مطاعم مستبعدة).
+check('role: explicit rider wins', driverRoleOf({ role: 'rider', vehicleType: 'motorcycle' }), 'rider')
+check('role: explicit courier wins', driverRoleOf({ role: 'courier', vehicleType: 'tuk-tuk' }), 'courier')
+check('role: tuk-tuk without role -> rider', driverRoleOf({ vehicleType: 'tuk-tuk' }), 'rider')
+check('role: motorcycle without role -> courier', driverRoleOf({ vehicleType: 'motorcycle' }), 'courier')
+check('role: empty doc -> courier', driverRoleOf({}), 'courier')
+check('routing: courier + restaurant -> yes', roleAllowsService('courier', 'motorcycle', 'restaurant'), true)
+check('routing: courier + delivery (errand) -> no', roleAllowsService('courier', 'motorcycle', 'delivery'), false)
+check('routing: courier + ride_tuktuk -> no', roleAllowsService('courier', 'motorcycle', 'ride_tuktuk'), false)
+check('routing: rider motorcycle + delivery -> yes', roleAllowsService('rider', 'motorcycle', 'delivery'), true)
+check('routing: rider tuk-tuk + delivery -> yes', roleAllowsService('rider', 'tuk-tuk', 'delivery'), true)
+check('routing: rider tuk-tuk + restaurant -> no', roleAllowsService('rider', 'tuk-tuk', 'restaurant'), false)
+check('routing: rider tuk-tuk + ride_motorcycle -> no', roleAllowsService('rider', 'tuk-tuk', 'ride_motorcycle'), false)
+check('routing: rider motorcycle + ride_motorcycle -> yes', roleAllowsService('rider', 'motorcycle', 'ride_motorcycle'), true)
+check('routing: rider motorcycle + restaurant -> no', roleAllowsService('rider', 'motorcycle', 'restaurant'), false)
 
 if (failures > 0) {
   throw new Error(`${failures} test(s) FAILED`)

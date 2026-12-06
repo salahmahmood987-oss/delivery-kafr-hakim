@@ -1,4 +1,5 @@
-import { FARE_MAX, FARE_MIN } from './types.ts'
+import { FARE_MAX, FARE_MIN, vehicleCanServe } from './types.ts'
+import type { DriverRole, ServiceKind, VehicleType, WorkMode } from './types.ts'
 
 /** (v34) أجرة التوصيل من المسافة — مصدر واحد للحقيقة (single source of
  *  truth) لكل حسابات أجرة توصيل المطاعم: الكيلومتر الجزئي يتحسب كيلو
@@ -357,6 +358,112 @@ export function stageDeadlineMs(stage: MonitorStage, startedAt: number, distance
 export function isStageLate(stage: MonitorStage, startedAt: number | null | undefined, distanceKm: number, now: number): boolean {
   if (startedAt == null) return false
   return now > stageDeadlineMs(stage, startedAt, distanceKm)
+}
+
+// ---------------------------------------------------------------------------
+//  استعادة حقول السيرفر للسواق (v69) — إصلاح خلل ثبات الشفت: إعادة بناء
+//  ملف السواق عند الدخول كانت بتسقط shift/monthlySalary/owedToAdmin
+//  (defaultDriver فيه shift 'none' ومرتب 8000 و0 مستحق)، فتعيين الأدمن
+//  كان بيتكتب فوقه 'none' مع كل دخول (والمرتب «ثبت» صدفة لأن
+//  الافتراضي 8000 = المعيّن). الحقول دي لازم تيجي من مستند السيرفر
+//  دايماً، والافتراضي بس لو السيرفر معندوش القيمة.
+// ---------------------------------------------------------------------------
+
+export interface DriverServerFields {
+  shift: 'shift1' | 'shift2' | 'none'
+  monthlySalary: number
+  owedToAdmin: number
+  onlineSince: number | null
+}
+
+export function restoreDriverServerFields(doc: Record<string, unknown> | null | undefined): DriverServerFields {
+  const d = (doc ?? {}) as Record<string, unknown>
+  return {
+    shift: (['shift1', 'shift2', 'none'].includes(d.shift as string) ? d.shift : 'none') as DriverServerFields['shift'],
+    monthlySalary: typeof d.monthlySalary === 'number' && Number.isFinite(d.monthlySalary) && d.monthlySalary > 0 ? d.monthlySalary : 8000,
+    owedToAdmin: typeof d.owedToAdmin === 'number' && Number.isFinite(d.owedToAdmin) ? d.owedToAdmin : 0,
+    onlineSince: typeof d.onlineSince === 'number' ? d.onlineSince : null,
+  }
+}
+
+// ---------------------------------------------------------------------------
+//  نبضة الاتصال والاختفاء (v69) — الكابتن الأونلاين بيبعت نبضة مع حفظ
+//  موقعه (كل 30 ثانية). لو وقفت 10 دقايق يبقى مختفي (نت مقفول أو
+//  التطبيق مقفول). مستند من غير نبضة أصلاً (عميل قديم) ميتعتبرش مختفي.
+// ---------------------------------------------------------------------------
+
+/** مهلة النبضة: 10 دقايق من غير نبضة = مختفي */
+export const HEARTBEAT_STALE_MS = 10 * 60 * 1000
+
+export function isDriverVanished(d: { online: boolean; lastHeartbeat?: number | null; onlineSince?: number | null }, now: number): boolean {
+  if (!d.online) return false
+  const last = d.lastHeartbeat ?? d.onlineSince ?? null
+  if (last == null) return false
+  return now - last > HEARTBEAT_STALE_MS
+}
+
+export function isDriverReachable(d: { online: boolean; lastHeartbeat?: number | null; onlineSince?: number | null }, now: number): boolean {
+  return d.online && !isDriverVanished(d, now)
+}
+
+// ---------------------------------------------------------------------------
+//  التأخر عن الشفت (v69) — متأخر بعد 10 دقايق من بداية الشفت، غايب
+//  بعد 30 دقيقة. الأونلاين دايماً «في معاده».
+// ---------------------------------------------------------------------------
+
+/** بداية الشفت الحالي (أو آخر بداية لو الشفت لسه مبدأش النهاردة).
+ *  شفت 15–03 الساعة 02:00 → بدايته امبارح 15:00. */
+export function shiftStartDate(shift: 'shift1' | 'shift2', hours: ShiftHours, now: Date): Date {
+  const startH = shift === 'shift1' ? hours.shift1Start : hours.shift2Start
+  const endH = shift === 'shift1' ? hours.shift1End : hours.shift2End
+  const d = new Date(now)
+  d.setHours(startH, 0, 0, 0)
+  const crossesMidnight = endH < 24 && endH <= startH
+  if (crossesMidnight && now.getHours() < endH) d.setDate(d.getDate() - 1)
+  return d
+}
+
+export type LateStatus = 'notStarted' | 'onTime' | 'late' | 'absent' | 'ended'
+
+export function lateStatusForShift(shift: 'shift1' | 'shift2', hours: ShiftHours, now: Date, online: boolean): LateStatus {
+  if (online) return 'onTime'
+  const startMs = shiftStartDate(shift, hours, now).getTime()
+  const nowMs = now.getTime()
+  if (nowMs < startMs) return 'notStarted'
+  // البداية فاتت والشفت مش شغال دلوقتي (مثلاً 00:30 وشفت 12–24) —
+  // الشفت خلص، مش تأخر.
+  if (!shiftActiveAt(shift, hours, now)) return 'ended'
+  const lateMs = nowMs - startMs
+  if (lateMs > 30 * 60 * 1000) return 'absent'
+  if (lateMs > 10 * 60 * 1000) return 'late'
+  return 'onTime'
+}
+
+// ---------------------------------------------------------------------------
+//  فصل الأدوار (v69) — الدور نفسه يحدد الشغل (مفيش اختيار وضع شغل):
+//  مندوب التوصيل مطاعم بس، كابتن المشاوير مشاوير ركاب + طلب خاص.
+// ---------------------------------------------------------------------------
+
+/** دور السواق من مستنده — توكتوك = كابتن مشاوير، موتوسيكل من غير
+ *  دور محدد = مندوب توصيل (افتراضي). */
+export function driverRoleOf(d: { role?: string | null; vehicleType?: string | null }): DriverRole {
+  if (d.role === 'rider' || d.role === 'courier') return d.role
+  return d.vehicleType === 'tuk-tuk' ? 'rider' : 'courier'
+}
+
+/** هل الدور ده مسموح له بالخدمة دي؟ مندوب التوصيل: مطاعم بس.
+ *  كابتن المشاوير: مشاوير ركاب + طلب خاص (حسب مركبته) — وممنوع
+ *  عليه أوردرات المطاعم تماماً حتى لو موتوسيكل. */
+export function roleAllowsService(role: DriverRole, vehicle: VehicleType, service: ServiceKind): boolean {
+  if (role === 'courier') return service === 'restaurant'
+  if (service === 'restaurant') return false
+  return vehicleCanServe(vehicle, service)
+}
+
+/** وضع الشغل المشتق من الدور — للتوافق مع الحقول القديمة بس
+ *  (التوجيه نفسه بقى بالدور، مش بالوضع). */
+export function roleToWorkMode(role: DriverRole): WorkMode {
+  return role === 'courier' ? 'orders' : 'rides'
 }
 
 /** (v35) تنظيف نص رسالة دعم قديمة وقت العرض — الرسايل اللي اتخزنت قبل

@@ -4,6 +4,7 @@ import type {
   LaunchWaitlistEntry,
   MenuItem,
   MonitoringAlert,
+  OfflineGap,
   PassengerProfile,
   PaymentRequest,
   Restaurant,
@@ -32,6 +33,8 @@ export interface AppState {
   shiftReports: ShiftReport[]
   /** (v68) سجلات المرتبات الشهرية — للأدمن بس */
   salaryPayments: SalaryPayment[]
+  /** (v69) فترات انقطاع اتصال المناديب — للأدمن وموظف المتابعة */
+  offlineGaps: OfflineGap[]
   /** قايمة انتظار التوسع — عملاء من برّه النطاق سابوا أرقامهم (للإدارة فقط) */
   waitlist: WaitlistEntry[]
   /** قايمة انتظار الإطلاق (v44) — عملاء سابوا أرقامهم عشان نبلغهم لما الخدمة تشتغل (للإدارة فقط) */
@@ -123,6 +126,7 @@ export function defaultState(): AppState {
     monitoringAlerts: [],
     shiftReports: [],
     salaryPayments: [],
+    offlineGaps: [],
     waitlist: [],
     launchWaitlist: [],
     supportChats: [],
@@ -160,6 +164,7 @@ export function loadState(): AppState {
       monitoringAlerts: [],
       shiftReports: [],
       salaryPayments: [],
+      offlineGaps: [],
       waitlist: [],
       launchWaitlist: [],
       supportChats: [],
@@ -181,7 +186,7 @@ export function saveState(state: AppState) {
   }
 }
 
-/** عمولة التطبيق من سعر الرحلة المكتملة — النسبة من إعدادات الأدمن (5% افتراضياً) */
+/** عمولة التطبيق من سعر الرحلة المكتملة — النسبة من إعدادات الأدمن (10% افتراضياً) */
 export function commissionFor(fare: number, rate: number = COMMISSION_RATE): number {
   return Math.round(fare * rate * 100) / 100
 }

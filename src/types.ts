@@ -15,6 +15,16 @@ export const SHIFT_LABELS: Record<ShiftId, string> = {
   none: 'من غير شفت',
 }
 
+/** (v69) دور الكابتن عند التسجيل — مساران منفصلان: مندوب توصيل
+ *  (موتوسيكل بس: مطاعم + طلب خاص، عليه المرتب والشفتات والمتابعة)
+ *  أو كابتن مشاوير (توكتوك أو موتوسيكل: نقل أفراد بس). */
+export type DriverRole = 'courier' | 'rider'
+
+export const DRIVER_ROLE_LABELS: Record<DriverRole, string> = {
+  courier: 'مندوب توصيل 📦',
+  rider: 'كابتن مشاوير 🛺',
+}
+
 /** نوع مركبة الكابتن — توكتوك أو موتوسيكل */
 export type VehicleType = 'tuk-tuk' | 'motorcycle'
 
@@ -33,11 +43,11 @@ export const SERVICE_LABELS: Record<ServiceKind, string> = {
   restaurant: 'طلب مطعم 🍽️',
 }
 
-/** أنهو خدمات تقدر كل مركبة تقبلها؟ (v14) التوكتوك والموتوسيكل الاتنين
- *  بيقبلوا مشاوير ركابهم + الدليفري + توصيل طلبات المطاعم — التوكتوك
- *  بقى يوصّل طلبات زي الموتوسيكل. */
+/** أنهو خدمات تقدر كل مركبة تقبلها؟ (v69) التوكتوك: مشاوير ركاب +
+ *  طلب خاص (دليفري) — بس مستبعد من توصيل طلبات المطاعم تماماً.
+ *  الموتوسيكل: كل الخدمات. */
 export function vehicleCanServe(vehicle: VehicleType, service: ServiceKind): boolean {
-  if (vehicle === 'tuk-tuk') return service === 'ride_tuktuk' || service === 'delivery' || service === 'restaurant'
+  if (vehicle === 'tuk-tuk') return service === 'ride_tuktuk' || service === 'delivery'
   // الموتوسيكل: مشاوير ركاب + دليفري + توصيل طلبات مطاعم
   return service === 'ride_motorcycle' || service === 'delivery' || service === 'restaurant'
 }
@@ -119,6 +129,16 @@ export interface DriverProfile {
   monthlySalary: number
   /** (v68) اللي على الكابتن للإدارة من فلوس حصّلها (رسوم توصيل + أجرة مشاوير + دليفري) — بتزيد مع كل تسليم، وبتصفّر بالتسوية */
   owedToAdmin: number
+  /** (v69) دور الكابتن — 'courier' مندوب توصيل، 'rider' كابتن مشاوير.
+   *  مستندات قديمة من غير الحقل: التوكتوك كابتن مشاوير، والموتوسيكل
+   *  مندوب توصيل (اشتقاق في normalizeDriver). */
+  role?: DriverRole | null
+  /** (v69) آخر نبضة اتصال من جهاز الكابتن (ms) — وهو أونلاين في شفته.
+   *  لو وقفت 10 دقايق يبقى مختفي (نت مقفول أو التطبيق مقفول). */
+  lastHeartbeat?: number | null
+  /** (v69) طلب قفل الشفت من الأدمن/المشرف (ms) — بيتقفل لوحده أول ما
+   *  يسلّم الأوردر اللي معاه (أو يتحوّل الأول). */
+  shiftCloseRequested?: number | null
   online: boolean
   /** (v68) من إمتى وهو متاح (ms) — لشاشة المتابعة «فاتح من إمتى»؛ null وهو أوفلاين */
   onlineSince?: number | null
@@ -589,6 +609,12 @@ export interface ShiftReport {
   distanceKm: number
   /** مرات نزوله أوفلاين في نص الشفت */
   offlineCount: number
+  /** (v69) دقايق قفل النت أثناء الشفت (من سجلات فترات الانقطاع) */
+  offlineMinutes?: number
+  /** (v69) دقايق التأخر عن بداية الشفت (0 لو فتح في معاده أو قبلها) */
+  lateMinutes?: number
+  /** (v69) غايب عن الشفت كله — مفتحش خالص */
+  absent?: boolean
   createdAt: number
 }
 
@@ -597,7 +623,7 @@ export interface MonitoringAlert {
   id: string
   driverCode: string
   driverName: string
-  kind: 'latePickup' | 'lateDeliver' | 'lateConfirm' | 'idle' | 'noMove' | 'offlineMidShift' | 'shiftEnded' | 'locationOff' | 'breakdown'
+  kind: 'latePickup' | 'lateDeliver' | 'lateConfirm' | 'idle' | 'noMove' | 'offlineMidShift' | 'shiftEnded' | 'locationOff' | 'breakdown' | 'vanished' | 'lateShift' | 'absentShift'
   orderId: string | null
   /** رقم الطلب للعرض (اختياري) */
   orderNo?: string | null
@@ -608,6 +634,34 @@ export interface MonitoringAlert {
   /** مكان الكابتن وقت التنبيه (للعطل واللوكيشن المقفول) */
   lat?: number | null
   lng?: number | null
+}
+
+/** (v69) فترة انقطاع نت لكابتن — مستند offlineGaps/{id}: التطبيق
+ *  بيسجل من إمتى لإمتى النت كان مقفول، ويرفعها أول ما النت يرجع. */
+export interface OfflineGap {
+  id: string
+  driverCode: string
+  driverName: string
+  /** بداية الانقطاع (ms) */
+  from: number
+  /** نهاية الانقطاع (ms) */
+  to: number
+  /** مدة الانقطاع بالدقايق */
+  minutes: number
+  createdAt: number
+}
+
+/** (v69) أثر GPS اتسجل من غير نت — مستند locationTrails/{id}: نقاط
+ *  الموقع اللي اتسجلت والنت مقفول، بتترفع لما النت يرجع. */
+export interface LocationTrail {
+  id: string
+  driverCode: string
+  /** تاريخ اليوم «YYYY-MM-DD» */
+  date: string
+  from: number
+  to: number
+  points: Array<{ lat: number; lng: number; at: number }>
+  createdAt: number
 }
 
 /** رسالة واحدة في شات الدعم (v50) — الوقت ISO عشان يترتب صح من أي جهاز */

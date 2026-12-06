@@ -45,7 +45,7 @@ import { isFirebaseConfigured } from './firebaseConfig'
 import { getFirebaseApp } from './firebaseApp'
 import { preparePhotoForFirestore } from './imageUpload'
 import { cleanAddressLabel, cleanFloorValue, calcPromoDiscount } from './pricing'
-import type { AdminSettings, DriverProfile, LaunchWaitlistEntry, MenuItem, MonitoringAlert, OrderChat, OrderChatMessage, PassengerProfile, PaymentRequest, PromoCode, PromoRedemption, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, SalaryPayment, SavedAddress, ShiftId, ShiftReport, SupportChat, SupportMessage, SupportTicket, VehicleType, WaitlistEntry, WorkMode } from './types'
+import type { AdminSettings, DriverProfile, LaunchWaitlistEntry, LocationTrail, MenuItem, MonitoringAlert, OfflineGap, OrderChat, OrderChatMessage, PassengerProfile, PaymentRequest, PromoCode, PromoRedemption, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, SalaryPayment, SavedAddress, ShiftId, ShiftReport, SupportChat, SupportMessage, SupportTicket, VehicleType, WaitlistEntry, WorkMode } from './types'
 import { COMMISSION_RATE, RESTAURANT_COMMISSION_RATE } from './types'
 
 export const firebaseEnabled = isFirebaseConfigured
@@ -373,6 +373,10 @@ function normalizeDriver(id: string, data: Record<string, unknown>): DriverProfi
     // (v19) وضع الشغل — مستندات قديمة من غير الحقل بتاخد 'both' (كل حاجة)
     workMode: (['rides', 'orders', 'both'].includes(d.workMode as string) ? d.workMode : 'both') as WorkMode,
     // (v68) شفت/مرتب/تسوية — مستندات قديمة من غير الحقول بتاخد الافتراضي
+    // (v69) الدور + النبضة + طلب قفل الشفت
+    role: d.role === 'rider' || d.role === 'courier' ? d.role : (d.vehicleType === 'tuk-tuk' ? 'rider' : 'courier'),
+    lastHeartbeat: typeof d.lastHeartbeat === 'number' ? d.lastHeartbeat : null,
+    shiftCloseRequested: typeof d.shiftCloseRequested === 'number' ? d.shiftCloseRequested : null,
     shift: (['shift1', 'shift2', 'none'].includes(d.shift as string) ? d.shift : 'none') as ShiftId,
     monthlySalary: typeof d.monthlySalary === 'number' && Number.isFinite(d.monthlySalary) ? d.monthlySalary : 8000,
     owedToAdmin: typeof d.owedToAdmin === 'number' && Number.isFinite(d.owedToAdmin) ? d.owedToAdmin : 0,
@@ -1249,7 +1253,7 @@ function normalizeMonitoringAlert(id: string, data: Record<string, unknown>): Mo
     id: d.id ?? id,
     driverCode: d.driverCode ?? '',
     driverName: d.driverName ?? 'كابتن',
-    kind: (['latePickup', 'lateDeliver', 'lateConfirm', 'idle', 'noMove', 'offlineMidShift', 'shiftEnded', 'locationOff', 'breakdown'].includes(d.kind as string) ? d.kind : 'idle') as MonitoringAlert['kind'],
+    kind: (['latePickup', 'lateDeliver', 'lateConfirm', 'idle', 'noMove', 'offlineMidShift', 'shiftEnded', 'locationOff', 'breakdown', 'vanished', 'lateShift', 'absentShift'].includes(d.kind as string) ? d.kind : 'idle') as MonitoringAlert['kind'],
     orderId: d.orderId ?? null,
     orderNo: typeof d.orderNo === 'string' ? d.orderNo : null,
     message: d.message ?? '',
@@ -1300,6 +1304,9 @@ function normalizeShiftReport(id: string, data: Record<string, unknown>): ShiftR
     lateCount: d.lateCount ?? 0,
     distanceKm: d.distanceKm ?? 0,
     offlineCount: d.offlineCount ?? 0,
+    offlineMinutes: d.offlineMinutes ?? 0,
+    lateMinutes: d.lateMinutes ?? 0,
+    absent: d.absent ?? false,
     createdAt: typeof d.createdAt === 'number' ? d.createdAt : 0,
   }
 }
@@ -1322,6 +1329,46 @@ export function subscribeShiftReports(cb: (reports: ShiftReport[]) => void): () 
     return () => unsub()
   } catch (e) {
     reportError('مزامنة تقارير الشفتات', e)
+    return () => {}
+  }
+}
+
+/** (v69) حفظ فترة انقطاع اتصال — المندوب نفسه بيبعتها لما النت يرجع
+ *  (id ثابت لكل فترة عشان إعادة الإرسال متكررش السجل). */
+export async function saveOfflineGap(gap: OfflineGap): Promise<void> {
+  await saveDoc('offlineGaps', gap.id, { ...gap })
+}
+
+/** (v69) حفظ مسار GPS اللي اتسجّل وهو أوفلاين — سجل واحد لكل فترة
+ *  انقطاع، بيتبعت لما النت يرجع. */
+export async function saveLocationTrail(trail: LocationTrail): Promise<void> {
+  await saveDoc('locationTrails', trail.id, { ...trail })
+}
+
+/** (v69) اشتراك حي في فترات انقطاع الاتصال — للأدمن وموظف المتابعة. */
+export function subscribeOfflineGaps(cb: (gaps: OfflineGap[]) => void): () => void {
+  try {
+    const db = getDb()
+    if (!db) return () => {}
+    const unsub = onSnapshot(
+      query(collection(db, 'offlineGaps'), limit(200)),
+      (snap) => cb(snap.docs.map((d) => {
+        const g = d.data() as unknown as Partial<OfflineGap>
+        return {
+          id: g.id ?? d.id,
+          driverCode: g.driverCode ?? '',
+          driverName: g.driverName ?? 'كابتن',
+          from: typeof g.from === 'number' ? g.from : 0,
+          to: typeof g.to === 'number' ? g.to : 0,
+          minutes: typeof g.minutes === 'number' ? g.minutes : 0,
+          createdAt: typeof g.createdAt === 'number' ? g.createdAt : 0,
+        } as OfflineGap
+      })),
+      (err) => reportError('مزامنة فترات الانقطاع', err),
+    )
+    return () => unsub()
+  } catch (e) {
+    reportError('مزامنة فترات الانقطاع', e)
     return () => {}
   }
 }

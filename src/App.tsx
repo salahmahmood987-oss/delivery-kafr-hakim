@@ -12,9 +12,9 @@ import type { NavRoute } from './nav'
 import { IconBack, IconBell, IconChat, IconCheck, IconDriver, IconEdit, IconHistory, IconList, IconMic, IconMicOff, IconNav, IconPhone, IconPhoneOff, IconPin, IconSettings, IconShield, IconSwap, IconTrash, IconUser, IconVolume, IconWallet } from './icons'
 import logoUrl from './assets/icon-1024.png'
 import { APP_VERSION, VERSION_URL } from './version'
-import { SHIFT_LABELS } from './types'
-import { calcPromoDiscount, calcRestaurantDeliveryFee, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverTitle, isStageLate, monthKeyOf, monthLabelAr, pickupCodeFor, promoTotalAfterDiscount, restaurantMonthTotals, returnAmountFor, shiftActiveAt, shiftRemainingMinutes, type ShiftHours } from './pricing'
-import { approvePaymentTx, applyCommissionTx, applyRatingTx, applySettlementTx, claimRestaurantOrderTx, createRestaurantOrder, createRestaurantOrderWithPromoTx, createSupportTicket, deleteDocById, firebaseEnabled, loadAdminSettings, loadDoc, loadDocChecked, loadLaunch, loadLaunchChecked, loadSupportPhones, markOrderChatRead, nextOrderNumber, nextRestaurantOrderNumber, normalizeSavedAddress, orderChatThreadId, promoRejectMessage, saveAdminSettings, saveMenuItem, saveMonitoringAlert, saveMonitoringPhones, savePromoCode, saveRestaurant, saveSalaryPayment, saveShiftReport, saveSupportPhones, sendOrderChatMessage, sendSupportMessage, setFirestoreErrorHandler, settleDriverOwedTx, subscribeCall, subscribeDrivers, subscribeLaunchWaitlist, subscribeMenuItems, subscribeMonitoringAlerts, subscribeMonitoringPhones, subscribeMySupportChats, subscribeMySupportTickets, subscribeOrderChat, subscribePassengers, subscribePayments, subscribePromoCodes, subscribeRestaurantOrders, subscribeRestaurants, subscribeRides, subscribeSalaryPayments, subscribeShiftReports, subscribeSupportChat, subscribeSupportChats, subscribeSupportPhones, subscribeSupportTickets, subscribeWaitlist, supportThreadIdFor, transferBreakdownOrderTx, transferRestaurantOrderTx, updateCallDoc, updateRestaurantOrder, updateSupportTicket, uploadImageAsDataUrl, saveDoc, validatePromoCode } from './firebaseDb'
+import { DRIVER_ROLE_LABELS, SHIFT_LABELS } from './types'
+import { calcPromoDiscount, calcRestaurantDeliveryFee, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverRoleOf, driverTitle, isDriverReachable, isDriverVanished, isStageLate, lateStatusForShift, monthKeyOf, monthLabelAr, pickupCodeFor, promoTotalAfterDiscount, restaurantMonthTotals, restoreDriverServerFields, returnAmountFor, roleAllowsService, roleToWorkMode, shiftActiveAt, shiftRemainingMinutes, shiftStartDate, type ShiftHours } from './pricing'
+import { approvePaymentTx, applyCommissionTx, applyRatingTx, applySettlementTx, claimRestaurantOrderTx, createRestaurantOrder, createRestaurantOrderWithPromoTx, createSupportTicket, deleteDocById, firebaseEnabled, loadAdminSettings, loadDoc, loadDocChecked, loadLaunch, loadLaunchChecked, loadSupportPhones, markOrderChatRead, nextOrderNumber, nextRestaurantOrderNumber, normalizeSavedAddress, orderChatThreadId, promoRejectMessage, saveAdminSettings, saveLocationTrail, saveMenuItem, saveMonitoringAlert, saveMonitoringPhones, saveOfflineGap, savePromoCode, saveRestaurant, saveSalaryPayment, saveShiftReport, saveSupportPhones, sendOrderChatMessage, sendSupportMessage, setFirestoreErrorHandler, settleDriverOwedTx, subscribeCall, subscribeDrivers, subscribeLaunchWaitlist, subscribeMenuItems, subscribeMonitoringAlerts, subscribeMonitoringPhones, subscribeMySupportChats, subscribeMySupportTickets, subscribeOfflineGaps, subscribeOrderChat, subscribePassengers, subscribePayments, subscribePromoCodes, subscribeRestaurantOrders, subscribeRestaurants, subscribeRides, subscribeSalaryPayments, subscribeShiftReports, subscribeSupportChat, subscribeSupportChats, subscribeSupportPhones, subscribeSupportTickets, subscribeWaitlist, supportThreadIdFor, transferBreakdownOrderTx, transferRestaurantOrderTx, updateCallDoc, updateRestaurantOrder, updateSupportTicket, uploadImageAsDataUrl, saveDoc, validatePromoCode } from './firebaseDb'
 import { VoiceCall } from './voiceCall'
 import type { VoiceCallEvent } from './voiceCall'
 import { getFirebaseAuth } from './firebaseApp'
@@ -44,11 +44,8 @@ import {
   RESTAURANT_ORDER_LABELS,
   SERVICE_LABELS,
   VEHICLE_LABELS,
-  WORK_MODE_LABELS,
-  vehicleCanServe,
-  workModeAllows,
 } from './types'
-import type { AdminSettings, BreakdownReport, DriverProfile, LatLng, LaunchSettings, MenuItem, Offer, OrderChat, PaymentRequest, PromoCode, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, Role, SalaryPayment, SavedAddress, ServiceKind, ShiftId, SupportChat, SupportTicket, VehicleType, WorkMode } from './types'
+import type { AdminSettings, BreakdownReport, DriverProfile, DriverRole, LatLng, LaunchSettings, MenuItem, Offer, OfflineGap, OrderChat, PaymentRequest, PromoCode, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, Role, SalaryPayment, SavedAddress, ServiceKind, ShiftId, SupportChat, SupportTicket, VehicleType, WorkMode } from './types'
 
 function stars(value: number, onRate?: (n: number) => void) {
   return (
@@ -782,8 +779,15 @@ export default function App() {
     phone: verifiedDriverPhone || state.driver.phone,
     code: verifiedDriverPhone ? driverCodeForPhone(verifiedDriverPhone) : state.driver.code,
     vehicleType: myDriverServerDoc?.vehicleType ?? state.driver.vehicleType,
+    // (v69) الدور من السيرفر أولاً (مصدر الحقيقة) — مندوب توصيل ولا
+    // كابتن مشاوير؛ مستند قديم من غير الدور بيتشتق من المركبة.
+    role: myDriverServerDoc?.role ?? state.driver.role ?? driverRoleOf({ vehicleType: myDriverServerDoc?.vehicleType ?? state.driver.vehicleType }),
     name: state.driver.name || myDriverServerDoc?.name || '',
   }
+  /** (v69) دوري الفعّال — مندوب توصيل (مطاعم بس، مرتب + شفتات) ولا
+   *  كابتن مشاوير (مشاوير ركاب + طلب خاص، عمولة 10%). */
+  const myRole: DriverRole = driverRoleOf(effectiveDriver)
+  const isCourier = myRole === 'courier'
   /** (v49) كود السواق بتاعي — مصدر واحد لكل فلاتر «طلباتي» والحجز
    *  والتحويل: الكود المشتق من الرقم الموثق (مش كود الملف المحلي اللي
    *  ممكن يبقى قديم D-1001 لحد ما الترحيل يخلص). قبل كده الفلاتر
@@ -1046,8 +1050,7 @@ export default function App() {
   const [accountsRestaurantId, setAccountsRestaurantId] = useState<string | null>(null)
   // (v6) مودال منيو المطعم + درج السلة (بدل العرض المضمّن جوّه الصفحة)
   const [menuModalOpen, setMenuModalOpen] = useState(false)
-  // (v19) قايمة اختيار وضع الشغل — بتتفتح من زرار «متاح» أو من «تغيير» وهو متاح
-  const [workModePickerOpen, setWorkModePickerOpen] = useState(false)
+  // (v19) قايمة اختيار وضع الشغل اتشالت في v69 — الدور نفسه يحدد الشغل.
   /** (v55) شيت قايمة الكابتن ☰ على الخريطة + شرح المناطق الحمراء. */
   const [captainMenuOpen, setCaptainMenuOpen] = useState(false)
   const [hotZoneInfoOpen, setHotZoneInfoOpen] = useState(false)
@@ -1876,15 +1879,17 @@ export default function App() {
   }, [firebaseEnabled, appRole, verifiedPhones?.passenger, verifiedPhones?.driver])
   // (v68) مزامنة حية لبيانات المراقبة — تنبيهات + تقارير شفتات للأدمن
   // وموظف المتابعة؛ سجلات المرتبات للأدمن بس (الموظف مبيشوفش المرتبات).
+  // (v69) + فترات انقطاع الاتصال.
   useEffect(() => {
     if (!firebaseEnabled) return undefined
     if (!isAdmin && !isMonitor) {
-      setState((s) => (s.monitoringAlerts.length || s.shiftReports.length || s.salaryPayments.length ? { ...s, monitoringAlerts: [], shiftReports: [], salaryPayments: [] } : s))
+      setState((s) => (s.monitoringAlerts.length || s.shiftReports.length || s.salaryPayments.length || s.offlineGaps.length ? { ...s, monitoringAlerts: [], shiftReports: [], salaryPayments: [], offlineGaps: [] } : s))
       return undefined
     }
     const unsubs: Array<() => void> = []
     unsubs.push(subscribeMonitoringAlerts((remote) => setState((s) => ({ ...s, monitoringAlerts: remote }))))
     unsubs.push(subscribeShiftReports((remote) => setState((s) => ({ ...s, shiftReports: remote }))))
+    unsubs.push(subscribeOfflineGaps((remote) => setState((s) => ({ ...s, offlineGaps: remote }))))
     if (isAdmin) {
       unsubs.push(subscribeSalaryPayments((remote) => setState((s) => ({ ...s, salaryPayments: remote }))))
     }
@@ -2352,6 +2357,8 @@ export default function App() {
           // الملف المحلي هو الصح بس لو السيرفر معندوش القيمة أصلاً.
           vehicleType: (doc.vehicleType as VehicleType) ?? cur.vehicleType,
           workMode: (doc.workMode as WorkMode) ?? cur.workMode,
+          // (v69) الدور من السيرفر (أو مشتّق من المركبة لو المستند قديم).
+          role: driverRoleOf({ role: doc.role as string | null, vehicleType: (doc.vehicleType as VehicleType) ?? cur.vehicleType }),
           // (v68) الشفت والمرتب والمستحق ومن إمتى متاح — من السيرفر كل
           // ما يكونوا موجودين (الأدمن بيغيّرهم من لوحة الإدارة).
           shift: (doc.shift as ShiftId) ?? cur.shift ?? 'none',
@@ -2372,11 +2379,15 @@ export default function App() {
         if (online) {
           // (v68) الاستعادة بتحترم الشفت — لو شفته خلص أو متحددش أصلاً
           // ميرجعش متاح بعد إعادة التحميل (البوابة زي دخول جديد بالظبط).
-          const s = (doc.shift as ShiftId) ?? 'none'
-          const hours = { shift1Start: stateRef.current.admin.shift1Start ?? 12, shift1End: stateRef.current.admin.shift1End ?? 24, shift2Start: stateRef.current.admin.shift2Start ?? 15, shift2End: stateRef.current.admin.shift2End ?? 3 }
-          if (s === 'none' || !shiftActiveAt(s, hours, new Date())) {
-            online = false
-            if (driverCodeIsCurrent(stateRef.current.driver)) void saveDoc('drivers', code, { online: false, onlineSince: null })
+          // (v69) كابتن المشاوير ملوش شفتات — بيرجع متاح براحته.
+          const role = driverRoleOf({ role: doc.role as string | null, vehicleType: doc.vehicleType as VehicleType })
+          if (role === 'courier') {
+            const s = (doc.shift as ShiftId) ?? 'none'
+            const hours = { shift1Start: stateRef.current.admin.shift1Start ?? 12, shift1End: stateRef.current.admin.shift1End ?? 24, shift2Start: stateRef.current.admin.shift2Start ?? 15, shift2End: stateRef.current.admin.shift2End ?? 3 }
+            if (s === 'none' || !shiftActiveAt(s, hours, new Date())) {
+              online = false
+              if (driverCodeIsCurrent(stateRef.current.driver)) void saveDoc('drivers', code, { online: false, onlineSince: null })
+            }
           }
         }
         update({ driver: { ...stateRef.current.driver, online, currentLat: v.lat, currentLng: v.lng, onlineSince: online ? (stateRef.current.driver.onlineSince ?? Date.now()) : null } })
@@ -2415,8 +2426,91 @@ export default function App() {
     locationOffRef.current = v
     setLocationOff(v)
   }
+  // (v69) كشف انقطاع النت محلياً — الكابتن الأونلاين في شفته: لو النت
+  // وقع، بنسجّل بداية الانقطاع وبنكمل تسجيل GPS محلياً؛ لما النت
+  // يرجع، الفترة + المسار بيترفعوا للسيرفر. الانقطاعات أقل من دقيقة
+  // بتتجاهل (تذبذب شبكة عادي). التخزين المحلي بيحفظ الفترة لو
+  // التطبيق اتقفل وهو أوفلاين.
+  const offlineGapStartRef = useRef<number | null>(null)
+  const offlineTrailRef = useRef<Array<{ lat: number; lng: number; at: number }>>([])
+  const OFFLINE_GAP_KEY = 'otlobna-offline-gap'
+  const OFFLINE_TRAIL_KEY = 'otlobna-offline-trail'
+  function loadOfflineGapCache() {
+    try {
+      const rawGap = localStorage.getItem(OFFLINE_GAP_KEY)
+      const rawTrail = localStorage.getItem(OFFLINE_TRAIL_KEY)
+      if (rawGap) offlineGapStartRef.current = JSON.parse(rawGap) as number
+      if (rawTrail) offlineTrailRef.current = JSON.parse(rawTrail) as Array<{ lat: number; lng: number; at: number }>
+    } catch { /* تخزين تالف — نبدأ من جديد */ }
+  }
+  function markOfflineStart() {
+    if (offlineGapStartRef.current != null) return
+    offlineGapStartRef.current = Date.now()
+    try { localStorage.setItem(OFFLINE_GAP_KEY, JSON.stringify(offlineGapStartRef.current)) } catch { /* تجاهل */ }
+  }
+  function bufferOfflinePosition(lat: number, lng: number, at: number) {
+    if (offlineGapStartRef.current == null) return
+    const trail = offlineTrailRef.current
+    if (trail.length >= 300) return
+    trail.push({ lat, lng, at })
+    try { localStorage.setItem(OFFLINE_TRAIL_KEY, JSON.stringify(trail)) } catch { /* تجاهل */ }
+  }
+  function uploadOfflineGap() {
+    const start = offlineGapStartRef.current
+    if (start == null) return
+    const end = Date.now()
+    const mins = Math.round((end - start) / 60000)
+    offlineGapStartRef.current = null
+    const trail = offlineTrailRef.current
+    offlineTrailRef.current = []
+    try { localStorage.removeItem(OFFLINE_GAP_KEY); localStorage.removeItem(OFFLINE_TRAIL_KEY) } catch { /* تجاهل */ }
+    if (mins < 1) return
+    const me = stateRef.current.driver
+    if (!driverCodeIsCurrent(me)) return
+    const gap: OfflineGap = {
+      id: `gap-${me.code}-${start}`,
+      driverCode: me.code,
+      driverName: displayDriverName(me),
+      from: start,
+      to: end,
+      minutes: mins,
+      createdAt: end,
+    }
+    void saveOfflineGap(gap)
+    if (trail.length > 0) {
+      const gd = new Date(start)
+      const gapDate = `${gd.getFullYear()}-${String(gd.getMonth() + 1).padStart(2, '0')}-${String(gd.getDate()).padStart(2, '0')}`
+      void saveLocationTrail({
+        id: `trail-${me.code}-${start}`,
+        driverCode: me.code,
+        date: gapDate,
+        from: start,
+        to: end,
+        points: trail,
+        createdAt: end,
+      })
+    }
+  }
+  // (v69) مستمعو انقطاع النت — 'offline' بيسجّل بداية الفترة، و'online'
+  // بيرفعها للسيرفر (لو الكابتن لسه متاح).
+  useEffect(() => {
+    loadOfflineGapCache()
+    const onOffline = () => { if (stateRef.current.driver.online) markOfflineStart() }
+    const onOnline = () => { if (stateRef.current.driver.online) uploadOfflineGap() }
+    window.addEventListener('offline', onOffline)
+    window.addEventListener('online', onOnline)
+    return () => {
+      window.removeEventListener('offline', onOffline)
+      window.removeEventListener('online', onOnline)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   useEffect(() => {
     if (!state.driver.online) return
+    // (v69) رجوع الجلسة بفترة انقطاع مخزنة (التطبيق اتقفل وهو أوفلاين):
+    // ارفعها لو النت شغال دلوقتي.
+    loadOfflineGapCache()
+    if (navigator.onLine) uploadOfflineGap()
     const tick = () => {
       navigator.geolocation?.getCurrentPosition(
         (pos) => {
@@ -2449,10 +2543,21 @@ export default function App() {
                 : r,
             ),
           }))
+          // (v69) انقطاع النت — النت وقع بس الـ GPS شغال: سجّل الفترة
+          // والمسار محلياً؛ لما النت يرجع، الفترة + المسار بيترفعوا.
+          const tickNow = Date.now()
+          if (!navigator.onLine) {
+            markOfflineStart()
+            bufferOfflinePosition(pos.coords.latitude, pos.coords.longitude, tickNow)
+          } else if (offlineGapStartRef.current != null) {
+            uploadOfflineGap()
+          }
           // حفظ على السيرفر (مقيّد بالوقت) — بس لو كودي الحالي مشتق من رقمي
+          // (v69) والنت شغال — وهو أوفلاين مفيش حفظ على السيرفر (الموقع
+          // بيتسجل محلياً وبيترفع لما النت يرجع).
           const now = Date.now()
           const me = stateRef.current.driver
-          if (!driverCodeIsCurrent(me)) return
+          if (!driverCodeIsCurrent(me) || !navigator.onLine) return
           const active = stateRef.current.rides.find(
             (r) => r.driverCode === me.code && ['matched', 'driver_arrived', 'on_trip'].includes(r.status),
           )
@@ -2470,10 +2575,16 @@ export default function App() {
               online: true,
               currentLat: pos.coords.latitude,
               currentLng: pos.coords.longitude,
+              // (v69) نبضة الاتصال — مع كل حفظ موقع (كل 30 ثانية).
+              // لو وقفت 10 دقايق، المتابعة بتعتبر الكابتن مختفي.
+              lastHeartbeat: now,
             })
           }
         },
         () => {
+          // (v69) النت وقع والـ GPS كمان مش راضي يقرا — سجّل بداية
+          // الانقطاع (الشبكة بس اللي بتتحدد من navigator.onLine).
+          if (!navigator.onLine) markOfflineStart()
           // (v68) قفل اللوكيشن — الموقع مقفول أو مفيش GPS: بنسيب آخر
           // موقع معروف زي ما هو — مفيش حركة وهمية. قراءتين فاشلتين
           // ورا بعض (10 ثواني) = اللوكيشن مقفول فعلاً: تنبيه فوري
@@ -2486,19 +2597,24 @@ export default function App() {
             const alertId = `locoff-${me.code}-${Date.now()}`
             locOffAlertIdRef.current = alertId
             const activeOrder = stateRef.current.restaurantOrders.find((o) => o.driverCode === me.code && [...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(o.status))
-            void saveMonitoringAlert({
-              id: alertId,
-              driverCode: me.code,
-              driverName: displayDriverName(me),
-              kind: 'locationOff',
-              orderId: activeOrder ? activeOrder.id : null,
-              orderNo: activeOrder ? displayNoFor(activeOrder.orderNo, activeOrder.id) : null,
-              message: `📍 اللوكيشن مقفول — ${displayDriverName(me)} قفل الـ GPS وهو متاح${activeOrder ? ` ومعاه طلب #${displayNoFor(activeOrder.orderNo, activeOrder.id)}` : ''}`,
-              createdAt: Date.now(),
-              resolved: false,
-              lat: me.currentLat ?? null,
-              lng: me.currentLng ?? null,
-            })
+            // (v69) تنبيه قفل اللوكيشن للمراقبة = مناديب توصيل بس
+            // (المراقبة على المناديب؛ كابتن المشاوير بيتقفل عليه
+            // استقبال الطلبات من غير تنبيه مراقبة).
+            if (driverRoleOf(me) === 'courier') {
+              void saveMonitoringAlert({
+                id: alertId,
+                driverCode: me.code,
+                driverName: displayDriverName(me),
+                kind: 'locationOff',
+                orderId: activeOrder ? activeOrder.id : null,
+                orderNo: activeOrder ? displayNoFor(activeOrder.orderNo, activeOrder.id) : null,
+                message: `📍 اللوكيشن مقفول — ${displayDriverName(me)} قفل الـ GPS وهو متاح${activeOrder ? ` ومعاه طلب #${displayNoFor(activeOrder.orderNo, activeOrder.id)}` : ''}`,
+                createdAt: Date.now(),
+                resolved: false,
+                lat: me.currentLat ?? null,
+                lng: me.currentLng ?? null,
+              })
+            }
             showNotice('اللوكيشن مقفول — شغّله عشان تكمل شغلك 📍')
           }
         },
@@ -2932,7 +3048,7 @@ export default function App() {
     const ride = state.rides.find((r) => r.orderNo === orderNo)
     if (!ride) return
     // (v48) تغيير الحالة للكابتن بتاع الرحلة بس، وبالترتيب الصحيح بس —
-    // قبل كده أي إنهاء مكرر كان بيخصم العمولة 5% تاني، وإنهاء رحلة
+    // قبل كده أي إنهاء مكرر كان بيخصم العمولة تاني، وإنهاء رحلة
     // لسه ما بدأتش كان بيخصم عمولة على رحلة لم تتم.
     if (ride.driverCode !== state.driver.code) return
     if (ride.status === 'completed' || ride.status === 'cancelled') return
@@ -2946,28 +3062,43 @@ export default function App() {
     if (status === 'driver_arrived' && !next.arrivedAt) next.arrivedAt = Date.now()
     if (status === 'completed' && !next.completedAt) next.completedAt = Date.now()
     const rides = state.rides.map((r) => (r.orderNo === orderNo ? next : r))
-    // (v68) التسوية الجديدة — كل دخل المشوار للإدارة: الكابتن بيحصّل
-    // الأجرة كاملة من العميل (مشوار أو دليفري طلب خاص) وبتتسجل مستحقة
-    // للإدارة على ملف السواق. عمولة الـ 5% مديونية اتلغت للمشاوير
-    // الجديدة (المديونية القديمة لسه ظاهرة في المحفظة لحد ما تتصفّى).
+    // (v69) التسوية حسب الدور — كابتن المشاوير: عمولة 10% من الأجرة
+    // بتتسجل مديونية (والكابتن بيحتفظ بالباقي كمكسب). مندوب التوصيل
+    // (دفاعياً بس — مبياخدش مشاوير أصلاً): الأجرة كاملة مستحقة للإدارة.
     let driver = state.driver
     if (status === 'completed') {
-      const owed = Math.round((ride.fare ?? 0) * 100) / 100
-      driver = {
-        ...driver,
-        owedToAdmin: Math.round(((driver.owedToAdmin ?? 0) + owed) * 100) / 100,
-      }
-      // (v48) الخصم النهائي في معاملة ذرّية من أحدث قراءة على السيرفر —
-      // إنهاء مكرر من جهازين مبيزودش المستحق مرتين. النتيجة بتصحح
-      // المحلي بعد ما توصل.
-      void applySettlementTx(driver.code, owed).then((res) => {
-        if (res.ok && res.owedToAdmin !== undefined) {
-          update({ driver: { ...stateRef.current.driver, owedToAdmin: res.owedToAdmin } })
-        } else if (driverCodeIsCurrent(driver)) {
-          // مفيش نت — الحساب المحلي يتحفظ كأفضل جهد (نفس سلوك قبل كده)
-          void saveDoc('drivers', driver.code, { owedToAdmin: driver.owedToAdmin })
+      const fare = Math.round((ride.fare ?? 0) * 100) / 100
+      if (myRole === 'courier') {
+        driver = {
+          ...driver,
+          owedToAdmin: Math.round(((driver.owedToAdmin ?? 0) + fare) * 100) / 100,
         }
-      })
+        // (v48) الخصم النهائي في معاملة ذرّية من أحدث قراءة على السيرفر —
+        // إنهاء مكرر من جهازين مبيزودش المستحق مرتين. النتيجة بتصحح
+        // المحلي بعد ما توصل.
+        void applySettlementTx(driver.code, fare).then((res) => {
+          if (res.ok && res.owedToAdmin !== undefined) {
+            update({ driver: { ...stateRef.current.driver, owedToAdmin: res.owedToAdmin } })
+          } else if (driverCodeIsCurrent(driver)) {
+            // مفيش نت — الحساب المحلي يتحفظ كأفضل جهد (نفس سلوك قبل كده)
+            void saveDoc('drivers', driver.code, { owedToAdmin: driver.owedToAdmin })
+          }
+        })
+      } else {
+        const commission = commissionFor(fare, state.admin.rideCommissionRate)
+        driver = {
+          ...driver,
+          debt: Math.round(((driver.debt ?? 0) + commission) * 100) / 100,
+        }
+        void applyCommissionTx(driver.code, commission).then((res) => {
+          if (res.ok) {
+            update({ driver: { ...stateRef.current.driver, debt: res.debt ?? stateRef.current.driver.debt, balance: res.balance ?? stateRef.current.driver.balance } })
+          } else if (driverCodeIsCurrent(driver)) {
+            // مفيش نت — الحساب المحلي يتحفظ كأفضل جهد (نفس سلوك قبل كده)
+            void saveDoc('drivers', driver.code, { debt: driver.debt })
+          }
+        })
+      }
     }
     update({ rides, driver })
     void saveDoc('rides', orderNo, next as unknown as Record<string, unknown>)
@@ -3211,6 +3342,14 @@ export default function App() {
       // جديد من غير مستند على السيرفر كان بيورث اسم ومركبة ولوحة وبطاقة
       // الرقم القديم، وبيتكتب على السيرفر تحت الكود الجديد.
       const sameDriverPhone = base.phone === phone
+      // (v69) إصلاح خلل ثبات الشفت: الملف كان بيتبني من الافتراضيات
+      // (shift 'none' + مرتب 8000 + 0 مستحق) وبيتكتب على السيرفر مع
+      // كل دخول — فتعيين الأدمن كان بيضيع (والمرتب «ثبت» صدفة لأن
+      // الافتراضي 8000 = المعيّن). الحقول دي لازم تيجي من مستند
+      // السيرفر دايماً (الافتراضي بس لو السيرفر معندوش القيمة).
+      const restored = restoreDriverServerFields(src as unknown as Record<string, unknown> | null)
+      const finalVehicleType: VehicleType = (src?.vehicleType as VehicleType) ?? (sameDriverPhone && base.name ? (base.vehicleType ?? 'tuk-tuk') : 'tuk-tuk')
+      const finalRole: DriverRole = (src?.role as DriverRole) ?? driverRoleOf({ vehicleType: finalVehicleType })
       // (v50) «متاح» المحفوظة من السيرفر لازم يعاد التحقق منها بـ GPS
       // في الجلسة دي قبل ما تتطبق — والتوفر ميتعرضش «محمّل» غير بعد
       // ما التحقق يخلص، عشان الحبة والملف ميتعارضوش.
@@ -3236,9 +3375,17 @@ export default function App() {
         // (v34) نوع المركبة من السيرفر كل ما يكون موجود — الملف المحلي
         // هو الصح بس لو السيرفر معندوش نوع أصلاً؛ الافتراضي «توكتوك»
         // لملف جديد خالص بس (مفيش سيرفر ولا ملف محلي).
-        vehicleType: (src?.vehicleType as VehicleType) ?? (sameDriverPhone && base.name ? (base.vehicleType ?? 'tuk-tuk') : 'tuk-tuk'),
-        // (v34) وضع الشغل — نفس القاعدة زي نوع المركبة
-        workMode: (src?.workMode as WorkMode) ?? (sameDriverPhone && base.name ? (base.workMode ?? 'both') : 'both'),
+        vehicleType: finalVehicleType,
+        // (v69) وضع الشغل مشتّق من الدور — الدور نفسه يحدد الشغل
+        // (مفيش اختيار وضع شغل منفصل).
+        workMode: roleToWorkMode(finalRole),
+        // (v69) الدور من السيرفر، والشفت/المرتب/المستحق للإدارة من
+        // السيرفر — حقول الأدمن، مينفعش الافتراضي يكتب فوقها.
+        role: finalRole,
+        shift: restored.shift,
+        monthlySalary: restored.monthlySalary,
+        owedToAdmin: restored.owedToAdmin,
+        onlineSince: validated.ok ? (restored.onlineSince ?? Date.now()) : null,
         // (v34) حالة «متاح» من السيرفر — الملف الافتراضي كان بيطفيها
         // على السيرفر مع كل دخول، فالسواق كان بيبان متوقف بعد ما يسجّل.
         // (v50) بس «متاح» المحفوظة لازم يعاد التحقق منها بـ GPS في
@@ -3456,11 +3603,11 @@ export default function App() {
     ? { lat: state.driver.currentLat, lng: state.driver.currentLng }
     : null
   const availableRides = state.rides
-    // (v14) الكابتن يشوف بس الطلبات اللي مركبته تقدر تخدمها: التوكتوك
-    // والموتوسيكل الاتنين بيقبلوا مشاوير ركابهم + دليفري + توصيل طلبات مطاعم
-    // (v19) + بس اللي وضع شغله يسمح بيها: «مشاوير بس» مبتشوفش دليفري
-    // ومطاعم، و«أوردرات بس» مبتشوفش مشاوير ركاب.
-    .filter((r) => r.status === 'searching' && vehicleCanServe(effectiveDriver.vehicleType || 'tuk-tuk', r.serviceKind || 'ride_tuktuk') && workModeAllows(state.driver.workMode || 'both', r.serviceKind || 'ride_tuktuk'))
+    // (v69) الكابتن يشوف بس الطلبات اللي دوره ومركبته يسمحوا بيها:
+    // مندوب التوصيل مبيشوفش مشاوير أصلاً (مطاعم بس)، وكابتن المشاوير
+    // بيشوف مشاوير ركاب + طلب خاص حسب مركبته (التوكتوك: مشاوير +
+    // طلب خاص، من غير مطاعم).
+    .filter((r) => r.status === 'searching' && roleAllowsService(myRole, effectiveDriver.vehicleType || 'tuk-tuk', r.serviceKind || 'ride_tuktuk'))
     .sort((a, b) => {
       if (!driverPos) return 0
       return distanceKm(driverPos, a.pickup) - distanceKm(driverPos, b.pickup)
@@ -3547,12 +3694,17 @@ export default function App() {
     return p
   }
 
+  /** (v69) زرار المتاح/غير متاح — حسب الدور: كابتن المشاوير بيفتح
+   *  ويقفل براحته؛ مندوب التوصيل بيفتح في معاد شفته بس، والقفل مش
+   *  بإيده خالص (من الأدمن أو مسؤول المتابعة بس، أو معاد الشفت يخلص). */
   async function goOnlineToggle() {
     if (state.driver.online) {
-      // (v19) لو نازل وهو لسه مستلمش طلب مطعم مسند ليه، الطلب بيرجع للمجموعة
-      // عشان كابتن تاني ياخده — اللي استلمه فعلاً (picked_up) بيفضل معاه.
-      const pending = state.restaurantOrders.filter((o) => o.driverCode === myDriverCode && CLAIMABLE_RESTAURANT_STATUSES.includes(o.status))
-      for (const o of pending) void updateRestaurantOrder(o.id, { driverCode: null, driverName: null, driverPhone: null })
+      if (isCourier) {
+        showNotice('الشفت مفتوحة — القفل من الأدمن أو مسؤول المتابعة بس (كلّمه يقفلهالك) 🔒')
+        return
+      }
+      // كابتن مشاوير — بيقفل براحته (مفيش أوردرات مطاعم معاه أصلاً
+      // فمفيش حاجة ترجع للمجموعة).
       update({ driver: { ...state.driver, online: false, onlineSince: null } })
       // (v50) بدّل حالته بنفسه — أي استعادة بعد كده تعيد التحقق من الأول.
       onlineValidationRef.current = null
@@ -3563,23 +3715,27 @@ export default function App() {
       }
       return
     }
-    setWorkModePickerOpen(true)
+    // مش متاح → افتح بالدور (مندوب: بوابة الشفت؛ كابتن مشاوير: GPS بس).
+    await goOnlineWithMode(roleToWorkMode(myRole))
   }
 
   /** (v19) البقاء متاح بوضع شغل معيّن — بعد ما الكابتن يختاره من القايمة:
    *  GPS الأول (زي قبل كده)، وبعدين الحفظ على السيرفر بالوضع الجديد.
    *  (v68) بوابة الشفت: من غير شفت محدد مينفعش يبقى متاح أصلاً، وبرّه
-   *  ساعات شفته مينفعش — الأدمن هو اللي بيحدد الشفت من لوحة الإدارة. */
+   *  ساعات شفته مينفعش — الأدمن هو اللي بيحدد الشفت من لوحة الإدارة.
+   *  (v69) البوابة للمناديب بس — كابتن المشاوير بيفتح براحته (GPS بس). */
   async function goOnlineWithMode(mode: WorkMode) {
-    const myShift: ShiftId = myDriverServerDoc?.shift ?? effectiveDriver.shift ?? 'none'
-    if (myShift === 'none') {
-      showNotice('الأدمن لسه محددش شفت ليك — كلمه يحدد لك شفت الأول 🕐')
-      return
-    }
-    const hours = { shift1Start: state.admin.shift1Start ?? 12, shift1End: state.admin.shift1End ?? 24, shift2Start: state.admin.shift2Start ?? 15, shift2End: state.admin.shift2End ?? 3 }
-    if (!shiftActiveAt(myShift, hours, new Date())) {
-      showNotice(`شفتك ${SHIFT_LABELS[myShift]} مش شغال دلوقتي — استنى معاده ⏰`)
-      return
+    if (myRole === 'courier') {
+      const myShift: ShiftId = myDriverServerDoc?.shift ?? effectiveDriver.shift ?? 'none'
+      if (myShift === 'none') {
+        showNotice('الأدمن لسه محددش شفت ليك — كلمه يحدد لك شفت الأول 🕐')
+        return
+      }
+      const hours = { shift1Start: state.admin.shift1Start ?? 12, shift1End: state.admin.shift1End ?? 24, shift2Start: state.admin.shift2Start ?? 15, shift2End: state.admin.shift2End ?? 3 }
+      if (!shiftActiveAt(myShift, hours, new Date())) {
+        showNotice(`شفتك ${SHIFT_LABELS[myShift]} مش شغال دلوقتي — استنى معاده ⏰`)
+        return
+      }
     }
     try {
       const pos = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 })
@@ -3613,20 +3769,6 @@ export default function App() {
     }
   }
 
-  /** (v19) اختيار من قايمة وضع الشغل: لو متاح أصلاً بيغيّر الوضع فوراً
-   *  (من غير GPS)؛ لو مش متاح بيبقى متاح بالوضع ده. */
-  async function pickWorkMode(mode: WorkMode) {
-    setWorkModePickerOpen(false)
-    if (state.driver.online) {
-      update({ driver: { ...state.driver, workMode: mode } })
-      if (driverCodeIsCurrent(state.driver)) {
-        void saveDoc('drivers', state.driver.code, { workMode: mode })
-      }
-      return
-    }
-    await goOnlineWithMode(mode)
-  }
-
   /** (v19) حجز طلب مطعم — معاملة ذرّية عشان كابتنين ميدوسوش في نفس
    *  اللحظة على نفس الطلب. لو اتاخد خلاص بيرجع false. عند النجاح بيحدّث
    *  الحالة محلياً فوراً (تفاؤلياً) عشان الإسناد التلقائي يوقف لحد ما
@@ -3637,6 +3779,9 @@ export default function App() {
     // الـ closure اللي نادى قديم. صامت (من غير تنبيه) — اللي نادى
     // بيورّي التنبيه المناسب بنفسه.
     if (pendingReturnRef.current) return false
+    // (v69) حجز أوردرات المطاعم للمناديب بس — كابتن المشاوير مبياخدش
+    // أوردرات مطاعم أصلاً (مشاوير ركاب + طلب خاص بس).
+    if (myRole !== 'courier') return false
     // (v68) اللوكيشن مقفول — مفيش حجز جديد لحد ما اللوكيشن يرجع.
     if (locationOffRef.current) {
       showNotice('اللوكيشن مقفول — شغّله عشان تستقبل أوردرات 📍')
@@ -3702,12 +3847,12 @@ export default function App() {
   pendingReturnRef.current = myPendingReturnOrder
 
   // (v31) فيه طلب مطعم ظاهر للكابتن دلوقتي؟ مسند/مستلم ليّا، أو جاهز
-  // قابل للحجز (القايمة التانية مخفية لو وضع الشغل «مشاوير بس»).
+  // قابل للحجز (القايمة التانية مخفية لو مش مندوب توصيل).
   // بيتحكم في إخفاء سطر «مفيش طلبات دلوقتي.» لما يكون فيه طلب مطعم.
   const hasVisibleRestaurantOrder =
     state.restaurantOrders.some((o) => o.driverCode === myDriverCode && [...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(o.status)) ||
     !!myPendingReturnOrder ||
-    ((state.driver.workMode || 'both') !== 'rides' && state.restaurantOrders.some((o) => o.status === 'ready' && !o.driverCode))
+    (isCourier && state.restaurantOrders.some((o) => o.status === 'ready' && !o.driverCode))
 
   // (v19) الإسناد التلقائي لطلبات المطاعم — أول ما طلب جديد يتخلق (المطعم
   // بيشتغل عليه فوراً من غير تأكيد) بيتحمّل على كابتن متاح بوضع أوردرات
@@ -3717,7 +3862,9 @@ export default function App() {
   useEffect(() => {
     if (appRole !== 'driver') return
     if (!state.driver.online) return
-    if ((state.driver.workMode || 'both') === 'rides') return
+    // (v69) الإسناد التلقائي للمناديب بس — كابتن المشاوير مبياخدش
+    // أوردرات مطاعم أصلاً.
+    if (!isCourier) return
     if (myCurrentRide) return
     if (myActiveRestaurantOrder) return
     // (v45) معاك طلب معلّق إرجاعه — رجّع الأكل للمطعم الأول قبل أي طلب جديد.
@@ -3758,7 +3905,7 @@ export default function App() {
       }
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appRole, state.driver.online, state.driver.workMode, state.driver.code, myCurrentRide, myActiveRestaurantOrder, myPendingReturnOrder, state.restaurantOrders, state.restaurants, driverPos])
+  }, [appRole, state.driver.online, state.driver.code, myCurrentRide, myActiveRestaurantOrder, myPendingReturnOrder, state.restaurantOrders, state.restaurants, driverPos])
 
   // (v68) نهاية الشفت — الشفت خلص والكابتن لسه متاح من غير طلب نشط:
   // بينزل أوفلاين لوحده مع تنبيه. ولو معاه طلب نشط بيكمله الأول،
@@ -3767,6 +3914,9 @@ export default function App() {
   useEffect(() => {
     if (appRole !== 'driver') return
     if (!state.driver.online) return
+    // (v69) القفل التلقائي لنهاية الشفت للمناديب بس — كابتن المشاوير
+    // بيفتح ويقفل براحته (ملوش شفتات أصلاً).
+    if (driverRoleOf(effectiveDriver) !== 'courier') return
     const shift: ShiftId = myDriverServerDoc?.shift ?? effectiveDriver.shift ?? 'none'
     if (shift === 'none') return
     const hours = { shift1Start: state.admin.shift1Start ?? 12, shift1End: state.admin.shift1End ?? 24, shift2Start: state.admin.shift2Start ?? 15, shift2End: state.admin.shift2End ?? 3 }
@@ -3809,6 +3959,10 @@ export default function App() {
   const monitorPrevOnlineRef = useRef(new Map<string, boolean>())
   const monitorPrevShiftActiveRef = useRef(new Map<string, boolean>())
   const monitorWrittenReportsRef = useRef(new Set<string>())
+  // (v69) أول دخول أونلاين في كل شفت (مفتاح: كود-تاريخ-شفت) — لحساب
+  // دقايق التأخر في التقرير؛ ومفاتيح الشفتات اللي اتسجّلت غايبة.
+  const monitorFirstOnlineRef = useRef(new Map<string, number>())
+  const monitorAbsentRef = useRef(new Set<string>())
   useEffect(() => {
     if (!firebaseEnabled) return
     if (!isAdmin && !isMonitor) return
@@ -3850,12 +4004,18 @@ export default function App() {
         }
       }
     }
-    // 2) حركة/خمول/أوفلاين/تقرير شفت لكل كابتن
+    // 2) حركة/خمول/أوفلاين/تقرير شفت لكل مندوب توصيل — كابتن المشاوير
+    // (v69) ملوش شفتات ولا مراقبة شفتات: بيبان على الخريطة بس.
     for (const d of state.drivers) {
       const shift = d.shift
       const shiftActive = shift !== 'none' && shiftActiveAt(shift, hours, new Date(now))
       const wasActive = monitorPrevShiftActiveRef.current.get(d.code) ?? shiftActive
       const wasOnline = monitorPrevOnlineRef.current.get(d.code) ?? d.online
+      if (driverRoleOf(d) !== 'courier') {
+        monitorPrevOnlineRef.current.set(d.code, d.online)
+        monitorPrevShiftActiveRef.current.set(d.code, shiftActive)
+        continue
+      }
       if (d.currentLat != null && d.currentLng != null) {
         const prev = monitorPosRef.current.get(d.code)
         if (prev) {
@@ -3887,6 +4047,51 @@ export default function App() {
           void saveMonitoringAlert({ id: `nomove-${d.code}-${activeOrder.id}`, driverCode: d.code, driverName: d.name, kind: 'noMove', orderId: activeOrder.id, orderNo: displayNoFor(activeOrder.orderNo, activeOrder.id), message: `🛑 واقف — ${d.name} معاه طلب #${displayNoFor(activeOrder.orderNo, activeOrder.id)} وواقف بقاله أكتر من 10 دقايق`, createdAt: now, resolved: false, lat: d.currentLat ?? null, lng: d.currentLng ?? null })
         }
       }
+      // (v69) اختفاء — أونلاين في شفته بس مفيش نبضة من 10 دقايق (نت
+      // مقفول أو التطبيق اتقفل): تنبيه مرة واحدة كل ساعة؛ لما النبضة
+      // ترجع بيتحلّ لوحده. آخر موقع + آخر ظهور في التنبيه.
+      if (d.online && shiftActive) {
+        if (isDriverVanished(d, now)) {
+          const vid = `vanished-${d.code}-${dateStr(now)}-${new Date(now).getHours()}`
+          if (!hasAlert(vid)) {
+            const lastSeen = d.lastHeartbeat ?? d.onlineSince ?? now
+            void saveMonitoringAlert({ id: vid, driverCode: d.code, driverName: d.name, kind: 'vanished', orderId: null, message: `📵 الكابتن ${d.name} مختفي — مفيش اتصال من 10 دقائق (آخر ظهور ${new Date(lastSeen).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })} — آخر موقع معروف على الخريطة)`, createdAt: now, resolved: false, lat: d.currentLat ?? null, lng: d.currentLng ?? null })
+          }
+        } else {
+          for (const a of alerts) {
+            if (a.kind === 'vanished' && a.driverCode === d.code && !a.resolved) {
+              void saveDoc('monitoringAlerts', a.id, { resolved: true })
+            }
+          }
+        }
+      }
+      // (v69) تأخر/غياب عن الشفت — متأخر بعد 10 دقايق من بداية الشفت،
+      // غايب بعد 30 دقيقة. التتبع بمفتاح الشفت (كود-تاريخ-شفت) عشان
+      // شفت 15–03 بدايته امبارح بالليل. أول دخول أونلاين في الشفت
+      // بيتسجّل مرة واحدة (دخول تاني بعد انقطاع مبيحسبش تأخر جديد).
+      if (shift !== 'none' && shiftActive) {
+        const startMs = shiftStartDate(shift, hours, new Date(now)).getTime()
+        const instKey = `${d.code}-${dateStr(startMs)}-${shift}`
+        if (d.online && !monitorFirstOnlineRef.current.has(instKey)) {
+          monitorFirstOnlineRef.current.set(instKey, now)
+        }
+        const status = lateStatusForShift(shift, hours, new Date(now), d.online)
+        if (status === 'late' && !hasAlert(`lateshift-${instKey}`)) {
+          void saveMonitoringAlert({ id: `lateshift-${instKey}`, driverCode: d.code, driverName: d.name, kind: 'lateShift', orderId: null, message: `⏰ متأخر على الشفت — ${d.name} لسه مدخلش الشفت ${SHIFT_LABELS[shift]} (بدأ ${new Date(startMs).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })})`, createdAt: now, resolved: false, lat: null, lng: null })
+        }
+        if (status === 'absent' && !monitorAbsentRef.current.has(instKey)) {
+          monitorAbsentRef.current.add(instKey)
+          void saveMonitoringAlert({ id: `absentshift-${instKey}`, driverCode: d.code, driverName: d.name, kind: 'absentShift', orderId: null, message: `🚫 غايب عن الشفت — ${d.name} مدخلش الشفت ${SHIFT_LABELS[shift]} من 30 دقيقة`, createdAt: now, resolved: false, lat: null, lng: null })
+        }
+        if (d.online) {
+          // دخل متأخر — تنبيه التأخر بيتحلّ (الغياب بيفضل مسجّل في التقرير)
+          for (const a of alerts) {
+            if (a.kind === 'lateShift' && a.driverCode === d.code && !a.resolved) {
+              void saveDoc('monitoringAlerts', a.id, { resolved: true })
+            }
+          }
+        }
+      }
       if (wasOnline && !d.online && shiftActive && !activeOrder && !activeRide) {
         monitorOfflineRef.current.set(d.code, (monitorOfflineRef.current.get(d.code) ?? 0) + 1)
         if (!hasAlert(`offmid-${d.code}-${dateStr(now)}`)) {
@@ -3898,6 +4103,17 @@ export default function App() {
           if (a.kind === 'offlineMidShift' && a.driverCode === d.code && !a.resolved) {
             void saveDoc('monitoringAlerts', a.id, { resolved: true })
           }
+        }
+      }
+      // (v69) قفل شفت مؤجل — الأدمن/المشرف طلب قفل شفت مندوب معاه
+      // أوردر نشط: أول ما يسلّم (مفيش طلب نشط ولا رحلة ولا إرجاع
+      // معلّق) الشفت بتتقفل لوحدها من هنا. لو هو أوفلاين أصلاً مفيش
+      // حاجة تتنفذ (هتتنفذ أول ما يرجع أونلاين ويسلّم).
+      if (d.shiftCloseRequested != null && d.online) {
+        const pendingReturn = state.restaurantOrders.some((o) => o.driverCode === d.code && o.returnRequired === true && !o.returnedAt)
+        if (!activeOrder && !activeRide && !pendingReturn) {
+          void saveDoc('drivers', d.code, { online: false, onlineSince: null, shiftCloseRequested: null })
+          void saveMonitoringAlert({ id: `shiftend-${d.code}-${dateStr(now)}-${shift}`, driverCode: d.code, driverName: d.name, kind: 'shiftEnded', orderId: null, message: `🔒 الشفت اتقفلت — ${d.name} سلّم الأوردر والشفت اتقفلت (طلب إغلاق من الأدمن/المشرف)`, createdAt: now, resolved: true, lat: null, lng: null })
         }
       }
       // تقرير الشفت لما يخلص — بيتكتب مرة واحدة (المعرّف حتمي + حارس الجلسة)
@@ -3916,6 +4132,15 @@ export default function App() {
           const idleMin = Math.round(monitorIdleMinRef.current.get(d.code) ?? 0)
           const distKm = Math.round((monitorDistRef.current.get(d.code) ?? 0) * 10) / 10
           const offCount = monitorOfflineRef.current.get(d.code) ?? 0
+          // (v69) دقايق التأخر (من أول دخول أونلاين في الشفت) + الغياب
+          // (مدخلش خالص أو دخل بعد 30 دقيقة) + دقايق انقطاع النت
+          // المسجلة في الفترة دي.
+          const instKey = `${d.code}-${dateStr(startMs)}-${shift}`
+          const firstOnline = monitorFirstOnlineRef.current.get(instKey) ?? null
+          const lateMin = firstOnline != null ? Math.max(0, Math.round((firstOnline - startMs) / 60000)) : 0
+          const absent = firstOnline == null || (firstOnline - startMs) > 30 * 60 * 1000
+          const offMin = state.offlineGaps.filter((g) => g.driverCode === d.code && g.from >= startMs && g.from <= now).reduce((s, g) => s + (g.minutes ?? 0), 0)
+          monitorFirstOnlineRef.current.delete(instKey)
           monitorIdleMinRef.current.set(d.code, 0)
           monitorDistRef.current.set(d.code, 0)
           monitorOfflineRef.current.set(d.code, 0)
@@ -3934,6 +4159,9 @@ export default function App() {
             lateCount: delivered.filter((o) => o.late).length,
             distanceKm: distKm,
             offlineCount: offCount,
+            offlineMinutes: offMin,
+            lateMinutes: lateMin,
+            absent,
             createdAt: now,
           })
         }
@@ -3982,15 +4210,19 @@ export default function App() {
   // (v68) شغل اليوم — عدد بس، من غير «مكسب»: الكابتن مبيكسبش من
   // المشاوير ولا التوصيل — كل الدخل للإدارة، وهو بياخد مرتب شهري
   // ثابت. المستحق عليه للإدارة بيتعرض من ملفه (owedToAdmin).
+  // (v69) كابتن المشاوير: مكسبه = الأجرة ناقص عمولة 10% (مش مرتب).
   const driverToday = (() => {
     const start = periodStartMs('day')
     const done = state.rides.filter((r) => r.driverCode === myDriverCode && r.status === 'completed' && walletRideTime(r) >= start)
     const deliveries = state.restaurantOrders.filter((o) => o.driverCode === myDriverCode && o.status === 'delivered' && walletDeliveryTime(o) >= start)
+    const rate = state.admin.rideCommissionRate ?? 0.1
+    const commission = Math.round(done.reduce((s, r) => s + commissionFor(r.fare ?? 0, rate), 0) * 100) / 100
+    const earnings = Math.round(done.reduce((s, r) => s + (r.fare ?? 0) - commissionFor(r.fare ?? 0, rate), 0) * 100) / 100
     return {
       count: done.length,
       deliveries: deliveries.length,
-      earnings: 0,
-      commission: 0,
+      earnings,
+      commission,
     }
   })()
   /** مطعم طلب الأكل (v12) — للكابتن */
@@ -4533,8 +4765,9 @@ export default function App() {
       startNav()
       return
     }
+    // (v69) الطلب الجاهز القابل للحجز — للمناديب بس.
     const claimable =
-      (state.driver.workMode || 'both') !== 'rides'
+      isCourier
         ? state.restaurantOrders.find((o) => o.status === 'ready' && !o.driverCode)
         : undefined
     if (claimable) {
@@ -5527,46 +5760,50 @@ export default function App() {
         <p className="muted" style={{ flex: 1, margin: 0 }}>{!driverProfileLoaded ? '⏳ جارٍ تحميل حالة التوفر…' : state.driver.online ? '🟢 متاح لقبول الطلبات — بدّل من زرار الحالة فوق الخريطة' : '⚪ مش متاح للعمل — بدّل من زرار الحالة فوق الخريطة'}</p>
         <button className="btn small" onClick={ring}><IconBell /> جرّب صوت التنبيه</button>
       </div>
-      {/* (v19) وضع الشغل الحالي + زرار تغيير — بيفتح نفس قايمة الاختيار */}
-      {state.driver.online && (
-        <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span>شغال: <b>{WORK_MODE_LABELS[state.driver.workMode || 'both']}</b></span>
-          <button className="btn small" onClick={() => setWorkModePickerOpen(true)}>تغيير</button>
-        </div>
-      )}
+      {/* (v69) الدور نفسه يحدد الشغل — مفيش اختيار وضع شغل (مندوب
+          توصيل: مطاعم بس؛ كابتن مشاوير: مشاوير ركاب + طلب خاص). */}
       {/* (v14) مركبة الكابتن ثابتة من التسجيل — مفيش تبديل بين توكتوك
           وموتوسيكل هنا: كل كابتن بيشوف نوع مركبته هو بس. */}
       <div className="kh-veh" style={{ marginTop: 10 }}>
-        <span className="kh-veh-only">مركبتك: {VEHICLE_LABELS[effectiveDriver.vehicleType || 'tuk-tuk']} — {(state.driver.workMode || 'both') === 'both' ? 'مشاوير ركاب + دليفري + مطاعم' : WORK_MODE_LABELS[state.driver.workMode || 'both']}</span>
+        <span className="kh-veh-only">مركبتك: {VEHICLE_LABELS[effectiveDriver.vehicleType || 'tuk-tuk']} — {DRIVER_ROLE_LABELS[myRole]}</span>
       </div>
       <div className="kh-drv-earn">
         <div>
           <div className="lbl">شغل اليوم</div>
           <div className="val">{driverToday.count} مشاوير{driverToday.deliveries > 0 ? ` + ${driverToday.deliveries} توصيل مطعم` : ''}</div>
         </div>
-        <div style={{ textAlign: 'left' }}>
-          <div className="lbl">مرتبك الشهري</div>
-          <div className="val green">{money(myDriverServerDoc?.monthlySalary ?? effectiveDriver.monthlySalary ?? state.admin.defaultMonthlySalary ?? 8000)}</div>
-        </div>
+        {isCourier ? (
+          <div style={{ textAlign: 'left' }}>
+            <div className="lbl">مرتبك الشهري</div>
+            <div className="val green">{money(myDriverServerDoc?.monthlySalary ?? effectiveDriver.monthlySalary ?? state.admin.defaultMonthlySalary ?? 8000)}</div>
+          </div>
+        ) : (
+          <div style={{ textAlign: 'left' }}>
+            <div className="lbl">مكسبك اليوم</div>
+            <div className="val green">{money(driverToday.earnings)}</div>
+          </div>
+        )}
       </div>
-      {((myDriverServerDoc?.owedToAdmin ?? effectiveDriver.owedToAdmin ?? 0) !== 0) && (
-        <p className="warn">💰 المستحق عليك للإدارة: <b>{money(myDriverServerDoc?.owedToAdmin ?? effectiveDriver.owedToAdmin ?? 0)}</b> — من فلوس حصّلتها (توصيل ومشاوير).</p>
-      )}
+      {isCourier
+        ? ((myDriverServerDoc?.owedToAdmin ?? effectiveDriver.owedToAdmin ?? 0) !== 0) && (
+          <p className="warn">💰 المستحق عليك للإدارة: <b>{money(myDriverServerDoc?.owedToAdmin ?? effectiveDriver.owedToAdmin ?? 0)}</b> — من فلوس حصّلتها (توصيل مطاعم).</p>
+        )
+        : ((effectiveDriver.debt ?? 0) > 0) && (
+          <p className="warn">💰 عليك عمولة للإدارة: <b>{money(effectiveDriver.debt ?? 0)}</b> — من مشاويرك (10% من الأجرة).</p>
+        )}
       <div className="kh-sec-head"><h3>طلبات المشاوير الواردة حالياً</h3></div>
       {state.driver.online && (state.driver.currentLat == null || state.driver.currentLng == null) && (
         <p className="warn">⚠️ موقعك مش واصل — شغّل الـ GPS عشان المسافات والطلبات تظهر صح.</p>
       )}
-      {isDebtBlocked(state.driver.debt) && (
+      {!isCourier && isDebtBlocked(state.driver.debt) && (
         <p className="warn">⛔ وصلت لحد المديونية ({money(MAX_DEBT_EGP)}) — مش هتستقبل رحلات جديدة لحد ما تسدد.</p>
       )}
       {availableRides.length === 0 && <p className="muted">مفيش طلبات مشاوير دلوقتي.</p>}
-      {/* (v14) طلبات المطاعم الجاهزة لكل الكباتن — التوكتوك بقى يوصّل
-          زي الموتوسيكل، بنفس زرار «اتجه للمطعم» (v12) والأجرة الثابتة (v13).
-          (v19) القايمة دي بتختفي لو وضع الشغل «مشاوير ركاب بس» — بس طلباتي
-          المسندة ليّا بتفضل ظاهرة دايماً حتى لو غيّرت الوضع في النص. */}
+      {/* (v14) طلبات المطاعم الجاهزة للمناديب بس — كابتن المشاوير
+          مبياخدش أوردرات مطاعم أصلاً. */}
       {(
         <div>
-          {(state.driver.workMode || 'both') !== 'rides' && (
+          {isCourier && (
             <>
               <div className="kh-sec-head"><h3>🍽️ طلبات مطاعم جاهزة للتوصيل</h3></div>
               {state.restaurantOrders.filter((o) => o.status === 'ready' && !o.driverCode).length === 0 && <p className="muted">مفيش طلبات مطاعم جاهزة دلوقتي.</p>}
@@ -6081,12 +6318,29 @@ export default function App() {
             <input placeholder="اللون — مش متسجل" value={state.driver.color} onChange={(e) => update({ driver: { ...state.driver, color: e.target.value } })} />
             <input placeholder="الموديل — مش متسجل" value={state.driver.model} onChange={(e) => update({ driver: { ...state.driver, model: e.target.value } })} />
           </div>
+          {/* (v69) اختيار الدور عند التسجيل — مساران منفصلان: مندوب
+              توصيل (مطاعم بس، مرتب + شفتات) أو كابتن مشاوير (مشاوير
+              ركاب + طلب خاص، عمولة 10%). الدور نفسه يحدد الشغل. */}
+          <div className="kh-sec-head"><h3>دورك في التطبيق</h3></div>
+          {vehiclePickable ? (
+            <>
+              <p className="muted">اختار دورك مرة واحدة عند التسجيل — مندوب التوصيل بيوصل أوردرات مطاعم (مرتب شهري + شفتات)، وكابتن المشاوير بيوصل مشاوير ركاب وطلب خاص (عمولة 10%).</p>
+              <div className="kh-veh">
+                <button type="button" className={driverRoleOf(state.driver) === 'courier' ? 'active' : ''} onClick={() => update({ driver: { ...state.driver, role: 'courier', vehicleType: 'motorcycle', workMode: 'orders' } })}>📦 مندوب توصيل</button>
+                <button type="button" className={driverRoleOf(state.driver) === 'rider' ? 'active' : ''} onClick={() => update({ driver: { ...state.driver, role: 'rider', workMode: 'rides' } })}>🛺 كابتن مشاوير</button>
+              </div>
+            </>
+          ) : (
+            <p className="muted">دورك: <b>{DRIVER_ROLE_LABELS[myRole]}</b> — لو عايز تغيّر دورك كلّم الأدمن.</p>
+          )}
           <div className="kh-sec-head"><h3>نوع مركبتك</h3></div>
           {vehiclePickable ? (
             <>
-              <p className="muted">اختار مركبتك مرة واحدة عند التسجيل — التوكتوك والموتوسيكل الاتنين بيستقبلوا مشاوير ركاب + دليفري + توصيل طلبات مطاعم.</p>
+              <p className="muted">{driverRoleOf(state.driver) === 'courier' ? 'مندوب التوصيل: موتوسيكل بس.' : 'كابتن المشاوير: توكتوك أو موتوسيكل — الاتنين بيستقبلوا مشاوير ركاب + طلب خاص.'}</p>
               <div className="kh-veh">
-                <button type="button" className={state.driver.vehicleType === 'tuk-tuk' ? 'active' : ''} onClick={() => update({ driver: { ...state.driver, vehicleType: 'tuk-tuk' } })}>🛺 توكتوك</button>
+                {driverRoleOf(state.driver) !== 'courier' && (
+                  <button type="button" className={state.driver.vehicleType === 'tuk-tuk' ? 'active' : ''} onClick={() => update({ driver: { ...state.driver, vehicleType: 'tuk-tuk' } })}>🛺 توكتوك</button>
+                )}
                 <button type="button" className={state.driver.vehicleType === 'motorcycle' ? 'active' : ''} onClick={() => update({ driver: { ...state.driver, vehicleType: 'motorcycle' } })}>🏍️ موتوسيكل</button>
               </div>
             </>
@@ -6094,7 +6348,7 @@ export default function App() {
             <>
               <p className="muted">مركبتك المسجلة — مينفعش تغيّر نوعها من هنا، لو غيّرت مركبتك كلّم الأدمن.</p>
               <div className="kh-veh">
-                <span className="kh-veh-only">{VEHICLE_LABELS[effectiveDriver.vehicleType || 'tuk-tuk']} — مشاوير ركاب + دليفري + مطاعم</span>
+                <span className="kh-veh-only">{VEHICLE_LABELS[effectiveDriver.vehicleType || 'tuk-tuk']} — {myRole === 'courier' ? 'أوردرات مطاعم بس' : 'مشاوير ركاب + طلب خاص'}</span>
               </div>
             </>
           )}
@@ -6113,11 +6367,11 @@ export default function App() {
           {state.driver.photoUrl && <img src={state.driver.photoUrl} alt="صورتي الشخصية" className="avatar avatar-lg" />}
           <PhotoPicker onFail={showNotice} onPick={setProfilePhotoFile} label="اختار صورتي" />
           <button className="btn" onClick={() => uploadProfilePhoto('driver')} disabled={!profilePhotoFile}>حفظ صورتي</button>
-          <button className="btn" onClick={() => { setDriverFormOpen(false); setVehiclePickable(false); if (driverCodeIsCurrent(state.driver)) void saveDoc('drivers', state.driver.code, { name: state.driver.name.trim(), plate: state.driver.plate, color: state.driver.color, model: state.driver.model, vehicleType: state.driver.vehicleType }) }} disabled={!state.driver.name.trim() || !state.driver.phone.trim()}>حفظ بياناتي</button>
+          <button className="btn" onClick={() => { setDriverFormOpen(false); setVehiclePickable(false); if (driverCodeIsCurrent(state.driver)) void saveDoc('drivers', state.driver.code, { name: state.driver.name.trim(), plate: state.driver.plate, color: state.driver.color, model: state.driver.model, role: driverRoleOf(state.driver), workMode: roleToWorkMode(driverRoleOf(state.driver)), vehicleType: driverRoleOf(state.driver) === 'courier' ? 'motorcycle' : state.driver.vehicleType }) }} disabled={!state.driver.name.trim() || !state.driver.phone.trim()}>حفظ بياناتي</button>
         </>
       ) : (
         <div className="saved-bar">
-          {avatar(effectiveDriver.photoUrl, effectiveDriver.name)} {effectiveDriver.name || 'مش متسجل'} — <span dir="ltr">{effectiveDriver.phone}</span> — {VEHICLE_LABELS[effectiveDriver.vehicleType || 'tuk-tuk']} — كودك: <b>{effectiveDriver.code}</b>
+          {avatar(effectiveDriver.photoUrl, effectiveDriver.name)} {effectiveDriver.name || 'مش متسجل'} — <span dir="ltr">{effectiveDriver.phone}</span> — {VEHICLE_LABELS[effectiveDriver.vehicleType || 'tuk-tuk']} — {DRIVER_ROLE_LABELS[myRole]} — كودك: <b>{effectiveDriver.code}</b>
           {state.driver.idCardUrl && <span> — البطاقة: {idCardStatusLabel(state.driver.idCardStatus)}</span>}
           <button className="btn small" onClick={() => { setVehiclePickable(false); setDriverFormOpen(true) }}><IconEdit /> تعديل بياناتي</button>
         </div>
@@ -6310,12 +6564,12 @@ export default function App() {
         .map((d) => ({ lat: d.currentLat as number, lng: d.currentLng as number, label: d.name, vehicleType: d.vehicleType })),
     [state.drivers],
   )
-  // (v19) الكباتن المتاحين لخرايط المشاوير بس — اللي وضع شغلهم «أوردرات بس»
-  // مبيظهروش للركاب عشان مش هيقبلوا مشاوير؛ لسه ظاهرين على خريطة الدليفري.
+  // (v69) الكباتن المتاحين لخرايط المشاوير بس — كابتن المشاوير
+  // (توكتوك أو موتوسيكل)؛ مندوب التوصيل مبيظهرش للركاب (مطاعم بس).
   const onlineRideDrivers = useMemo(
     () =>
       state.drivers
-        .filter((d) => d.online && d.currentLat != null && d.currentLng != null && (d.workMode || 'both') !== 'orders')
+        .filter((d) => d.online && d.currentLat != null && d.currentLng != null && driverRoleOf(d) === 'rider')
         .map((d) => ({ lat: d.currentLat as number, lng: d.currentLng as number, label: d.name, vehicleType: d.vehicleType })),
     [state.drivers],
   )
@@ -8021,7 +8275,16 @@ export default function App() {
   // (v68) النظام الجديد: الكابتن مبيكسبش من الرحلات والتوصيل — كل اللي
   // بيحصّله (أجرة المشاوير + رسوم التوصيل) مستحق للإدارة، ومرتبه ثابت.
   // (v60) حساب «مكسبك/صافي مكسبك/العمولة» اتشال من هنا.
+  // (v69) كابتن المشاوير: مكسبه = أجرة المشاوير ناقص عمولة 10%؛
+  // وعمولته المستحقة = مديونية الـ debt (مش المستحق للإدارة).
   const walletOwed = myDriverServerDoc?.owedToAdmin ?? effectiveDriver.owedToAdmin ?? 0
+  const walletRate = state.admin.rideCommissionRate ?? 0.1
+  const walletRidesDone = walletMyRides.filter((r) => r.status === 'completed')
+  const walletRideFares = Math.round(walletRidesDone.reduce((s, r) => s + (r.fare ?? 0), 0) * 100) / 100
+  const walletRideCommission = Math.round(walletRidesDone.reduce((s, r) => s + commissionFor(r.fare ?? 0, walletRate), 0) * 100) / 100
+  const walletRideNet = Math.round((walletRideFares - walletRideCommission) * 100) / 100
+  const walletPassengerRidesDone = walletRidesDone.filter((r) => (r.serviceKind ?? 'ride_tuktuk').startsWith('ride'))
+  const walletErrandsDone = walletRidesDone.filter((r) => r.serviceKind === 'delivery')
   const walletSalary = myDriverServerDoc?.monthlySalary ?? effectiveDriver.monthlySalary ?? state.admin.defaultMonthlySalary ?? 8000
   // (v60) سجل الفترة الموحّد — مشاوير + توصيل مطاعم، الأحدث أولاً.
   // فلتر «مكتملة» بيجيب المشاوير المكتملة + كل التوصيلات (المُسلَّمة)؛
@@ -8044,10 +8307,14 @@ export default function App() {
     <div className="card">
       <div className="kh-card-head">
         <div>
-          <span className="lbl">مرتبك والمستحق عليك في مكان واحد</span>
+          <span className="lbl">{isCourier ? 'مرتبك والمستحق عليك في مكان واحد' : 'مكسبك وعمولتك في مكان واحد'}</span>
           <b>محفظة الكابتن 💰</b>
         </div>
-        <span className="kh-pill">المستحق عليك {money(walletOwed)}</span>
+        {isCourier ? (
+          <span className="kh-pill">المستحق عليك {money(walletOwed)}</span>
+        ) : (
+          <span className="kh-pill">مكسبك في الفترة {money(walletRideNet)}</span>
+        )}
       </div>
       <div className="kh-veh" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
         <button type="button" className={walletPeriod === 'day' ? 'active' : ''} onClick={() => setWalletPeriod('day')}>📅 اليوم</button>
@@ -8055,27 +8322,58 @@ export default function App() {
         <button type="button" className={walletPeriod === 'month' ? 'active' : ''} onClick={() => setWalletPeriod('month')}>📆 الشهر</button>
       </div>
       <p className="muted">{periodLabel(walletPeriod)}</p>
-      <div className="wallet-hero">
-        <div className="wallet-hero-label">المستحق عليك للإدارة</div>
-        <div className="wallet-hero-value">{money(walletOwed)}</div>
-        <div className="wallet-hero-net">مرتبك الشهري: <b>{money(walletSalary)}</b> — دي فلوس حصّلتها (توصيل ومشاوير) وسلّمها للإدارة.</div>
-      </div>
+      {isCourier ? (
+        <div className="wallet-hero">
+          <div className="wallet-hero-label">المستحق عليك للإدارة</div>
+          <div className="wallet-hero-value">{money(walletOwed)}</div>
+          <div className="wallet-hero-net">مرتبك الشهري: <b>{money(walletSalary)}</b> — دي فلوس حصّلتها (توصيل ومشاوير) وسلّمها للإدارة.</div>
+        </div>
+      ) : (
+        <div className="wallet-hero">
+          <div className="wallet-hero-label">مكسبك في الفترة</div>
+          <div className="wallet-hero-value">{money(walletRideNet)}</div>
+          <div className="wallet-hero-net">عمولة الإدارة 10%: <b>{money(walletRideCommission)}</b> — أجرتك الكاملة: {money(walletRideFares)}</div>
+        </div>
+      )}
       <div className="grid wallet-stats">
-        <div className="stat-card"><div className="stat-num">{effectiveDriver.vehicleType === 'motorcycle' ? '🏍️' : '🛺'} {walletCompleted.length}</div><div className="stat-label">رحلة مكتملة</div></div>
-        <div className="stat-card"><div className="stat-num">🍽️ {walletMyDeliveries.length}</div><div className="stat-label">توصيلة مطعم مكتملة</div></div>
+        {isCourier ? (
+          <>
+            <div className="stat-card"><div className="stat-num">{effectiveDriver.vehicleType === 'motorcycle' ? '🏍️' : '🛺'} {walletCompleted.length}</div><div className="stat-label">رحلة مكتملة</div></div>
+            <div className="stat-card"><div className="stat-num">🍽️ {walletMyDeliveries.length}</div><div className="stat-label">توصيلة مطعم مكتملة</div></div>
+          </>
+        ) : (
+          <>
+            <div className="stat-card"><div className="stat-num">{effectiveDriver.vehicleType === 'motorcycle' ? '🏍️' : '🛺'} {walletPassengerRidesDone.length}</div><div className="stat-label">مشوار ركاب مكتمل</div></div>
+            <div className="stat-card"><div className="stat-num">📦 {walletErrandsDone.length}</div><div className="stat-label">طلب خاص مكتمل</div></div>
+          </>
+        )}
         <div className="stat-card"><div className="stat-num">❌ {walletCancelled.length}</div><div className="stat-label">رحلة ملغاة (0 ج.م)</div></div>
         <div className="stat-card"><div className="stat-num">💰 {money(state.driver.totalPaid)}</div><div className="stat-label">إجمالي ما سددته</div></div>
       </div>
-      <p>المستحق عليك للإدارة:{' '}<b>{money(walletOwed)}</b>{' '}— رسوم توصيل وأجرة مشاوير حصّلتها من العملاء.</p>
-      {state.driver.debt > 0 && <p className="muted">مديونية قديمة (من قبل النظام الجديد): <b>{money(state.driver.debt)}</b> — بتتسدد مع المستحق.</p>}
+      {isCourier ? (
+        <>
+          <p>المستحق عليك للإدارة:{' '}<b>{money(walletOwed)}</b>{' '}— رسوم توصيل وأجرة مشاوير حصّلتها من العملاء.</p>
+          {state.driver.debt > 0 && <p className="muted">مديونية قديمة (من قبل النظام الجديد): <b>{money(state.driver.debt)}</b> — بتتسدد مع المستحق.</p>}
+        </>
+      ) : (
+        <>
+          {state.driver.debt > 0 && <p>عليك عمولة للإدارة:{' '}<b>{money(state.driver.debt)}</b>{' '}— 10% من أجرة مشاويرك وطلباتك الخاصة.</p>}
+          {state.driver.debt === 0 && <p>مفيش عليك عمولة للإدارة دلوقتي ✅</p>}
+        </>
+      )}
       <p>رصيدك في المحفظة:{' '}<b style={{ color: 'var(--green)' }}>{money(state.driver.balance ?? 0)}</b>{' '}— لو حوّلت أكتر من المستحق عليك الزيادة بتتحفظ هنا.</p>
-      {isDebtBlocked(state.driver.debt) && <p className="warn">⛔ وصلت للحد الأقصى للمديونية القديمة — مش هتستقبل رحلات جديدة لحد ما تسدد.</p>}
+      {!isCourier && isDebtBlocked(state.driver.debt) && <p className="warn">⛔ وصلت للحد الأقصى للمديونية ({money(MAX_DEBT_EGP)}) — مش هتستقبل رحلات جديدة لحد ما تسدد.</p>}
       <div className="kh-sec-head"><h3>حوّل للإدارة</h3></div>
       <p>محفظة الإدارة: <b>{state.admin.walletNumber || 'لم يحددها الأدمن بعد'}</b>{state.admin.walletName ? ` (${state.admin.walletName})` : ''}</p>
       <input placeholder="المبلغ المحوّل (جنيه)" inputMode="numeric" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} />
       {walletOwed > 0 && (
         <button className="btn small soft" onClick={() => setPayAmount(String(walletOwed))}>
           سدد المستحق كامل ({money(walletOwed)})
+        </button>
+      )}
+      {!isCourier && state.driver.debt > 0 && (
+        <button className="btn small soft" onClick={() => setPayAmount(String(state.driver.debt))}>
+          سدد العمولة كاملة ({money(state.driver.debt)})
         </button>
       )}
       <PhotoPicker onFail={showNotice} onPick={setPayShot} label="اختار صورة التحويل" />
@@ -8108,7 +8406,9 @@ export default function App() {
             <div className="muted">{fmtDate(walletRideTime(e.ride))} {fmtTime(walletRideTime(e.ride))}</div>
             <div className="muted">من: {e.ride.pickup.label} — إلى: {e.ride.destination.label}</div>
             {e.ride.status === 'completed'
-              ? <div className="muted">المستحق للإدارة: {money(e.ride.fare)}</div>
+              ? (isCourier
+                ? <div className="muted">المستحق للإدارة: {money(e.ride.fare)}</div>
+                : <div className="muted">عمولة الإدارة (10%): {money(commissionFor(e.ride.fare ?? 0, walletRate))} — مكسبك: {money((e.ride.fare ?? 0) - commissionFor(e.ride.fare ?? 0, walletRate))}</div>)
               : <div className="muted">{e.ride.cancelledBy === 'passenger' ? 'العميل' : 'أنت'} لغيتها{e.ride.cancelReason ? ` — السبب: ${e.ride.cancelReason}` : ''}</div>}
           </div>
         </div>
@@ -8257,9 +8557,9 @@ export default function App() {
     driversOnline: state.drivers.filter((d) => d.online).length,
     driversTuktuk: state.drivers.filter((d) => (d.vehicleType || 'tuk-tuk') === 'tuk-tuk').length,
     driversMotorcycle: state.drivers.filter((d) => d.vehicleType === 'motorcycle').length,
-    driversModeOrders: state.drivers.filter((d) => (d.workMode || 'both') === 'orders').length,
-    driversModeRides: state.drivers.filter((d) => (d.workMode || 'both') === 'rides').length,
-    driversModeBoth: state.drivers.filter((d) => (d.workMode || 'both') === 'both').length,
+    // (v69) الكباتن حسب الدور — مناديب توصيل وكباتن مشاوير.
+    driversCouriers: state.drivers.filter((d) => driverRoleOf(d) === 'courier').length,
+    driversRiders: state.drivers.filter((d) => driverRoleOf(d) === 'rider').length,
     driversDebt: state.drivers.reduce((s, d) => s + (d.debt || 0), 0),
     driversPaid: state.drivers.reduce((s, d) => s + (d.totalPaid || 0), 0),
     topDrivers: dashTopDrivers,
@@ -8666,7 +8966,7 @@ export default function App() {
   }
 
   /** موظف الدعم يغيّر حالة مشوار — نفس ترتيب الحالات اللي الكابتن بيمشي
-   *  عليه، بس من غير حارس «الكابتن بتاع الرحلة». العمولة 5% بتتسجل على
+   *  عليه، بس من غير حارس «الكابتن بتاع الرحلة». عمولة 10% بتتسجل على
    *  ملف كابتن الرحلة نفسه (مش موظف الدعم) لما تتكتمل. */
   function supportSetRideStatus(orderNo: string, status: Ride['status']) {
     const ride = state.rides.find((r) => r.orderNo === orderNo)
@@ -8711,6 +9011,12 @@ export default function App() {
   async function transferOrderToCaptain(o: RestaurantOrder, d: DriverProfile, isBreakdown = false) {
     if (!o.driverCode) {
       showNotice('الطلب مش مسند لكابتن أصلاً.')
+      return
+    }
+    // (v69) تحويل أوردر مطعم للمناديب بس — كابتن المشاوير مبياخدش
+    // أوردرات مطاعم أصلاً.
+    if (driverRoleOf(d) !== 'courier') {
+      showNotice('الطلبات دي للمناديب بس — كابتن المشاوير مبياخدش أوردرات مطاعم.')
       return
     }
     if (isBreakdown && o.status === 'picked_up' && o.breakdown?.status === 'reported') {
@@ -9274,7 +9580,8 @@ export default function App() {
     const o = state.restaurantOrders.find((x) => x.id === item.id)
     if (!o) return <p className="muted">الطلب ده مش موجود دلوقتي.</p>
     const rest = state.restaurants.find((x) => x.id === o.restaurantId) ?? null
-    const onlineCaptains = state.drivers.filter((d) => d.online && d.code !== o.driverCode)
+    // (v69) التحويل لمناديب توصيل بس — والواصلين بس (المختفي ميتسندلوش).
+    const onlineCaptains = state.drivers.filter((d) => d.online && d.code !== o.driverCode && driverRoleOf(d) === 'courier' && isDriverReachable(d, nowTick))
     // (v68) التحويل بعد الاستلام ممنوع عموماً — ما عدا تحويل العطل:
     // طلب مستلم ومعاه بلاغ عطل بيتعرض زرار التحويل عشان يروح لمندوب تاني.
     const canTransfer = !!o.driverCode && (['new', 'confirmed', 'preparing', 'ready'].includes(o.status) || (o.status === 'picked_up' && o.breakdown?.status === 'reported'))
@@ -9424,6 +9731,18 @@ export default function App() {
       setMonitorAssignOrderId(null)
       return
     }
+    // (v69) الإسناد اليدوي للمناديب بس — والواصلين بس (المختفي
+    // ميتسندلوش لحد ما يرجع).
+    if (driverRoleOf(d) !== 'courier') {
+      showNotice('الطلبات دي للمناديب بس — كابتن المشاوير مبياخدش أوردرات مطاعم.')
+      setMonitorAssignOrderId(null)
+      return
+    }
+    if (!isDriverReachable(d, nowTick)) {
+      showNotice(`الكابتن ${d.name} مختفي دلوقتي (مفيش اتصال) — ميتسندلوش لحد ما يرجع 📵`)
+      setMonitorAssignOrderId(null)
+      return
+    }
     const res = await claimRestaurantOrderTx(o.id, d.code, d.name, d.phone)
     setMonitorAssignOrderId(null)
     if (!res.ok) {
@@ -9431,6 +9750,40 @@ export default function App() {
       return
     }
     showNotice(`الطلب اتسند للكابتن ${d.name} ✅`)
+  }
+
+  /** (v69) فتح شفت مندوب من المتابعة/الإدارة — بيفتح حتى لو مالوش
+   *  شفت مسند (أونلاين + onlineSince). بوابة معاد الشفت مبتتطبقش
+   *  هنا (الأدمن/المشرف بيقرر). */
+  async function openDriverShift(d: DriverProfile) {
+    if (driverRoleOf(d) !== 'courier') return
+    if (d.online) return
+    await saveDoc('drivers', d.code, { online: true, onlineSince: Date.now(), shiftCloseRequested: null })
+    showNotice(`شفت ${d.name} اتفتحت ✅`)
+  }
+
+  /** (v69) قفل شفت مندوب من المتابعة/الإدارة — لو معاه أوردر/مشوار
+   *  نشط أو إرجاع معلّق، القفل بيتأجل (shiftCloseRequested) لحد ما
+   *  يسلّم، ومحرك المراقبة بينفذه لوحده. لو مفيش شغل نشط بيتقفل
+   *  فوراً. الضغطة التانية بتلغي طلب القفل المؤجل. */
+  async function requestDriverShiftClose(d: DriverProfile) {
+    if (driverRoleOf(d) !== 'courier') return
+    if (!d.online) return
+    if (d.shiftCloseRequested != null) {
+      await saveDoc('drivers', d.code, { shiftCloseRequested: null })
+      showNotice('طلب قفل الشفت اتلغى — الشفت هتفضل مفتوحة.')
+      return
+    }
+    const hasActive = state.restaurantOrders.some((o) => o.driverCode === d.code && [...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(o.status))
+      || state.rides.some((r) => r.driverCode === d.code && ['matched', 'driver_arrived', 'on_trip'].includes(r.status))
+      || state.restaurantOrders.some((o) => o.driverCode === d.code && o.returnRequired === true && !o.returnedAt)
+    if (hasActive) {
+      await saveDoc('drivers', d.code, { shiftCloseRequested: Date.now() })
+      showNotice('معاه أوردر نشط — الشفت هتتقفل لوحدها أول ما يسلّم ⏳')
+      return
+    }
+    await saveDoc('drivers', d.code, { online: false, onlineSince: null })
+    showNotice(`شفت ${d.name} اتقفلت 🔒`)
   }
 
   /** (v68) مدة منقضية بالعربي — «5 دقايق»، «ساعة و10 دقايق»، «3 ساعات». */
@@ -9760,11 +10113,12 @@ export default function App() {
   // نفس المحتوى بيظهر للمشرف في شاشته الخاصة، وللأدمن في تبويب
   // «👁️ المتابعة» (تبويب تامن) — الإعدادات والمرتبات مش هنا أصلاً.
   const MONITOR_STAGE_LABELS: Record<string, string> = { new: 'جديد', confirmed: 'اتأكد', preparing: 'بيتجهز', ready: 'جاهز للتوصيل', picked_up: 'اتستلم — في الطريق' }
-  const MONITOR_STATUS: Record<'late' | 'busy' | 'idle' | 'offline', { label: string; color: string; emoji: string }> = {
+  const MONITOR_STATUS: Record<'late' | 'busy' | 'idle' | 'offline' | 'vanished', { label: string; color: string; emoji: string }> = {
     late: { label: 'متأخر ⚠️', color: '#dc2626', emoji: '🔴' },
     busy: { label: 'شغال بأوردر', color: '#16a34a', emoji: '🟢' },
     idle: { label: 'فاضي', color: '#d97706', emoji: '🟡' },
     offline: { label: 'أوفلاين', color: '#64748b', emoji: '⚪' },
+    vanished: { label: 'مختفي 📵', color: '#7c3aed', emoji: '📵' },
   }
   const monitorContent = (() => {
     const hours: ShiftHours = { shift1Start: state.admin.shift1Start ?? 12, shift1End: state.admin.shift1End ?? 24, shift2Start: state.admin.shift2Start ?? 15, shift2End: state.admin.shift2End ?? 3 }
@@ -9772,18 +10126,23 @@ export default function App() {
       state.restaurantOrders.find((o) => o.driverCode === d.code && [...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(o.status)) ?? null
     const activeRideFor = (d: DriverProfile): Ride | null =>
       state.rides.find((r) => r.driverCode === d.code && ['matched', 'driver_arrived', 'on_trip'].includes(r.status)) ?? null
-    const statusOf = (d: DriverProfile): 'late' | 'busy' | 'idle' | 'offline' => {
+    const statusOf = (d: DriverProfile): 'late' | 'busy' | 'idle' | 'offline' | 'vanished' => {
       const o = activeOrderFor(d)
       if (o && o.late) return 'late'
       if (o || activeRideFor(d)) return 'busy'
+      // (v69) أونلاين بس مفيش نبضة من 10 دقايق = مختفي.
+      if (d.online && isDriverVanished(d, nowTick)) return 'vanished'
       if (d.online) return 'idle'
       return 'offline'
     }
     const waitingOrders = state.restaurantOrders
       .filter((o) => CLAIMABLE_RESTAURANT_STATUSES.includes(o.status) && !o.driverCode)
       .sort((a, b) => a.createdAt - b.createdAt)
-    const idleCouriers = state.drivers.filter((d) => d.online && !activeOrderFor(d) && !activeRideFor(d))
-    const assignableCouriers = idleCouriers.filter((d) => (d.workMode || 'both') !== 'rides')
+    // (v69) الفاضيين واللي ينفع يتسند لهم = مناديب توصيل بس (كابتن
+    // المشاوير مبياخدش أوردرات مطاعم)، والمختفي (مفيش نبضة 10 دقايق)
+    // ميتسندلوش لحد ما يرجع.
+    const idleCouriers = state.drivers.filter((d) => driverRoleOf(d) === 'courier' && d.online && !activeOrderFor(d) && !activeRideFor(d))
+    const assignableCouriers = idleCouriers.filter((d) => isDriverReachable(d, nowTick))
     const markers = state.drivers
       .filter((d) => d.currentLat != null && d.currentLng != null)
       .map((d) => {
@@ -9803,15 +10162,17 @@ export default function App() {
     const resolvedAlerts = state.monitoringAlerts.filter((a) => a.resolved).sort((a, b) => b.createdAt - a.createdAt).slice(0, 10)
     const recentReports = [...state.shiftReports].sort((a, b) => b.createdAt - a.createdAt).slice(0, 10)
     const monthKey = monthKeyOf(nowTick)
-    const monthSummary = new Map<string, { name: string; orders: number; rides: number; late: number; idleMins: number; km: number }>()
+    const monthSummary = new Map<string, { name: string; orders: number; rides: number; late: number; idleMins: number; km: number; absent: number; offMins: number }>()
     for (const r of state.shiftReports) {
       if (!r.date.startsWith(monthKey.slice(0, 7))) continue
-      const cur = monthSummary.get(r.driverCode) ?? { name: r.driverName, orders: 0, rides: 0, late: 0, idleMins: 0, km: 0 }
+      const cur = monthSummary.get(r.driverCode) ?? { name: r.driverName, orders: 0, rides: 0, late: 0, idleMins: 0, km: 0, absent: 0, offMins: 0 }
       cur.orders += r.ordersDelivered
       cur.rides += r.ridesCompleted
       cur.late += r.lateCount
       cur.idleMins += r.idleMinutes
       cur.km += r.distanceKm
+      cur.absent += r.absent ? 1 : 0
+      cur.offMins += r.offlineMinutes ?? 0
       monthSummary.set(r.driverCode, cur)
     }
     const assignOrder = state.restaurantOrders.find((o) => o.id === monitorAssignOrderId) ?? null
@@ -9821,7 +10182,7 @@ export default function App() {
       <div>
         <h3><span className="icon-chip sm">👁️</span>المتابعة — المناديب دلوقتي</h3>
         <p className="muted">
-          🟢 شغال بأوردر • 🟡 فاضي • 🔴 متأخر • ⚪ أوفلاين — أوردرات مستنية: <b>{waitingOrders.length}</b> • فاضيين: <b>{idleCouriers.length}</b> • تنبيهات مفتوحة: <b>{unresolvedAlerts.length}</b>
+          🟢 شغال بأوردر • 🟡 فاضي • 🔴 متأخر • ⚪ أوفلاين • 📵 مختفي — أوردرات مستنية: <b>{waitingOrders.length}</b> • فاضيين: <b>{idleCouriers.length}</b> • تنبيهات مفتوحة: <b>{unresolvedAlerts.length}</b>
         </p>
         <MapView height={300} pickup={null} destination={null} driver={null} pickMode="view" onPick={() => {}} driverMarkers={markers} />
         <h3><span className="icon-chip sm">⏳</span>أوردرات مستنية كابتن ({waitingOrders.length})</h3>
@@ -9870,7 +10231,7 @@ export default function App() {
             <div key={d.code} className="ride">
               {avatar(d.photoUrl, d.name)} <b>{displayDriverName(d)}</b> {MONITOR_STATUS[st].emoji} {MONITOR_STATUS[st].label}
               <br /><a className="phone-chip" href={`tel:${d.phone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {d.phone}</a>
-              <br />الشفت: {SHIFT_LABELS[d.shift ?? 'none']}{remaining != null ? ` — فاضل فيه ${remaining} دقيقة` : ''} — متاح من {d.onlineSince ? fmtTime(d.onlineSince) : '—'}
+              <br />{driverRoleOf(d) === 'courier' ? <>الشفت: {SHIFT_LABELS[d.shift ?? 'none']}{remaining != null ? ` — فاضل فيه ${remaining} دقيقة` : ''}</> : <>الدور: {DRIVER_ROLE_LABELS.rider} — بيفتح ويقفل براحته</>} — متاح من {d.onlineSince ? fmtTime(d.onlineSince) : '—'}
               {o ? (
                 <>
                   <br />📦 الأوردر: <b>#{displayNoFor(o.orderNo, o.id)}</b> — {o.restaurantName} — العميل: {o.customerPhone} — {MONITOR_STAGE_LABELS[o.status] ?? o.status}{o.late ? ' ⚠️ متأخر' : ''}
@@ -9886,12 +10247,22 @@ export default function App() {
                 {o && (
                   <button className="btn small" onClick={() => setMonitorTransferOrderId(monitorTransferOrderId === o.id ? null : o.id)}>🔄 حوّل الأوردر</button>
                 )}
+                {/* (v69) فتح/قفل الشفت للمناديب بس — المندوب نفسه مبيقدرش
+                    يقفلها؛ الأدمن/المشرف بيفتحها أو يقفلها من هنا. */}
+                {driverRoleOf(d) === 'courier' && !d.online && (
+                  <button className="btn small" onClick={() => void openDriverShift(d)}>▶️ افتح الشفت</button>
+                )}
+                {driverRoleOf(d) === 'courier' && d.online && (
+                  <button className="btn small" onClick={() => void requestDriverShiftClose(d)}>{d.shiftCloseRequested != null ? '⏳ قفل الشفت مطلوب — إلغاء الطلب' : '🔒 اقفل الشفت'}</button>
+                )}
               </div>
               {transferOrder && o && transferOrder.id === o.id && (
                 <div className="box" style={{ marginTop: 8 }}>
                   <b>حوّل الأوردر لمين؟</b>
-                  {state.drivers.filter((x) => x.code !== d.code && x.online).length === 0 && <p>مفيش مندوب تاني متاح دلوقتي.</p>}
-                  {state.drivers.filter((x) => x.code !== d.code && x.online).map((x) => (
+                  {/* (v69) التحويل لمناديب توصيل بس — والواصلين بس
+                      (المختفي ميتسندلوش). */}
+                  {state.drivers.filter((x) => x.code !== d.code && driverRoleOf(x) === 'courier' && isDriverReachable(x, nowTick)).length === 0 && <p>مفيش مندوب تاني متاح دلوقتي.</p>}
+                  {state.drivers.filter((x) => x.code !== d.code && driverRoleOf(x) === 'courier' && isDriverReachable(x, nowTick)).map((x) => (
                     <div key={x.code} className="row" style={{ alignItems: 'center', marginTop: 6 }}>
                       {avatar(x.photoUrl, x.name)} <b>{displayDriverName(x)}</b>
                       <button className="btn small" onClick={() => void (async () => { await transferOrderToCaptain(o, x, o.breakdown?.status === 'reported'); setMonitorTransferOrderId(null) })()}>حوّل له 🔄</button>
@@ -9929,14 +10300,14 @@ export default function App() {
         {recentReports.map((rep) => (
           <div key={rep.id} className="ride">
             <b>{rep.driverName}</b> — {rep.date} — {SHIFT_LABELS[rep.shift]}
-            <br />📦 أوردرات: {rep.ordersDelivered} • 🚗 مشاوير: {rep.ridesCompleted} • ⏱️ متوسط الأوردر: {rep.avgMinutesPerOrder} دقيقة • 😴 خمول: {rep.idleMinutes} دقيقة • ⚠️ متأخر: {rep.lateCount} • 🛣️ مسافة: {rep.distanceKm} كم • 📵 أوفلاين: {rep.offlineCount} مرة
+            <br />📦 أوردرات: {rep.ordersDelivered} • 🚗 مشاوير: {rep.ridesCompleted} • ⏱️ متوسط الأوردر: {rep.avgMinutesPerOrder} دقيقة • 😴 خمول: {rep.idleMinutes} دقيقة • ⚠️ متأخر: {rep.lateCount} • 🛣️ مسافة: {rep.distanceKm} كم • 📵 أوفلاين: {rep.offlineCount} مرة • ⏰ تأخر: {rep.lateMinutes ?? 0} دقيقة • 🚫 غايب: {rep.absent ? 'أيوه' : 'لأ'} • 📵 انقطاع نت: {rep.offlineMinutes ?? 0} دقيقة
           </div>
         ))}
         <h3><span className="icon-chip sm">🗓️</span>ملخص الشهر الحالي ({monthLabelAr(monthKey)})</h3>
         {monthSummary.size === 0 && <p>لسه مفيش تقارير للشهر ده.</p>}
         {[...monthSummary.entries()].map(([code, s]) => (
           <div key={code} className="ride">
-            <b>{s.name}</b> — 📦 {s.orders} أوردر • 🚗 {s.rides} مشوار • ⚠️ {s.late} متأخر • 😴 {s.idleMins} دقيقة خمول • 🛣️ {s.km} كم
+            <b>{s.name}</b> — 📦 {s.orders} أوردر • 🚗 {s.rides} مشوار • ⚠️ {s.late} متأخر • 😴 {s.idleMins} دقيقة خمول • 🛣️ {s.km} كم • 🚫 غايب: {s.absent} شفت • 📵 انقطاع نت: {s.offMins} دقيقة
           </div>
         ))}
         {monitorChatPhone && (
@@ -10043,7 +10414,7 @@ export default function App() {
         <div className="kh-stat"><div className="lbl">اتوصلت ✅</div><div className="val green">{adminStats.ordersDelivered}</div></div>
         <div className="kh-stat"><div className="lbl">ملغاة</div><div className="val red">{adminStats.ordersCancelled}</div></div>
         <div className="kh-stat"><div className="lbl">إجمالي تمن الأكل</div><div className="val green">{money(adminStats.ordersFoodTotal)}</div></div>
-        <div className="kh-stat"><div className="lbl">أجرة التوصيل (مكسب الكباتن)</div><div className="val">{money(adminStats.ordersDeliveryFees)}</div></div>
+        <div className="kh-stat"><div className="lbl">رسوم التوصيل (للإدارة)</div><div className="val">{money(adminStats.ordersDeliveryFees)}</div></div>
         <div className="kh-stat"><div className="lbl">عمولة المطاعم (اللي اتوصلت بس — {statsPeriodLabel})</div><div className="val purple">{money(adminStats.ordersCommission)}</div></div>
         <div className="kh-stat"><div className="lbl">متوسط قيمة الأوردر</div><div className="val">{money(adminStats.ordersAvg)}</div></div>
         <div className="kh-stat"><div className="lbl">تحويلات الكباتن</div><div className="val">{adminStats.transfersCount}</div></div>
@@ -10074,9 +10445,8 @@ export default function App() {
         <div className="kh-stat"><div className="lbl">متاحين دلوقتي 🟢</div><div className="val green">{adminStats.driversOnline}</div></div>
         <div className="kh-stat"><div className="lbl">توكتوك 🛺</div><div className="val">{adminStats.driversTuktuk}</div></div>
         <div className="kh-stat"><div className="lbl">موتوسيكل 🏍️</div><div className="val">{adminStats.driversMotorcycle}</div></div>
-        <div className="kh-stat"><div className="lbl">شغالين أوردرات بس</div><div className="val">{adminStats.driversModeOrders}</div></div>
-        <div className="kh-stat"><div className="lbl">شغالين مشاوير بس</div><div className="val">{adminStats.driversModeRides}</div></div>
-        <div className="kh-stat"><div className="lbl">شغالين الاتنين</div><div className="val">{adminStats.driversModeBoth}</div></div>
+        <div className="kh-stat"><div className="lbl">مناديب توصيل</div><div className="val">{adminStats.driversCouriers}</div></div>
+        <div className="kh-stat"><div className="lbl">كباتن مشاوير</div><div className="val">{adminStats.driversRiders}</div></div>
         <div className="kh-stat"><div className="lbl">إجمالي مديونية محافظ الكباتن</div><div className="val red">{money(adminStats.driversDebt)}</div></div>
         <div className="kh-stat"><div className="lbl">إجمالي ما سدّدوه</div><div className="val green">{money(adminStats.driversPaid)}</div></div>
       </div>
@@ -10455,24 +10825,36 @@ export default function App() {
       {adminUserTab === 'drivers' && adminDriverUsers.map((d) => (
         <div key={d.code} className="ride">
           {avatar(d.photoUrl, d.name)} <b>{displayDriverName(d)}</b> ({d.code}) — <a className="phone-chip" href={`tel:${d.phone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {d.phone}</a>
-          <br />★ {d.ratingAvg} ({d.ratingCount} تقييم) — {d.plate} {d.model} {d.color} — {VEHICLE_LABELS[d.vehicleType || 'tuk-tuk']} — {WORK_MODE_LABELS[d.workMode || 'both']}
+          <br />★ {d.ratingAvg} ({d.ratingCount} تقييم) — {d.plate} {d.model} {d.color} — {VEHICLE_LABELS[d.vehicleType || 'tuk-tuk']} — {DRIVER_ROLE_LABELS[driverRoleOf(d)]}
           <br />مديونية: {money(d.debt)} — رصيد: {money(d.balance)} — إجمالي المسدد: {money(d.totalPaid)}
-          <br />💰 المستحق للإدارة: <b>{money(d.owedToAdmin ?? 0)}</b> — المرتب الشهري: {money(d.monthlySalary ?? state.admin.defaultMonthlySalary ?? 8000)} — الشفت: {SHIFT_LABELS[d.shift ?? 'none']}{d.online ? ` — 🟢 متاح${d.onlineSince ? ` من ${fmtTime(d.onlineSince)}` : ''}` : ' — ⏸️ متوقف'}
+          {driverRoleOf(d) === 'courier' ? (
+            <><br />💰 المستحق للإدارة: <b>{money(d.owedToAdmin ?? 0)}</b> — المرتب الشهري: {money(d.monthlySalary ?? state.admin.defaultMonthlySalary ?? 8000)} — الشفت: {SHIFT_LABELS[d.shift ?? 'none']}{d.online ? ` — 🟢 متاح${d.onlineSince ? ` من ${fmtTime(d.onlineSince)}` : ''}` : ' — ⏸️ متوقف'}</>
+          ) : (
+            <><br />💰 عمولة مستحقة: <b>{money(d.debt ?? 0)}</b> — عمولة 10% من الأجرة — مفيش شفتات (بيفتح ويقفل براحته){d.online ? ` — 🟢 متاح${d.onlineSince ? ` من ${fmtTime(d.onlineSince)}` : ''}` : ' — ⏸️ متوقف'}{(d.owedToAdmin ?? 0) > 0 ? ` — المستحق للإدارة: ${money(d.owedToAdmin ?? 0)}` : ''}</>
+          )}
           <div className="row" style={{ marginTop: 6, alignItems: 'center' }}>
-            <label className="muted">الشفت:</label>
-            <select value={d.shift ?? 'none'} disabled={adminDriverBusy === d.code} onChange={(e) => void (async () => { const next = e.target.value as ShiftId; setAdminDriverBusy(d.code); try { await saveDoc('drivers', d.code, { shift: next }); showNotice(`شفت ${displayDriverName(d)} بقى ${SHIFT_LABELS[next]} ✅`) } finally { setAdminDriverBusy(null) } })()}>
-              <option value="none">من غير شفت</option>
-              <option value="shift1">{SHIFT_LABELS.shift1}</option>
-              <option value="shift2">{SHIFT_LABELS.shift2}</option>
+            <label className="muted">الدور:</label>
+            <select value={driverRoleOf(d)} disabled={adminDriverBusy === d.code} onChange={(e) => void (async () => { const next = e.target.value as DriverRole; setAdminDriverBusy(d.code); try { await saveDoc('drivers', d.code, next === 'rider' ? { role: next, shift: 'none', shiftCloseRequested: null } : { role: next }); showNotice(`دور ${displayDriverName(d)} بقى ${DRIVER_ROLE_LABELS[next]} ✅`) } finally { setAdminDriverBusy(null) } })()}>
+              <option value="courier">{DRIVER_ROLE_LABELS.courier}</option>
+              <option value="rider">{DRIVER_ROLE_LABELS.rider}</option>
             </select>
-            <label className="muted">المرتب:</label>
-            <input inputMode="numeric" style={{ width: 90 }} defaultValue={String(d.monthlySalary ?? state.admin.defaultMonthlySalary ?? 8000)} onBlur={(e) => void (async () => { const v = parseInt(e.target.value.replace(/[^0-9]/g, ''), 10); if (!Number.isFinite(v) || v <= 0) return; if (v === (d.monthlySalary ?? state.admin.defaultMonthlySalary ?? 8000)) return; setAdminDriverBusy(d.code); try { await saveDoc('drivers', d.code, { monthlySalary: v }); showNotice(`مرتب ${displayDriverName(d)} بقى ${money(v)} ✅`) } finally { setAdminDriverBusy(null) } })()} />
+            {driverRoleOf(d) === 'courier' && (<>
+              <label className="muted">الشفت:</label>
+              <select value={d.shift ?? 'none'} disabled={adminDriverBusy === d.code} onChange={(e) => void (async () => { const next = e.target.value as ShiftId; setAdminDriverBusy(d.code); try { await saveDoc('drivers', d.code, { shift: next }); showNotice(`شفت ${displayDriverName(d)} بقى ${SHIFT_LABELS[next]} ✅`) } finally { setAdminDriverBusy(null) } })()}>
+                <option value="none">من غير شفت</option>
+                <option value="shift1">{SHIFT_LABELS.shift1}</option>
+                <option value="shift2">{SHIFT_LABELS.shift2}</option>
+              </select>
+              <label className="muted">المرتب:</label>
+              <input inputMode="numeric" style={{ width: 90 }} defaultValue={String(d.monthlySalary ?? state.admin.defaultMonthlySalary ?? 8000)} onBlur={(e) => void (async () => { const v = parseInt(e.target.value.replace(/[^0-9]/g, ''), 10); if (!Number.isFinite(v) || v <= 0) return; if (v === (d.monthlySalary ?? state.admin.defaultMonthlySalary ?? 8000)) return; setAdminDriverBusy(d.code); try { await saveDoc('drivers', d.code, { monthlySalary: v }); showNotice(`مرتب ${displayDriverName(d)} بقى ${money(v)} ✅`) } finally { setAdminDriverBusy(null) } })()} />
+            </>)}
+            {driverRoleOf(d) === 'rider' && <span className="muted">عمولة 10% من الأجرة — مفيش مرتب ولا شفتات</span>}
             {(d.owedToAdmin ?? 0) > 0 && <button className="btn small" disabled={adminDriverBusy === d.code} onClick={() => void settleDriverOwed(d)}>✅ سلّم {money(d.owedToAdmin ?? 0)} — صفّر المستحق</button>}
           </div>
           <br />البطاقة: {idCardStatusLabel(d.idCardStatus)} — سجّل: {d.createdAt ? fmtTime(d.createdAt) : 'قبل v30 — التاريخ مش معروف'}
           {d.lastRegisterIp ? <><br />🌐 آخر IP اتسجّل منه: {d.lastRegisterIp}{ipShareCount(d.lastRegisterIp) > 1 ? ` — ${ipShareCount(d.lastRegisterIp)} حسابات بنفس الـ IP` : ''}</> : null}
           <br /><button className="btn small" disabled={adminDriverBusy === d.code} onClick={() => void (async () => { if (adminDriverBusy) return; const ok = await askConfirm({ title: 'تصفّر التقييم والمحفظة؟', message: `تصفّر التقييم والمحفظة للسواق ${displayDriverName(d)} (${d.code})؟ الصورة والبطاقة وبياناته هيفضلوا زي ما هم.`, confirmLabel: 'صفّرها', danger: true }); if (!ok) return; setAdminDriverBusy(d.code); try { await saveDoc('drivers', d.code, { ratingAvg: 0, ratingCount: 0, debt: 0, balance: 0, totalPaid: 0 }); showNotice('التقييم والمحفظة اتصفّروا ✅') } finally { setAdminDriverBusy(null) } })()}>{adminDriverBusy === d.code ? 'بيتصفّر…' : 'تصفير التقييم والمحفظة'}</button>
-          <button className="btn small" disabled={adminDriverBusy === d.code} onClick={() => void (async () => { if (adminDriverBusy) return; const next: VehicleType = (d.vehicleType || 'tuk-tuk') === 'tuk-tuk' ? 'motorcycle' : 'tuk-tuk'; const ok = await askConfirm({ title: 'تغيّر المركبة؟', message: `تغيّر مركبة السواق ${displayDriverName(d)} (${d.code}) إلى ${VEHICLE_LABELS[next]}؟`, confirmLabel: 'غيّرها' }); if (!ok) return; setAdminDriverBusy(d.code); try { await saveDoc('drivers', d.code, { vehicleType: next }); showNotice(`مركبة السواق بقت ${VEHICLE_LABELS[next]} ✅`) } finally { setAdminDriverBusy(null) } })()}>{adminDriverBusy === d.code ? 'بيتغيّر…' : `🔄 غيّر المركبة إلى ${VEHICLE_LABELS[(d.vehicleType || 'tuk-tuk') === 'tuk-tuk' ? 'motorcycle' : 'tuk-tuk']}`}</button>
+          <button className="btn small" disabled={adminDriverBusy === d.code} onClick={() => void (async () => { if (adminDriverBusy) return; const next: VehicleType = (d.vehicleType || 'tuk-tuk') === 'tuk-tuk' ? 'motorcycle' : 'tuk-tuk'; const roleChange = driverRoleOf(d) === 'courier' && next === 'tuk-tuk'; const ok = await askConfirm({ title: 'تغيّر المركبة؟', message: `تغيّر مركبة السواق ${displayDriverName(d)} (${d.code}) إلى ${VEHICLE_LABELS[next]}؟${roleChange ? ' التوكتوك مشاوير بس — دوره هيتغيّر لكابتن مشاوير والشفت هتتشال.' : ''}`, confirmLabel: 'غيّرها' }); if (!ok) return; setAdminDriverBusy(d.code); try { await saveDoc('drivers', d.code, roleChange ? { vehicleType: next, role: 'rider', shift: 'none', shiftCloseRequested: null } : { vehicleType: next }); showNotice(`مركبة السواق بقت ${VEHICLE_LABELS[next]} ✅`) } finally { setAdminDriverBusy(null) } })()}>{adminDriverBusy === d.code ? 'بيتغيّر…' : `🔄 غيّر المركبة إلى ${VEHICLE_LABELS[(d.vehicleType || 'tuk-tuk') === 'tuk-tuk' ? 'motorcycle' : 'tuk-tuk']}`}</button>
           {d.idCardUrl && <img src={d.idCardUrl} alt="بطاقة السواق — اضغط للتكبير" className="shot" onClick={() => setLightbox(d.idCardUrl)} />}
         </div>
       ))}
@@ -10743,37 +11125,10 @@ export default function App() {
       <p className="lightbox-hint">اضغط برّه الصورة للخروج</p>
     </div>
   ) : null
-  /** (v19) قايمة اختيار وضع الشغل — 3 اختيارات كبيرة؛ الاختيار وهو
-   *  أوفلاين بيكمّل بتشغيل الـ GPS والاتصال بالوضع ده، والاختيار وهو
-   *  أونلاين بيغيّر الوضع فوراً من غير GPS. */
-  const workModePickerModal = workModePickerOpen ? (
-    <div className="kh-sheet-overlay" onClick={() => setWorkModePickerOpen(false)}>
-      <div className="kh-sheet" onClick={(e) => e.stopPropagation()}>
-        <div className="kh-sheet-head">
-          <h3>هتشتغل إيه النهاردة؟</h3>
-          <p>اختار وضع الشغل — تقدر تغيّره في أي وقت من «تغيير»</p>
-          <button type="button" className="kh-sheet-close" onClick={() => setWorkModePickerOpen(false)} aria-label="إغلاق">✕</button>
-        </div>
-        <div className="kh-sheet-body">
-          <button type="button" className="kh-menu-item" style={{ width: '100%', textAlign: 'right', cursor: 'pointer', fontFamily: 'inherit' }} onClick={() => void pickWorkMode('rides')}>
-            <span className="ic">{effectiveDriver.vehicleType === 'tuk-tuk' ? '🛺' : '🏍️'}</span>
-            <span className="info"><b>مشاوير ركاب بس</b><small>مشاوير ركاب بس — مفيش أوردرات</small></span>
-          </button>
-          <button type="button" className="kh-menu-item" style={{ width: '100%', textAlign: 'right', cursor: 'pointer', fontFamily: 'inherit' }} onClick={() => void pickWorkMode('orders')}>
-            <span className="ic">📦</span>
-            <span className="info"><b>أوردرات بس (دليفري + مطاعم)</b><small>أوردرات دليفري ومطاعم بس — مفيش مشاوير ركاب</small></span>
-          </button>
-          <button type="button" className="kh-menu-item" style={{ width: '100%', textAlign: 'right', cursor: 'pointer', fontFamily: 'inherit' }} onClick={() => void pickWorkMode('both')}>
-            <span className="ic">🔄</span>
-            <span className="info"><b>الاتنين مع بعض</b><small>مشاوير ركاب + دليفري + مطاعم</small></span>
-          </button>
-        </div>
-      </div>
-    </div>
-  ) : null
   /** (v55) شيت قايمة الكابتن من زرار ☰ على الخريطة — ربط على التنقل
-   *  الموجود بس (ملف/محفظة/دعم/وضع عمل/إدارة)، مفيش شاشات جديدة.
-   *  الإدارة للأدمن بس. */
+   *  الموجود بس (ملف/محفظة/دعم/إدارة)، مفيش شاشات جديدة.
+   *  الإدارة للأدمن بس.
+   *  (v69) قايمة اختيار وضع الشغل اتشالت — الدور نفسه يحدد الشغل. */
   const captainMenuModal = captainMenuOpen ? (
     <div className="kh-sheet-overlay" onClick={() => setCaptainMenuOpen(false)}>
       <div className="kh-sheet" onClick={(e) => e.stopPropagation()}>
@@ -10788,15 +11143,11 @@ export default function App() {
           </button>
           <button type="button" className="kh-menu-item" style={{ width: '100%', textAlign: 'right', cursor: 'pointer', fontFamily: 'inherit' }} onClick={() => { setCaptainMenuOpen(false); setRole('wallet') }}>
             <span className="ic">💰</span>
-            <span className="info"><b>المحفظة</b><small>مكسبك وعمولاتك</small></span>
+            <span className="info"><b>المحفظة</b><small>{isCourier ? 'مرتبك والمستحق عليك' : 'مكسبك وعمولاتك'}</small></span>
           </button>
           <button type="button" className="kh-menu-item" style={{ width: '100%', textAlign: 'right', cursor: 'pointer', fontFamily: 'inherit' }} onClick={() => { setCaptainMenuOpen(false); setRole('support') }}>
             <span className="ic">💬</span>
             <span className="info"><b>الدعم</b><small>كلم الدعم</small></span>
-          </button>
-          <button type="button" className="kh-menu-item" style={{ width: '100%', textAlign: 'right', cursor: 'pointer', fontFamily: 'inherit' }} onClick={() => { setCaptainMenuOpen(false); setWorkModePickerOpen(true) }}>
-            <span className="ic">⚙️</span>
-            <span className="info"><b>وضع العمل</b><small>مشاوير / أوردرات / الاتنين</small></span>
           </button>
           {isAdmin && (
             <button type="button" className="kh-menu-item" style={{ width: '100%', textAlign: 'right', cursor: 'pointer', fontFamily: 'inherit' }} onClick={() => { setCaptainMenuOpen(false); setRole('admin') }}>
@@ -11023,7 +11374,6 @@ export default function App() {
       {inCallModal}
       {orderChatModal}
       {lightboxModal}
-      {workModePickerModal}
       {captainMenuModal}
       {hotZoneInfoModal}
       {updateModal}
