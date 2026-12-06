@@ -1,7 +1,7 @@
 // Node logic test for src/pricing.ts (v37) — run with:
 //   node --experimental-strip-types src/pricing.test.ts   (from the app dir)
 // or: node src/pricing.test.ts  (Node 24 strips types by default)
-import { calcDeliveryFee, calcPromoDiscount, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverTitle, monthKeyOf, monthLabelAr, pickupCodeFor, promoTotalAfterDiscount, restaurantMonthTotals, returnAmountFor } from './pricing.ts'
+import { calcDeliveryFee, calcPromoDiscount, calcRestaurantDeliveryFee, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverTitle, hourInShift, isStageLate, monthKeyOf, monthLabelAr, pickupCodeFor, promoTotalAfterDiscount, restaurantMonthTotals, returnAmountFor, shiftRemainingMinutes, stageAllowedMinutes } from './pricing.ts'
 
 let failures = 0
 function check(name: string, actual: unknown, expected: unknown) {
@@ -14,7 +14,7 @@ function check(name: string, actual: unknown, expected: unknown) {
   }
 }
 
-// (C) delivery fee — 15 + 5/km, partial km rounds up
+// (C) delivery fee — 15 + 5/km, partial km rounds up (v68: الدليفري / طلب خاص بس — أجرة المطاعم بقت شرائح ثابتة)
 check('19km -> km 19, fee 110', calcDeliveryFee(15, 5, 19), { km: 19, fee: 110 })
 check('19km food 25 -> total 135', 25 + calcDeliveryFee(15, 5, 19).fee, 135)
 check('3.2km -> km 4, fee 35', calcDeliveryFee(15, 5, 3.2), { km: 4, fee: 35 })
@@ -23,6 +23,45 @@ check('0km -> fee 15 (base only)', calcDeliveryFee(15, 5, 0), { km: 0, fee: 15 }
 check('0.1km -> km 1, fee 20', calcDeliveryFee(15, 5, 0.1), { km: 1, fee: 20 })
 check('fee clamped to FARE_MAX 500', calcDeliveryFee(15, 5, 200), { km: 200, fee: 500 })
 check('fee clamped to FARE_MIN 5', calcDeliveryFee(1, 0, 0), { km: 0, fee: 5 })
+
+// (v68) تسعيرة توصيل المطاعم الثابتة — حدود الشرائح بالظبط
+check('3km -> fee 20', calcRestaurantDeliveryFee(3), { fee: 20, blocked: false, km: 3 })
+check('5.0km -> fee 20', calcRestaurantDeliveryFee(5.0), { fee: 20, blocked: false, km: 5 })
+check('5.01km -> fee 25', calcRestaurantDeliveryFee(5.01), { fee: 25, blocked: false, km: 6 })
+check('7.0km -> fee 25', calcRestaurantDeliveryFee(7.0), { fee: 25, blocked: false, km: 7 })
+check('7.01km -> fee 30', calcRestaurantDeliveryFee(7.01), { fee: 30, blocked: false, km: 8 })
+check('10.0km -> fee 30', calcRestaurantDeliveryFee(10.0), { fee: 30, blocked: false, km: 10 })
+check('10.01km -> blocked', calcRestaurantDeliveryFee(10.01), { fee: null, blocked: true, km: 11 })
+check('3.2km -> km 4, fee 20', calcRestaurantDeliveryFee(3.2), { fee: 20, blocked: false, km: 4 })
+check('0km -> fee 20', calcRestaurantDeliveryFee(0), { fee: 20, blocked: false, km: 0 })
+check('custom tiers honored', calcRestaurantDeliveryFee(6, { tier1Km: 5, tier1Fee: 20, tier2Km: 7, tier2Fee: 25, maxKm: 10, tier3Fee: 30 }), { fee: 25, blocked: false, km: 6 })
+
+// (v68) الشفتات — الأول 12–24، والتاني 15–3 (بيعدّي نص الليل)
+check('shift1 12:00 in', hourInShift(12, 12, 24), true)
+check('shift1 23:00 in', hourInShift(23, 12, 24), true)
+check('shift1 00:00 out', hourInShift(0, 12, 24), false)
+check('shift1 11:00 out', hourInShift(11, 12, 24), false)
+check('shift2 15:00 in', hourInShift(15, 15, 3), true)
+check('shift2 02:00 in', hourInShift(2, 15, 3), true)
+check('shift2 03:00 out (end exclusive)', hourInShift(3, 15, 3), false)
+check('shift2 14:00 out', hourInShift(14, 15, 3), false)
+check('shift2 23:00 in', hourInShift(23, 15, 3), true)
+// (v68) الدقايق الفاضلة في الشفت — لشاشة المتابعة
+check('shift1 18:00 remaining 360', shiftRemainingMinutes('shift1', { shift1Start: 12, shift1End: 24, shift2Start: 15, shift2End: 3 }, new Date(2026, 11, 6, 18, 0)), 360)
+check('shift1 23:30 remaining 30', shiftRemainingMinutes('shift1', { shift1Start: 12, shift1End: 24, shift2Start: 15, shift2End: 3 }, new Date(2026, 11, 6, 23, 30)), 30)
+check('shift1 10:00 remaining 0 (out)', shiftRemainingMinutes('shift1', { shift1Start: 12, shift1End: 24, shift2Start: 15, shift2End: 3 }, new Date(2026, 11, 6, 10, 0)), 0)
+check('shift2 01:00 remaining 120', shiftRemainingMinutes('shift2', { shift1Start: 12, shift1End: 24, shift2Start: 15, shift2End: 3 }, new Date(2026, 11, 6, 1, 0)), 120)
+check('shift2 16:00 remaining 660', shiftRemainingMinutes('shift2', { shift1Start: 12, shift1End: 24, shift2Start: 15, shift2End: 3 }, new Date(2026, 11, 6, 16, 0)), 660)
+check('shift2 14:00 remaining 0 (out)', shiftRemainingMinutes('shift2', { shift1Start: 12, shift1End: 24, shift2Start: 15, shift2End: 3 }, new Date(2026, 11, 6, 14, 0)), 0)
+
+// (v68) عدادات مراحل الطلب — 15 + 4/كم للحجز→استلام، 10 + 4/كم للاستلام→توصيل
+check('toPickup 0km -> 15 min', stageAllowedMinutes('toPickup', 0), 15)
+check('toPickup 5km -> 35 min', stageAllowedMinutes('toPickup', 5), 35)
+check('toDeliver 0km -> 10 min', stageAllowedMinutes('toDeliver', 0), 10)
+check('toDeliver 2.5km -> 20 min', stageAllowedMinutes('toDeliver', 2.5), 20)
+check('not late before deadline', isStageLate('toPickup', 1000000, 0, 1000000 + 15 * 60 * 1000), false)
+check('late after deadline', isStageLate('toPickup', 1000000, 0, 1000000 + 15 * 60 * 1000 + 1), true)
+check('no start time -> not late', isStageLate('toDeliver', null, 5, Date.now()), false)
 
 // displayNoFor fallbacks (v33/v34)
 check('orderNo 1005 -> 1005', displayNoFor('1005', 'RO-1796395484005'), '1005')

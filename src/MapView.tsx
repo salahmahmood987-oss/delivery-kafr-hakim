@@ -42,6 +42,9 @@ interface MapViewProps {
   driver: MapDriverPoint | null
   /** كباتن تانيين على الخريطة (العميل يشوف الكباتن المتاحين حواليه) */
   drivers?: MapDriverPoint[]
+  /** (v68) علامات مخصصة للمناديب على خريطة المتابعة — HTML جاهز
+   *  (صورة البروفايل أو دايرة ملونة بالأحرف + لون الحالة)؛ label للـ popup. */
+  driverMarkers?: Array<{ lat: number; lng: number; html: string; label: string }>
   /** أي نقطة يتم تحديدها بالضغط على الخريطة */
   pickMode: MapMode
   onPick: (lat: number, lng: number) => void
@@ -336,6 +339,7 @@ export default function MapView({
   destinationKind = 'pin',
   driver,
   drivers = [],
+  driverMarkers = [],
   pickMode,
   onPick,
   height = 300,
@@ -712,7 +716,10 @@ export default function MapView({
     drivers.forEach((d) => {
       add(d.lat, d.lng, vehicleHtml(d.vehicleType), 'center', `الكابتن: ${d.label}`)
     })
-  }, [pickup, destination, pickupKind, destinationKind, driver, drivers, driverHeading, driverAsArrow, driverAsDot])
+    driverMarkers.forEach((m) => {
+      add(m.lat, m.lng, m.html, 'center', m.label)
+    })
+  }, [pickup, destination, pickupKind, destinationKind, driver, drivers, driverMarkers, driverHeading, driverAsArrow, driverAsDot])
 
   /** (v55) المناطق الحمرا — مصدر GeoJSON لوحده (مش مع العلامات) عشان
    *  إعادة رسم العلامات متمسحهاش، والطبقات من غير أي معالج ضغط فمبتمنعش
@@ -776,12 +783,13 @@ export default function MapView({
     if (destination) points.push(destination)
     if (driver) points.push(driver)
     drivers.forEach((d) => points.push(d))
+    driverMarkers.forEach((m) => points.push(m))
     if (route && route.length > 1) {
       route.forEach((p) => points.push(p))
     }
     if (points.length > 1) map.fitBounds(boundsOf(points), { padding: 50, duration: 0 })
     else if (points.length === 1) map.jumpTo({ center: [points[0].lng, points[0].lat], zoom: 15 })
-  }, [pickup, destination, driver, drivers, route, followDriver])
+  }, [pickup, destination, driver, drivers, driverMarkers, route, followDriver])
 
   // (v32) خط سير الملاحة — خط أزرق بيتشال لما الملاحة تقف
   useEffect(() => {

@@ -3,11 +3,14 @@ import type {
   DriverProfile,
   LaunchWaitlistEntry,
   MenuItem,
+  MonitoringAlert,
   PassengerProfile,
   PaymentRequest,
   Restaurant,
   RestaurantOrder,
   Ride,
+  SalaryPayment,
+  ShiftReport,
   SupportChat,
   SupportTicket,
   WaitlistEntry,
@@ -23,6 +26,12 @@ export interface AppState {
   drivers: DriverProfile[]
   /** كل العملاء المسجلين (مزامنة حية من Firestore — للإدارة فقط) */
   passengers: PassengerProfile[]
+  /** (v68) تنبيهات مراقبة المناديب — للأدمن وموظف المتابعة */
+  monitoringAlerts: MonitoringAlert[]
+  /** (v68) تقارير الشفتات — للأدمن وموظف المتابعة */
+  shiftReports: ShiftReport[]
+  /** (v68) سجلات المرتبات الشهرية — للأدمن بس */
+  salaryPayments: SalaryPayment[]
   /** قايمة انتظار التوسع — عملاء من برّه النطاق سابوا أرقامهم (للإدارة فقط) */
   waitlist: WaitlistEntry[]
   /** قايمة انتظار الإطلاق (v44) — عملاء سابوا أرقامهم عشان نبلغهم لما الخدمة تشتغل (للإدارة فقط) */
@@ -83,6 +92,10 @@ export function defaultDriver(): DriverProfile {
     model: '',
     vehicleType: 'tuk-tuk',
     workMode: 'both',
+    // (v68) شفت/مرتب/تسوية — مستندات قديمة من غير الحقول بتاخد الافتراضي
+    shift: 'none',
+    monthlySalary: 8000,
+    owedToAdmin: 0,
     online: false,
     sharingLocation: true,
     ratingAvg: 0,
@@ -107,6 +120,9 @@ export function defaultState(): AppState {
     payments: [],
     drivers: [],
     passengers: [],
+    monitoringAlerts: [],
+    shiftReports: [],
+    salaryPayments: [],
     waitlist: [],
     launchWaitlist: [],
     supportChats: [],
@@ -114,7 +130,7 @@ export function defaultState(): AppState {
     restaurants: [],
     menuItems: [],
     restaurantOrders: [],
-    admin: { walletNumber: '', walletName: '', tuktukBaseFare: 15, motorcycleBaseFare: 20, rideCommissionRate: 0.05, restaurantCommissionRate: 0.1, deliveryFee: 8, deliveryBaseFee: 15, deliveryPerKm: 5, restaurantRadiusKm: 10, suggestedBaseFare: 10, suggestedPerKm: 5 },
+    admin: { walletNumber: '', walletName: '', tuktukBaseFare: 15, motorcycleBaseFare: 20, rideCommissionRate: 0.05, restaurantCommissionRate: 0.1, deliveryFee: 8, deliveryBaseFee: 15, deliveryPerKm: 5, restaurantRadiusKm: 10, suggestedBaseFare: 10, suggestedPerKm: 5, restaurantTier1Km: 5, restaurantTier1Fee: 20, restaurantTier2Km: 7, restaurantTier2Fee: 25, restaurantTierMaxKm: 10, restaurantTier3Fee: 30, shift1Start: 12, shift1End: 24, shift2Start: 15, shift2End: 3, defaultMonthlySalary: 8000 },
     lastOrderNum: 1000,
     lastDriverNum: 1001,
   }
@@ -141,6 +157,9 @@ export function loadState(): AppState {
       payments: [],
       drivers: [],
       passengers: [],
+      monitoringAlerts: [],
+      shiftReports: [],
+      salaryPayments: [],
       waitlist: [],
       launchWaitlist: [],
       supportChats: [],

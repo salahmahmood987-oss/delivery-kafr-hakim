@@ -45,7 +45,7 @@ import { isFirebaseConfigured } from './firebaseConfig'
 import { getFirebaseApp } from './firebaseApp'
 import { preparePhotoForFirestore } from './imageUpload'
 import { cleanAddressLabel, cleanFloorValue, calcPromoDiscount } from './pricing'
-import type { AdminSettings, DriverProfile, LaunchWaitlistEntry, MenuItem, OrderChat, OrderChatMessage, PassengerProfile, PaymentRequest, PromoCode, PromoRedemption, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, SavedAddress, SupportChat, SupportMessage, SupportTicket, VehicleType, WaitlistEntry, WorkMode } from './types'
+import type { AdminSettings, DriverProfile, LaunchWaitlistEntry, MenuItem, MonitoringAlert, OrderChat, OrderChatMessage, PassengerProfile, PaymentRequest, PromoCode, PromoRedemption, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, SalaryPayment, SavedAddress, ShiftId, ShiftReport, SupportChat, SupportMessage, SupportTicket, VehicleType, WaitlistEntry, WorkMode } from './types'
 import { COMMISSION_RATE, RESTAURANT_COMMISSION_RATE } from './types'
 
 export const firebaseEnabled = isFirebaseConfigured
@@ -202,6 +202,18 @@ export async function loadAdminSettings(): Promise<AdminSettings | null> {
     restaurantRadiusKm: num(docData.restaurantRadiusKm, 10),
     suggestedBaseFare: num(docData.suggestedBaseFare, 10),
     suggestedPerKm: num(docData.suggestedPerKm, 5),
+    // (v68) شرائح توصيل المطاعم الثابتة + الشفتات + المرتب الافتراضي
+    restaurantTier1Km: num(docData.restaurantTier1Km, 5),
+    restaurantTier1Fee: num(docData.restaurantTier1Fee, 20),
+    restaurantTier2Km: num(docData.restaurantTier2Km, 7),
+    restaurantTier2Fee: num(docData.restaurantTier2Fee, 25),
+    restaurantTierMaxKm: num(docData.restaurantTierMaxKm, 10),
+    restaurantTier3Fee: num(docData.restaurantTier3Fee, 30),
+    shift1Start: num(docData.shift1Start, 12),
+    shift1End: num(docData.shift1End, 24),
+    shift2Start: num(docData.shift2Start, 15),
+    shift2End: num(docData.shift2End, 3),
+    defaultMonthlySalary: num(docData.defaultMonthlySalary, 8000),
   }
 }
 
@@ -360,7 +372,12 @@ function normalizeDriver(id: string, data: Record<string, unknown>): DriverProfi
     vehicleType: (d.vehicleType ?? 'tuk-tuk') as VehicleType,
     // (v19) وضع الشغل — مستندات قديمة من غير الحقل بتاخد 'both' (كل حاجة)
     workMode: (['rides', 'orders', 'both'].includes(d.workMode as string) ? d.workMode : 'both') as WorkMode,
+    // (v68) شفت/مرتب/تسوية — مستندات قديمة من غير الحقول بتاخد الافتراضي
+    shift: (['shift1', 'shift2', 'none'].includes(d.shift as string) ? d.shift : 'none') as ShiftId,
+    monthlySalary: typeof d.monthlySalary === 'number' && Number.isFinite(d.monthlySalary) ? d.monthlySalary : 8000,
+    owedToAdmin: typeof d.owedToAdmin === 'number' && Number.isFinite(d.owedToAdmin) ? d.owedToAdmin : 0,
     online: d.online ?? false,
+    onlineSince: typeof d.onlineSince === 'number' ? d.onlineSince : null,
     sharingLocation: d.sharingLocation ?? false,
     ratingAvg: d.ratingAvg ?? 0,
     ratingCount: d.ratingCount ?? 0,
@@ -541,7 +558,7 @@ export function subscribeWaitlist(cb: (entries: WaitlistEntry[]) => void): () =>
  */
 export async function approvePaymentTx(
   paymentId: string,
-): Promise<{ ok: boolean; alreadyReviewed?: boolean; debt?: number; balance?: number; totalPaid?: number; remainder?: number }> {
+): Promise<{ ok: boolean; alreadyReviewed?: boolean; debt?: number; balance?: number; totalPaid?: number; remainder?: number; owedToAdmin?: number }> {
   try {
     const db = getDb()
     if (!db) return { ok: false }
@@ -558,14 +575,19 @@ export async function approvePaymentTx(
       const curDebt = Number(dSnap.data()?.debt ?? 0)
       const curPaid = Number(dSnap.data()?.totalPaid ?? 0)
       const curBalance = Number(dSnap.data()?.balance ?? 0)
-      const toDebt = Math.min(amount, curDebt)
-      const remainder = Math.round((amount - toDebt) * 100) / 100
+      // (v68) التحويل بيغطّي الأول اللي على الكابتن للإدارة (فلوس
+      // حصّلها: توصيل + مشاوير)، وبعدين المديونية القديمة، والباقي رصيد.
+      const curOwed = Number(dSnap.data()?.owedToAdmin ?? 0)
+      const toOwed = Math.min(amount, curOwed)
+      const owedToAdmin = Math.round((curOwed - toOwed) * 100) / 100
+      const toDebt = Math.min(amount - toOwed, curDebt)
+      const remainder = Math.round((amount - toOwed - toDebt) * 100) / 100
       const debt = Math.round((curDebt - toDebt) * 100) / 100
       const balance = Math.round((curBalance + remainder) * 100) / 100
       const totalPaid = Math.round((curPaid + amount) * 100) / 100
       tx.update(payRef, { status: 'approved' })
-      tx.set(dRef, { debt, balance, totalPaid }, { merge: true })
-      return { debt, balance, totalPaid, remainder }
+      tx.set(dRef, { debt, balance, totalPaid, owedToAdmin }, { merge: true })
+      return { debt, balance, totalPaid, remainder, owedToAdmin }
     })
     return { ok: true, ...result }
   } catch (e) {
@@ -655,6 +677,108 @@ export async function applyCommissionTx(
     return { ok: true, ...result }
   } catch (e) {
     reportError('العمولة', e)
+    return { ok: false }
+  }
+}
+
+/**
+ * (v68) تسوية الكابتن — فلوس حصّلها من عميل (رسوم توصيل مطعم أو أجرة
+ * مشوار/دليفري) بتتسجل عليه للإدارة في معاملة ذرّية: إنهاء من جهازين
+ * في نفس اللحظة مبيضاعفش المبلغ. بترجع اللي عليه بعد الإضافة.
+ */
+/** (v68) تحويل عطل: طلب مستلم (الأكل مع الكابتن العطلان) بيتنقل لمندوب
+ *  تاني من غير ما يرجع «جاهز» — الحالة بتفضل picked_up، والكابتن
+ *  الجديد بيستلم الأكل من العطلان نفسه (مش من المطعم).
+ *  التسوية (تصحيح صلاح 2026-12-06): العطلان مش بيتحاسب على الأوردر
+ *  خالص — التاني بيدفع له تمن الأكل كاش وهو بيستلم منه، فمفيش أي
+ *  تعديل على owedToAdmin هنا؛ التاني بس هو اللي هيتورد عليه رسوم
+ *  التوصيل لما يسلّم للعميل (زي أي طلب عادي). الطلب بيتسجّل باسم
+ *  التاني (driverCode الجديد) فبيتحسب في تقريره وعدد أوردراته.
+ *  claimedAt بتتختم من جديد — ساعة التاني على الطلب بتبدأ من التحويل. */
+export async function transferBreakdownOrderTx(
+  orderId: string,
+  newDriverCode: string,
+  newDriverName: string,
+  newDriverPhone: string,
+): Promise<{ ok: boolean }> {
+  try {
+    const db = getDb()
+    if (!db) return { ok: false }
+    const ok = await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'restaurantOrders', orderId)
+      const snap = await tx.get(ref)
+      if (!snap.exists()) return false
+      const data = snap.data() as Partial<RestaurantOrder>
+      if (data.status !== 'picked_up') return false
+      if (!data.driverCode) return false
+      if (!data.breakdown || (data.breakdown as { status?: string }).status !== 'reported') return false
+      const bd = data.breakdown as RestaurantOrder['breakdown']
+      tx.set(ref, {
+        driverCode: newDriverCode,
+        driverName: newDriverName,
+        driverPhone: newDriverPhone,
+        claimedAt: Date.now(),
+        breakdown: { ...bd, status: 'transferred', handoverTo: newDriverCode, handoverToName: newDriverName },
+        transferReason: 'عطل 🛠️',
+        transferredBy: data.driverCode,
+        transferredAt: Date.now(),
+        transferCount: increment(1),
+        transferReasons: arrayUnion('عطل 🛠️'),
+      }, { merge: true })
+      return true
+    })
+    return { ok }
+  } catch (e) {
+    reportError('تحويل عطل', e)
+    return { ok: false }
+  }
+}
+
+export async function applySettlementTx(
+  driverCode: string,
+  amount: number,
+): Promise<{ ok: boolean; owedToAdmin?: number }> {
+  try {
+    const db = getDb()
+    if (!db) return { ok: false }
+    const result = await runTransaction(db, async (tx) => {
+      const dRef = doc(db, 'drivers', driverCode)
+      const dSnap = await tx.get(dRef)
+      const cur = Number(dSnap.data()?.owedToAdmin ?? 0)
+      const owedToAdmin = Math.round((cur + amount) * 100) / 100
+      tx.set(dRef, { owedToAdmin }, { merge: true })
+      return { owedToAdmin }
+    })
+    return { ok: true, ...result }
+  } catch (e) {
+    reportError('التسوية', e)
+    return { ok: false }
+  }
+}
+
+/**
+ * (v68) الأدمن بيصفّر اللي على الكابتن للإدارة — تسوية يدوية (الكابتن
+ * سلّم الفلوس كاش مثلاً): اللي عليه بيبقى صفر، والمبلغ بيتضاف لإجمالي
+ * ما سدده. بترجع المبلغ اللي اتصفّر.
+ */
+export async function settleDriverOwedTx(
+  driverCode: string,
+): Promise<{ ok: boolean; settled?: number }> {
+  try {
+    const db = getDb()
+    if (!db) return { ok: false }
+    const result = await runTransaction(db, async (tx) => {
+      const dRef = doc(db, 'drivers', driverCode)
+      const dSnap = await tx.get(dRef)
+      const curOwed = Number(dSnap.data()?.owedToAdmin ?? 0)
+      const curPaid = Number(dSnap.data()?.totalPaid ?? 0)
+      const settled = Math.round(curOwed * 100) / 100
+      tx.set(dRef, { owedToAdmin: 0, totalPaid: Math.round((curPaid + settled) * 100) / 100 }, { merge: true })
+      return { settled }
+    })
+    return { ok: true, ...result }
+  } catch (e) {
+    reportError('تسوية الكابتن', e)
     return { ok: false }
   }
 }
@@ -1115,6 +1239,164 @@ export async function saveSupportPhones(phones: string[]): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
+//  مراقبة المناديب (v68) — تنبيهات + تقارير شفتات + مرتبات + موظف متابعة
+// ---------------------------------------------------------------------------
+
+/** يحوّل مستند تنبيه مراقبة لكائن كامل. */
+function normalizeMonitoringAlert(id: string, data: Record<string, unknown>): MonitoringAlert {
+  const d = data as unknown as Partial<MonitoringAlert>
+  return {
+    id: d.id ?? id,
+    driverCode: d.driverCode ?? '',
+    driverName: d.driverName ?? 'كابتن',
+    kind: (['latePickup', 'lateDeliver', 'lateConfirm', 'idle', 'noMove', 'offlineMidShift', 'shiftEnded', 'locationOff', 'breakdown'].includes(d.kind as string) ? d.kind : 'idle') as MonitoringAlert['kind'],
+    orderId: d.orderId ?? null,
+    orderNo: typeof d.orderNo === 'string' ? d.orderNo : null,
+    message: d.message ?? '',
+    createdAt: typeof d.createdAt === 'number' ? d.createdAt : 0,
+    resolved: d.resolved ?? false,
+    lat: typeof d.lat === 'number' ? d.lat : null,
+    lng: typeof d.lng === 'number' ? d.lng : null,
+  }
+}
+
+/** يحفظ تنبيه مراقبة واحد — الكابتن بيكتبه لما يكتشف مخالفة، والأدمن وموظف المتابعة بيشوفوه فوراً. */
+export async function saveMonitoringAlert(alert: MonitoringAlert): Promise<void> {
+  await saveDoc('monitoringAlerts', alert.id, { ...alert })
+}
+
+/** اشتراك حي في تنبيهات المراقبة — للأدمن وموظف المتابعة. */
+export function subscribeMonitoringAlerts(cb: (alerts: MonitoringAlert[]) => void): () => void {
+  try {
+    const db = getDb()
+    if (!db) return () => {}
+    const unsub = onSnapshot(
+      query(collection(db, 'monitoringAlerts'), limit(100)),
+      (snap) => cb(snap.docs.map((d) => normalizeMonitoringAlert(d.id, d.data() as Record<string, unknown>))),
+      (err) => reportError('مزامنة تنبيهات المراقبة', err),
+    )
+    return () => unsub()
+  } catch (e) {
+    reportError('مزامنة تنبيهات المراقبة', e)
+    return () => {}
+  }
+}
+
+/** يحوّل مستند تقرير شفت لكائن كامل. */
+function normalizeShiftReport(id: string, data: Record<string, unknown>): ShiftReport {
+  const d = data as unknown as Partial<ShiftReport>
+  return {
+    id: d.id ?? id,
+    driverCode: d.driverCode ?? '',
+    driverName: d.driverName ?? 'كابتن',
+    shift: d.shift === 'shift2' ? 'shift2' : 'shift1',
+    date: d.date ?? '',
+    startedAt: typeof d.startedAt === 'number' ? d.startedAt : 0,
+    endedAt: typeof d.endedAt === 'number' ? d.endedAt : 0,
+    ordersDelivered: d.ordersDelivered ?? 0,
+    ridesCompleted: d.ridesCompleted ?? 0,
+    avgMinutesPerOrder: d.avgMinutesPerOrder ?? 0,
+    idleMinutes: d.idleMinutes ?? 0,
+    lateCount: d.lateCount ?? 0,
+    distanceKm: d.distanceKm ?? 0,
+    offlineCount: d.offlineCount ?? 0,
+    createdAt: typeof d.createdAt === 'number' ? d.createdAt : 0,
+  }
+}
+
+/** يحفظ تقرير شفت واحد — بيتكتب لما شفت الكابتن يخلص. */
+export async function saveShiftReport(report: ShiftReport): Promise<void> {
+  await saveDoc('shiftReports', report.id, { ...report })
+}
+
+/** اشتراك حي في تقارير الشفتات — للأدمن وموظف المتابعة. */
+export function subscribeShiftReports(cb: (reports: ShiftReport[]) => void): () => void {
+  try {
+    const db = getDb()
+    if (!db) return () => {}
+    const unsub = onSnapshot(
+      query(collection(db, 'shiftReports'), limit(200)),
+      (snap) => cb(snap.docs.map((d) => normalizeShiftReport(d.id, d.data() as Record<string, unknown>))),
+      (err) => reportError('مزامنة تقارير الشفتات', err),
+    )
+    return () => unsub()
+  } catch (e) {
+    reportError('مزامنة تقارير الشفتات', e)
+    return () => {}
+  }
+}
+
+/** يحوّل مستند سجل مرتب لكائن كامل. */
+function normalizeSalaryPayment(id: string, data: Record<string, unknown>): SalaryPayment {
+  const d = data as unknown as Partial<SalaryPayment>
+  return {
+    id: d.id ?? id,
+    driverCode: d.driverCode ?? '',
+    driverName: d.driverName ?? 'كابتن',
+    month: d.month ?? '',
+    amount: typeof d.amount === 'number' ? d.amount : 0,
+    paid: d.paid ?? false,
+    paidAt: typeof d.paidAt === 'number' ? d.paidAt : null,
+    createdAt: typeof d.createdAt === 'number' ? d.createdAt : 0,
+  }
+}
+
+/** يحفظ سجل مرتب شهري — الأدمن بينشئه ويعلّم عليه «اتدفع». */
+export async function saveSalaryPayment(p: SalaryPayment): Promise<void> {
+  await saveDoc('salaryPayments', p.id, { ...p })
+}
+
+/** اشتراك حي في سجلات المرتبات — للأدمن بس. */
+export function subscribeSalaryPayments(cb: (payments: SalaryPayment[]) => void): () => void {
+  try {
+    const db = getDb()
+    if (!db) return () => {}
+    const unsub = onSnapshot(
+      query(collection(db, 'salaryPayments'), limit(200)),
+      (snap) => cb(snap.docs.map((d) => normalizeSalaryPayment(d.id, d.data() as Record<string, unknown>))),
+      (err) => reportError('مزامنة المرتبات', err),
+    )
+    return () => unsub()
+  } catch (e) {
+    reportError('مزامنة المرتبات', e)
+    return () => {}
+  }
+}
+
+/** اشتراك حي في أرقام موظفين المتابعة — نفس نمط أرقام الدعم (settings/monitoring). */
+export function subscribeMonitoringPhones(cb: (phones: string[]) => void): () => void {
+  try {
+    const db = getDb()
+    if (!db) return () => {}
+    const unsub = onSnapshot(
+      doc(db, 'settings', 'monitoring'),
+      (snap) => {
+        const data = snap.exists() ? (snap.data() as Record<string, unknown>) : {}
+        const phones = Array.isArray(data.phones) ? data.phones.filter((p): p is string => typeof p === 'string') : []
+        cb(phones)
+      },
+      (err) => reportError('مزامنة أرقام المتابعة', err),
+    )
+    return () => unsub()
+  } catch (e) {
+    reportError('مزامنة أرقام المتابعة', e)
+    return () => {}
+  }
+}
+
+/** يقرأ أرقام موظفين المتابعة مرة واحدة — [] لو المستند لسه متعملش. */
+export async function loadMonitoringPhones(): Promise<string[]> {
+  const docData = await loadDoc('settings', 'monitoring')
+  if (!docData) return []
+  return Array.isArray(docData.phones) ? docData.phones.filter((p): p is string => typeof p === 'string') : []
+}
+
+/** يحفظ أرقام موظفين المتابعة — الأدمن بس هو اللي بيناديها. */
+export async function saveMonitoringPhones(phones: string[]): Promise<void> {
+  await saveDoc('settings', 'monitoring', { phones })
+}
+
+// ---------------------------------------------------------------------------
 //  مكالمات صوتية VoIP (v52) — الإشارة عبر مستند واحد لكل رحلة:
 //  calls/{orderNo} — offer/answer + مرشحو ICE + حالة المكالمة.
 //  المستند بيتكتب مرة واحدة عند بدء المكالمة، وبعدها تحديثات صغيرة
@@ -1294,6 +1576,29 @@ function normalizeRestaurantOrder(id: string, data: Record<string, unknown>): Re
     returnRequestedBy: d.returnRequestedBy ?? null,
     returnedAt: d.returnedAt ?? null,
     returnConfirmedBy: d.returnConfirmedBy ?? null,
+    // (v68) عدادات المراقبة — طلبات قديمة مفيهاش أختام.
+    claimedAt: typeof d.claimedAt === 'number' ? d.claimedAt : null,
+    pickedUpAt: typeof d.pickedUpAt === 'number' ? d.pickedUpAt : null,
+    arrivedAt: typeof d.arrivedAt === 'number' ? d.arrivedAt : null,
+    late: d.late ?? false,
+    lateStage: (d.lateStage === 'toPickup' || d.lateStage === 'toDeliver') ? d.lateStage : null,
+    // (v68) بلاغ عطل بالمكنة — normalized دفاعياً: حالة غير معروفة = reported.
+    breakdown: (() => {
+      const b = d.breakdown as unknown as Record<string, unknown> | null
+      if (!b || typeof b !== 'object') return null
+      return {
+        reportedBy: typeof b.reportedBy === 'string' ? b.reportedBy : '',
+        reportedAt: typeof b.reportedAt === 'number' ? b.reportedAt : 0,
+        lat: typeof b.lat === 'number' ? b.lat : null,
+        lng: typeof b.lng === 'number' ? b.lng : null,
+        phone: typeof b.phone === 'string' ? b.phone : '',
+        name: typeof b.name === 'string' ? b.name : 'كابتن',
+        status: (['reported', 'transferred', 'handedOver'].includes(b.status as string) ? b.status : 'reported') as 'reported' | 'transferred' | 'handedOver',
+        handoverTo: typeof b.handoverTo === 'string' ? b.handoverTo : null,
+        handoverToName: typeof b.handoverToName === 'string' ? b.handoverToName : null,
+        handedOverAt: typeof b.handedOverAt === 'number' ? b.handedOverAt : null,
+      }
+    })(),
     // (v60) وقت التسليم — طلبات قبل v60 مفيهاش الحقل (null).
     deliveredAt: d.deliveredAt ?? null,
     createdAt: d.createdAt ?? Date.now(),
@@ -1570,6 +1875,8 @@ export async function claimRestaurantOrderTx(
         driverCode,
         driverName,
         driverPhone,
+        // (v68) ختم وقت الحجز — بداية عداد «الحجز → الاستلام» للمراقبة.
+        claimedAt: Date.now(),
       }, { merge: true })
       return true
     })

@@ -6,6 +6,15 @@ export interface LatLng {
 
 export type Role = 'passenger' | 'driver' | 'wallet' | 'admin' | 'trips' | 'profile' | 'myRequests' | 'support' | 'restaurant'
 
+/** (v68) شفت الكابتن — شفتين 12 ساعة، أو من غير شفت (الأدمن لسه محددلوش) */
+export type ShiftId = 'shift1' | 'shift2' | 'none'
+
+export const SHIFT_LABELS: Record<ShiftId, string> = {
+  shift1: 'الشفت الأول (12 ظهراً – 12 بالليل)',
+  shift2: 'الشفت التاني (3 عصراً – 3 فجراً)',
+  none: 'من غير شفت',
+}
+
 /** نوع مركبة الكابتن — توكتوك أو موتوسيكل */
 export type VehicleType = 'tuk-tuk' | 'motorcycle'
 
@@ -104,7 +113,15 @@ export interface DriverProfile {
   /** وضع الشغل وهو متاح (v19): مشاوير ركاب بس / أوردرات بس / الاتنين —
    *  بيختاره الكابتن من قايمة أول ما يبقى متاح، وبيتحفظ على السيرفر. */
   workMode: WorkMode
+  /** (v68) شفت الكابتن — الأدمن بيحدده من لوحة الإدارة؛ من غير شفت مبيقدرش يبقى متاح */
+  shift: ShiftId
+  /** (v68) المرتب الشهري الثابت (8000 افتراضياً) — الأدمن بيغيّره لكل كابتن */
+  monthlySalary: number
+  /** (v68) اللي على الكابتن للإدارة من فلوس حصّلها (رسوم توصيل + أجرة مشاوير + دليفري) — بتزيد مع كل تسليم، وبتصفّر بالتسوية */
+  owedToAdmin: number
   online: boolean
+  /** (v68) من إمتى وهو متاح (ms) — لشاشة المتابعة «فاتح من إمتى»؛ null وهو أوفلاين */
+  onlineSince?: number | null
   sharingLocation: boolean
   ratingAvg: number
   ratingCount: number
@@ -366,7 +383,40 @@ export interface RestaurantOrder {
    *  الكابتن تحسب التوصيل في فترته الصح (اليوم/الأسبوع/الشهر).
    *  الطلبات المُسلَّمة قبل v60 مفيهاش الحقل — بتقع لوقت الطلب. */
   deliveredAt?: number | null
+  /** (v68) وقت حجز الطلب للكابتن — بداية عداد «الحجز → الاستلام» */
+  claimedAt?: number | null
+  /** (v68) وقت استلام الكابتن للأكل من المطعم — بداية عداد «الاستلام → التوصيل» */
+  pickedUpAt?: number | null
+  /** (v68) وقت وصول الكابتن لعنوان العميل (كشف الوصول التلقائي) — بداية مهلة تأكيد التوصيل (5 دقايق) */
+  arrivedAt?: number | null
+  /** (v68) الطلب اتأخر عن مهلة مرحلته — تنبيه للأدمن، مش عقوبة */
+  late?: boolean
+  /** (v68) المرحلة اللي اتأخر فيها */
+  lateStage?: 'toPickup' | 'toDeliver' | null
+  /** (v68) بلاغ عطل بالمكنة — الكابتن العطلان ومعاه الطلب؛ null لو مفيش عطل */
+  breakdown?: BreakdownReport | null
   createdAt: number
+}
+
+/** (v68) بلاغ عطل بالمكنة ومعاه أوردر — الكابتن بيدوس «عطلت 🛠️» من شيت الطلب النشط،
+ *  والأدمن/الدعم/المشرف بيحوّل الطلب لمندوب تاني. لو الطلب مستلم (الأكل مع العطلان)
+ *  المندوب التاني بيستلم منه هو (مش من المطعم) وبعد الاستلام بيظهر له العميل. */
+export interface BreakdownReport {
+  /** كود الكابتن العطلان */
+  reportedBy: string
+  reportedAt: number
+  /** مكان العطلان وقت البلاغ — null لو اللوكيشن مش متوفر */
+  lat: number | null
+  lng: number | null
+  phone: string
+  name: string
+  /** reported = مستني تحويل؛ transferred = اتحوّل لمندوب تاني؛ handedOver = التاني استلم الأكل منه */
+  status: 'reported' | 'transferred' | 'handedOver'
+  /** كود المندوب التاني اللي اتحوّل له الطلب */
+  handoverTo?: string | null
+  handoverToName?: string | null
+  /** وقت ما المندوب التاني استلم الأكل من العطلان */
+  handedOverAt?: number | null
 }
 
 // ---------------------------------------------------------------------------
@@ -486,12 +536,84 @@ export interface AdminSettings {
   suggestedBaseFare: number
   /** السعر المقترح للمشاوير: جنيه لكل كيلومتر (v16) */
   suggestedPerKm: number
+  /** (v68) شرائح أجرة توصيل المطاعم الثابتة — حتى tier1Km → tier1Fee، حتى tier2Km → tier2Fee، حتى tierMaxKm → tier3Fee، أكتر من كده مفيش توصيل */
+  restaurantTier1Km: number
+  restaurantTier1Fee: number
+  restaurantTier2Km: number
+  restaurantTier2Fee: number
+  restaurantTierMaxKm: number
+  restaurantTier3Fee: number
+  /** (v68) مواعيد الشفتات بالساعات (0–24، والنهاية 24 = نص الليل) */
+  shift1Start: number
+  shift1End: number
+  shift2Start: number
+  shift2End: number
+  /** (v68) المرتب الشهري الافتراضي للكباتن الجداد (8000) */
+  defaultMonthlySalary: number
+}
+
+// ---------------------------------------------------------------------------
+//  مرتبات وشفتات ومراقبة (v68)
+// ---------------------------------------------------------------------------
+
+/** (v68) سجل مرتب شهري لكابتن — مستند salaryPayments/{driverCode}_{YYYY-MM} */
+export interface SalaryPayment {
+  id: string
+  driverCode: string
+  driverName: string
+  /** الشهر «YYYY-MM» */
+  month: string
+  amount: number
+  paid: boolean
+  paidAt: number | null
+  createdAt: number
+}
+
+/** (v68) تقرير شفت واحد لكابتن — مستند shiftReports/{id} */
+export interface ShiftReport {
+  id: string
+  driverCode: string
+  driverName: string
+  shift: 'shift1' | 'shift2'
+  /** تاريخ بداية الشفت «YYYY-MM-DD» */
+  date: string
+  startedAt: number
+  endedAt: number
+  ordersDelivered: number
+  ridesCompleted: number
+  /** متوسط دقايق لكل طلب مُسلَّم (حجز → توصيل) — 0 لو مفيش */
+  avgMinutesPerOrder: number
+  idleMinutes: number
+  lateCount: number
+  /** المسافة اللي مشيها الكابتن في الشفت (كم) */
+  distanceKm: number
+  /** مرات نزوله أوفلاين في نص الشفت */
+  offlineCount: number
+  createdAt: number
+}
+
+/** (v68) تنبيه مراقبة — مستند monitoringAlerts/{id}: تأخير، خمول، أوفلاين في نص الشفت، أو لوكيشن مقفول، أو عطل بالمكنة */
+export interface MonitoringAlert {
+  id: string
+  driverCode: string
+  driverName: string
+  kind: 'latePickup' | 'lateDeliver' | 'lateConfirm' | 'idle' | 'noMove' | 'offlineMidShift' | 'shiftEnded' | 'locationOff' | 'breakdown'
+  orderId: string | null
+  /** رقم الطلب للعرض (اختياري) */
+  orderNo?: string | null
+  message: string
+  createdAt: number
+  /** اتحلّ ولا لسه ظاهر — تنبيه العطل بيفضل ظاهر لحد ما يتحوّل الطلب */
+  resolved: boolean
+  /** مكان الكابتن وقت التنبيه (للعطل واللوكيشن المقفول) */
+  lat?: number | null
+  lng?: number | null
 }
 
 /** رسالة واحدة في شات الدعم (v50) — الوقت ISO عشان يترتب صح من أي جهاز */
 export interface SupportMessage {
-  /** customer = المستخدم نفسه (راكب/كابتن)، agent = المساعد (زعتر)، admin = صلاح، support = موظف الدعم (v25) */
-  sender: 'customer' | 'agent' | 'admin' | 'support'
+  /** customer = المستخدم نفسه (راكب/كابتن)، agent = المساعد (زعتر)، admin = صلاح، support = موظف الدعم (v25)، monitor = موظف المتابعة (v68) */
+  sender: 'customer' | 'agent' | 'admin' | 'support' | 'monitor'
   text: string
   createdAt: string
 }

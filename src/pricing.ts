@@ -247,6 +247,118 @@ export function promoTotalAfterDiscount(
   return Math.max(0, foodTotal - discountEgp) + deliveryFee
 }
 
+// ---------------------------------------------------------------------------
+//  تسعيرة توصيل المطاعم الثابتة (v68) — شرائح حسب المسافة من المطعم
+//  للعميل، بدل 15 + 5/كم. أجرة الدليفري (طلب خاص) لسه على
+//  calcDeliveryFee القديمة (15 + 5/كم).
+// ---------------------------------------------------------------------------
+
+export interface RestaurantFeeTiers {
+  tier1Km: number
+  tier1Fee: number
+  tier2Km: number
+  tier2Fee: number
+  maxKm: number
+  tier3Fee: number
+}
+
+export const DEFAULT_RESTAURANT_FEE_TIERS: RestaurantFeeTiers = {
+  tier1Km: 5, tier1Fee: 20,
+  tier2Km: 7, tier2Fee: 25,
+  maxKm: 10, tier3Fee: 30,
+}
+
+/** (v68) أجرة توصيل مطعم من المسافة — بالكيلومتر الحقيقي مش المقرب
+ *  (5 كم ومتر = 25 مش 20): ≤ tier1Km → tier1Fee، ≤ tier2Km →
+ *  tier2Fee، ≤ maxKm → tier3Fee، أكتر من maxKm → blocked (مفيش
+ *  توصيل). km المقرب بيتعرض بس. */
+export function calcRestaurantDeliveryFee(
+  distanceKmFloat: number,
+  tiers: RestaurantFeeTiers = DEFAULT_RESTAURANT_FEE_TIERS,
+): { fee: number | null; blocked: boolean; km: number } {
+  const km = Math.max(0, Math.ceil(distanceKmFloat))
+  const d = Math.max(0, distanceKmFloat)
+  if (d <= tiers.tier1Km) return { fee: tiers.tier1Fee, blocked: false, km }
+  if (d <= tiers.tier2Km) return { fee: tiers.tier2Fee, blocked: false, km }
+  if (d <= tiers.maxKm) return { fee: tiers.tier3Fee, blocked: false, km }
+  return { fee: null, blocked: true, km }
+}
+
+// ---------------------------------------------------------------------------
+//  الشفتات (v68) — شفتين 12 ساعة: الأول 12 ظهراً–12 بالليل، والتاني
+//  3 عصراً–3 فجراً (بيعدّي نص الليل). الساعات 0–24، والنهاية 24 يعني
+//  نص الليل.
+// ---------------------------------------------------------------------------
+
+export interface ShiftHours {
+  shift1Start: number
+  shift1End: number
+  shift2Start: number
+  shift2End: number
+}
+
+export const DEFAULT_SHIFT_HOURS: ShiftHours = {
+  shift1Start: 12, shift1End: 24,
+  shift2Start: 15, shift2End: 3,
+}
+
+/** (v68) هل الساعة (0–23) دي جوّه فترة بتبدأ start وبتنتهي end؟
+ *  end == 24 يعني نص الليل. لو end <= start الفترة بتعدّي نص الليل
+ *  (15–3 مثلاً). */
+export function hourInShift(hour: number, start: number, end: number): boolean {
+  const h = ((hour % 24) + 24) % 24
+  const s = ((start % 24) + 24) % 24
+  if (end >= 24) return h >= s
+  const e = ((end % 24) + 24) % 24
+  if (e <= s) return h >= s || h < e
+  return h >= s && h < e
+}
+
+/** (v68) هل الشفت ده شغال في اللحظة دي؟ */
+export function shiftActiveAt(shift: 'shift1' | 'shift2', hours: ShiftHours, at: Date): boolean {
+  const h = at.getHours()
+  return shift === 'shift1'
+    ? hourInShift(h, hours.shift1Start, hours.shift1End)
+    : hourInShift(h, hours.shift2Start, hours.shift2End)
+}
+
+/** (v68) الدقايق الفاضلة في الشفت من اللحظة دي — 0 لو الشفت مش شغال
+ *  دلوقتي. شفت 12–24 الساعة 18:00 → 360؛ شفت 15–03 الساعة 01:00 → 120. */
+export function shiftRemainingMinutes(shift: 'shift1' | 'shift2', hours: ShiftHours, at: Date): number {
+  const start = shift === 'shift1' ? hours.shift1Start : hours.shift2Start
+  const end = shift === 'shift1' ? hours.shift1End : hours.shift2End
+  if (!shiftActiveAt(shift, hours, at)) return 0
+  const nowMin = at.getHours() * 60 + at.getMinutes()
+  const endMin = (end >= 24 ? 24 : end) * 60
+  const startMin = start * 60
+  // الشفت اللي بيعدّي نص الليل: النهاية بعد نص الليل بتتحسب +24 ساعة.
+  const endAbs = endMin <= startMin ? endMin + 24 * 60 : endMin
+  const nowAbs = nowMin < startMin ? nowMin + 24 * 60 : nowMin
+  return Math.max(0, endAbs - nowAbs)
+}
+
+// ---------------------------------------------------------------------------
+//  عدادات مراحل الطلب (v68) — مهلة كل مرحلة حسب المسافة: الحجز →
+//  الاستلام 15 دقيقة + 4 دقايق لكل كم (الكابتن → المطعم)، والاستلام
+//  → التوصيل 10 دقايق + 4 دقايق لكل كم (المطعم → العميل).
+// ---------------------------------------------------------------------------
+
+export type MonitorStage = 'toPickup' | 'toDeliver'
+
+export function stageAllowedMinutes(stage: MonitorStage, distanceKm: number): number {
+  const base = stage === 'toPickup' ? 15 : 10
+  return base + 4 * Math.max(0, distanceKm)
+}
+
+export function stageDeadlineMs(stage: MonitorStage, startedAt: number, distanceKm: number): number {
+  return startedAt + stageAllowedMinutes(stage, distanceKm) * 60 * 1000
+}
+
+export function isStageLate(stage: MonitorStage, startedAt: number | null | undefined, distanceKm: number, now: number): boolean {
+  if (startedAt == null) return false
+  return now > stageDeadlineMs(stage, startedAt, distanceKm)
+}
+
 /** (v35) تنظيف نص رسالة دعم قديمة وقت العرض — الرسايل اللي اتخزنت قبل
  *  v33 فيها «طلب #» فاضي أو المعرّف الخام «طلب #RO-…». بنبدّلهم برقم
  *  العرض (7551) من غير ما نغيّر المخزّن. التذكرة بتتعرف من نص المشكلة
