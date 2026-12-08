@@ -682,3 +682,33 @@ button.kh-addr-card { font-family: inherit; color: inherit; text-align: start; w
 .kh-totals > div.total { border-top: 1px dashed #f59e0b; margin-top: 6px; padding-top: 8px; }
 .kh-totals > div.total span { color: #0f172a; font-size: 15px; font-weight: 800; }
 .kh-totals > div.total b { font-size: 18px; color: var(--kh-amber-deep); }
+
+/* ===== v73 — الكارت الموحّد للأوردرات (Talabat-style) ===== */
+.kh-order-card { background: #fff; color: #0f172a; border-radius: 18px; padding: 12px 14px; margin: 10px 0; box-shadow: 0 6px 18px rgba(15, 23, 42, .14); border: 1px solid #e2e8f0; }
+.kh-order-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.kh-order-card-num { font-size: 22px; font-weight: 900; color: #0f172a; }
+.kh-order-card-num .kh-window-code { font-size: 13px; padding: 3px 9px; margin-inline-start: 6px; vertical-align: middle; }
+.kh-order-card-rest { font-weight: 800; font-size: 15px; margin-top: 2px; }
+.kh-order-card .muted { color: #64748b; }
+.kh-order-card .kh-money-box { margin-top: 10px; }
+.kh-order-card .kh-totals { margin: 8px 0 0; }
+/* نسخة مدمجة — جوه كارت المندوب في شاشة المتابعة (نفس المكوّن، أصغر). */
+.kh-order-card-compact { padding: 8px 10px; margin: 6px 0; border-radius: 14px; }
+.kh-order-card-compact .kh-order-card-num { font-size: 17px; }
+.kh-order-card-compact .kh-order-card-rest { font-size: 13px; }
+/* الخط الزمني الصغير: بيتجهز ← الكابتن في الطريق ← تم التوصيل / ملغي */
+.kh-order-timeline { display: flex; align-items: center; gap: 4px; margin: 8px 0 2px; font-size: 12px; font-weight: 700; color: #94a3b8; flex-wrap: wrap; }
+.kh-tl-step { padding: 2px 7px; border-radius: 999px; background: #f1f5f9; }
+.kh-tl-step.done { background: #dcfce7; color: #15803d; }
+.kh-tl-step.now { background: #fef3c7; color: #92400e; }
+.kh-tl-step.cancelled { background: #fee2e2; color: #b91c1c; }
+.kh-tl-sep { color: #cbd5e1; }
+/* ===== v73 — اختيار الملاحة (خريطة التطبيق / خارجية) ===== */
+.kh-nav-choice { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.kh-nav-choice button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 14px; border-radius: 14px; border: 2px solid #0f172a; background: #fff; color: #0f172a; font-size: 16px; font-weight: 800; font-family: inherit; cursor: pointer; text-align: start; }
+.kh-nav-choice button small { display: block; font-size: 12px; font-weight: 600; color: #64748b; }
+.kh-nav-choice button:disabled { opacity: .45; cursor: not-allowed; border-color: #cbd5e1; }
+/* ===== v73 — شريط البريك على الرئيسية بتاعة المندوب ===== */
+.kh-break-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; background: #fffbeb; border: 1px solid #fde68a; border-radius: 14px; padding: 10px 12px; margin: 10px 0; color: #0f172a; font-size: 14px; font-weight: 700; box-shadow: 0 4px 14px rgba(15, 23, 42, .12); }
+.kh-break-bar .btn { flex-shrink: 0; }
+.kh-break-bar .muted { color: #92400e; font-weight: 600; }

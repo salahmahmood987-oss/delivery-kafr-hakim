@@ -139,6 +139,16 @@ export interface DriverProfile {
   /** (v69) طلب قفل الشفت من الأدمن/المشرف (ms) — بيتقفل لوحده أول ما
    *  يسلّم الأوردر اللي معاه (أو يتحوّل الأول). */
   shiftCloseRequested?: number | null
+  /** (v73) البريك — بداية قطعة البريك الحالية (ms)، null لو مش في
+   *  بريك. ساعة واحدة في الشفت (مرة أو متقطعة)، بتبدأ بس من غير
+   *  أوردر نشط. */
+  breakStartedAt?: number | null
+  /** (v73) دقايق البريك المستخدمة في نسخة الشفت الحالية (متجمعة عبر
+   *  القطع) — بتتصفّر مع نسخة شفت جديدة (حسب breakShiftKey). */
+  breakUsedMinutes?: number
+  /** (v73) مفتاح نسخة الشفت اللي دقايق البريك دي بتاعتها
+   *  «كود-تاريخ-شفت» — نفس صيغة مفتاح تقرير الشفت. */
+  breakShiftKey?: string | null
   online: boolean
   /** (v68) من إمتى وهو متاح (ms) — لشاشة المتابعة «فاتح من إمتى»؛ null وهو أوفلاين */
   onlineSince?: number | null
@@ -368,8 +378,22 @@ export interface RestaurantOrder {
    *  لعنوان العميل (الكيلومتر الجزئي يتحسب كيلو كامل)؛ الافتراضية بس لو
    *  المطعم لسه محددش موقعه على الخريطة. */
   deliveryFee: number
-  /** عمولة التطبيق من سعر الأكل (10% افتراضي — من المطعم مش من العميل) */
+  /** عمولة التطبيق من سعر الأكل (10% افتراضي — من المطعم مش من العميل).
+   *  (v73) طلبات النموذج الجديد بتتخزن بصفر — العمولة بتتخصم كاش عند
+   *  الاستلام (commissionModel 'courier-deduct')، فالحسابات مبتجمعش
+   *  عليها عمولة تاني. */
   commission: number
+  /** (v73) نموذج العمولة: 'legacy' (عمولة على المطعم — طلبات قبل v73)
+   *  أو 'courier-deduct' (المندوب بيخصمها كاش عند الاستلام). طلبات
+   *  قديمة من غير الحقل = legacy. */
+  commissionModel?: 'legacy' | 'courier-deduct'
+  /** (v73) نسبة عمولة الطلب ده وقت إنشائه (من نسبة المطعم) — بتتثبت
+   *  عشان لو الأدمن غيّر النسبة بعدين، الطلب يفضل على نسبته. */
+  commissionRate?: number
+  /** (v73) اللي المندوب دفعه فعلاً للمطعم كاش عند الاستلام (90% من
+   *  تمن الأكل) — بيتختم في confirmPickupOrder (أو عند تأكيد
+   *  الاستلام من المندوب العطلان في تحويل العطل). أساس مبلغ الإرجاع. */
+  paidToRestaurant?: number | null
   /** عنوان التوصيل */
   address: string
   addressLat: number | null
@@ -632,7 +656,53 @@ export interface ShiftReport {
   lateMinutes?: number
   /** (v69) غايب عن الشفت كله — مفتحش خالص */
   absent?: boolean
+  /** (v73) دقايق البريك في الشفت ده — رقم لوحده، مش محسوبة خمول
+   *  ولا أوفلاين. */
+  breakMinutes?: number
   createdAt: number
+}
+
+// ---------------------------------------------------------------------------
+//  التحصيل اليومي (v73) — مستحق المندوب لصلاح من كل طلب اتوصل في
+//  اليوم: عمولة المطعم (10% مخصومة عند الاستلام) + أجرة التوصيل.
+//  مستند courierDues/{كود المندوب}_{YYYY-MM-DD} — الكود هو كود
+//  السواق (D-...) عشان الربط مع مستند السواق يبقى مباشر.
+// ---------------------------------------------------------------------------
+
+/** سطر طلب واحد جوّه مستحق اليوم. */
+export interface CourierDueLine {
+  /** رقم الطلب المتسلسل (من غير #) */
+  orderNo: string
+  /** تمن الأكل (الكامل — أساس العمولة) */
+  food: number
+  /** عمولة الطلب (10% من تمن الأكل) */
+  commission: number
+  /** أجرة التوصيل */
+  deliveryFee: number
+  /** وقت التسليم (ms) */
+  deliveredAt: number
+}
+
+/** مستحق يوم واحد لمندوب واحد — مستند courierDues/{driverCode}_{YYYY-MM-DD} */
+export interface CourierDue {
+  id: string
+  driverCode: string
+  driverName: string
+  /** تاريخ اليوم «YYYY-MM-DD» (بتوقيت القاهرة) */
+  date: string
+  lines: CourierDueLine[]
+  /** مجموع العمولات */
+  totalCommission: number
+  /** مجموع أجور التوصيل */
+  totalDeliveryFees: number
+  /** الإجمالي المستحق */
+  total: number
+  collected: boolean
+  collectedAt: number | null
+  /** كود/رقم الأدمن اللي علّم التحصيل */
+  collectedBy: string | null
+  createdAt: number
+  updatedAt: number
 }
 
 /** (v68) تنبيه مراقبة — مستند monitoringAlerts/{id}: تأخير، خمول، أوفلاين في نص الشفت، أو لوكيشن مقفول، أو عطل بالمكنة */

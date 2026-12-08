@@ -1,7 +1,7 @@
 // Node logic test for src/pricing.ts (v37) — run with:
 //   node --experimental-strip-types src/pricing.test.ts   (from the app dir)
 // or: node src/pricing.test.ts  (Node 24 strips types by default)
-import { absentShiftAlertMessage, calcDeliveryFee, calcPromoDiscount, calcRestaurantDeliveryFee, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, courierApplicationDecision, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverPayKind, driverRoleOf, driverTitle, hasPendingApplication, hourInShift, isDriverReachable, isDriverVanished, isStageLate, lateShiftAlertMessage, lateStatusForShift, monthKeyOf, monthLabelAr, newCourierApplication, pickupCodeFor, promoTotalAfterDiscount, registrationRoleForNewDriver, restaurantMonthTotals, restoreDriverServerFields, returnAmountFor, roleAllowsService, shiftRemainingMinutes, shiftStartDate, stageAllowedMinutes, vehiclePickReady } from './pricing.ts'
+import { absentShiftAlertMessage, breakElapsedMinutes, breakRemainingForShift, breakRemainingMinutes, breakShiftKeyFor, cairoDateStr, calcDeliveryFee, calcPromoDiscount, calcRestaurantDeliveryFee, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, commissionDeductedFor, courierApplicationDecision, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverPayKind, driverRoleOf, driverTitle, foodChargedFor, hasPendingApplication, hourInShift, isCourierDeductOrder, isDriverOnBreak, isDriverReachable, isDriverVanished, isStageLate, lateShiftAlertMessage, lateStatusForShift, monthKeyOf, monthLabelAr, newCourierApplication, payToRestaurantFor, pickupCodeFor, promoTotalAfterDiscount, registrationRoleForNewDriver, restaurantMonthTotals, restoreDriverServerFields, returnAmountFor, roleAllowsService, shiftRemainingMinutes, shiftStartDate, stageAllowedMinutes, vehiclePickReady } from './pricing.ts'
 
 let failures = 0
 function check(name: string, actual: unknown, expected: unknown) {
@@ -208,9 +208,10 @@ check('return: cancelled-with-return counts as cancelled, zero commission', rest
 // (v69) استعادة حقول السيرفر عند الدخول — انحدار خلل الشفت: مستند فيه
 // شفت1 + مرتب 9000 + مستحق 150 لازم يرجع زي ما هو، والمستند الفاضي
 // يرجع الافتراضيات، والقيم الغلط تتجاهل (مش تسقط الشفت).
-check('restore: server shift1 kept', restoreDriverServerFields({ shift: 'shift1', monthlySalary: 9000, owedToAdmin: 150, onlineSince: 123 }), { shift: 'shift1', monthlySalary: 9000, owedToAdmin: 150, onlineSince: 123 })
-check('restore: empty doc -> defaults', restoreDriverServerFields({}), { shift: 'none', monthlySalary: 8000, owedToAdmin: 0, onlineSince: null })
-check('restore: null doc -> defaults', restoreDriverServerFields(null), { shift: 'none', monthlySalary: 8000, owedToAdmin: 0, onlineSince: null })
+check('restore: server shift1 kept', restoreDriverServerFields({ shift: 'shift1', monthlySalary: 9000, owedToAdmin: 150, onlineSince: 123 }), { shift: 'shift1', monthlySalary: 9000, owedToAdmin: 150, onlineSince: 123, breakStartedAt: null, breakUsedMinutes: 0, breakShiftKey: null })
+check('restore: server break kept', restoreDriverServerFields({ shift: 'shift1', breakStartedAt: 999, breakUsedMinutes: 20, breakShiftKey: 'D-1-2026-12-09-shift1' }), { shift: 'shift1', monthlySalary: 8000, owedToAdmin: 0, onlineSince: null, breakStartedAt: 999, breakUsedMinutes: 20, breakShiftKey: 'D-1-2026-12-09-shift1' })
+check('restore: empty doc -> defaults', restoreDriverServerFields({}), { shift: 'none', monthlySalary: 8000, owedToAdmin: 0, onlineSince: null, breakStartedAt: null, breakUsedMinutes: 0, breakShiftKey: null })
+check('restore: null doc -> defaults', restoreDriverServerFields(null), { shift: 'none', monthlySalary: 8000, owedToAdmin: 0, onlineSince: null, breakStartedAt: null, breakUsedMinutes: 0, breakShiftKey: null })
 check('restore: bogus shift -> none', restoreDriverServerFields({ shift: 'bogus' }).shift, 'none')
 check('restore: negative salary -> 8000', restoreDriverServerFields({ monthlySalary: -5 }).monthlySalary, 8000)
 check('restore: non-number salary -> 8000', restoreDriverServerFields({ monthlySalary: 'x' }).monthlySalary, 8000)
@@ -302,6 +303,49 @@ check('blank driver name in absent alert -> كابتن-4683', absentShiftAlertMe
 check('late alert has no doubled space after —', lateShiftAlertMessage(displayDriverName({ name: '', phone: '+201550364683' }), SHIFT1, '12:00 م').includes('—  '), false)
 check('absent alert has no doubled space after —', absentShiftAlertMessage(displayDriverName({ name: '', phone: '+201550364683' }), SHIFT1).includes('—  '), false)
 check('driverTitle empty name -> كابتن-4683', driverTitle({ name: '', phone: '+201550364683' }), 'كابتن-4683')
+
+// (v73) خصم العمولة عند المطعم — المندوب بيدفع 90% والعمولة 10%
+check('v73 pay 100 -> 90', payToRestaurantFor(100), 90)
+check('v73 commission 100 -> 10', commissionDeductedFor(100), 10)
+check('v73 pay 65 -> 59', payToRestaurantFor(65), 59)
+check('v73 commission 65 -> 6', commissionDeductedFor(65), 6)
+check('v73 pay 170 -> 153', payToRestaurantFor(170), 153)
+check('v73 commission 170 -> 17', commissionDeductedFor(170), 17)
+check('v73 pay+commission = food', payToRestaurantFor(65) + commissionDeductedFor(65), 65)
+check('v73 custom rate 15%: pay 100 -> 85', payToRestaurantFor(100, 0.15), 85)
+check('v73 custom rate 5%: pay 100 -> 95', payToRestaurantFor(100, 0.05), 95)
+// (v73) القاعدة على تمن الأكل الكامل (قبل الخصم) — المطعم بيصفّي نفس
+// اللي كان بيصفيه، والعميل بيدفع نفس اللي كان بيدفعه.
+check('v73 discounted: food 100 discount 20 -> pay still 90', payToRestaurantFor(100), 90)
+check('v73 discounted: food charged is 80', foodChargedFor({ foodTotal: 100, discountEgp: 20 }), 80)
+check('v73 discounted: no discount -> charged = food', foodChargedFor({ foodTotal: 65 }), 65)
+check('v73 model: courier-deduct is v73', isCourierDeductOrder({ commissionModel: 'courier-deduct' }), true)
+check('v73 model: legacy is not v73', isCourierDeductOrder({ commissionModel: 'legacy' }), false)
+check('v73 model: old order without field is legacy', isCourierDeductOrder({}), false)
+// (v73) مبلغ الإرجاع = اللي اتدفع فعلاً (90%) مش تمن الأكل الكامل
+check('v73 return: paid 90 of 100 -> 90', returnAmountFor({ foodTotal: 100, paidToRestaurant: 90 }), 90)
+check('v73 return: legacy order -> full food', returnAmountFor({ foodTotal: 100 }), 100)
+check('v73 return: explicit returnAmount wins', returnAmountFor({ foodTotal: 100, paidToRestaurant: 90, returnAmount: 85 }), 85)
+// (v73) تاريخ القاهرة لمفتاح مستحق اليوم — مستقل عن منطقة الجهاز
+check('v73 cairo date: 23:30 UTC Dec 8 -> Dec 9 Cairo', cairoDateStr(Date.UTC(2026, 11, 8, 23, 30)), '2026-12-09')
+check('v73 cairo date: 21:30 UTC Dec 8 -> Dec 8 Cairo', cairoDateStr(Date.UTC(2026, 11, 8, 21, 30)), '2026-12-08')
+
+// (v73) البريك — ساعة في الشفت، مرة أو متقطعة
+const BREAK_KEY = breakShiftKeyFor('D-201550364683', 'shift1', shiftStartDate('shift1', H, at(13, 0)).getTime())
+check('v73 break: shift key format', BREAK_KEY, 'D-201550364683-2026-12-06-shift1')
+check('v73 break: fresh shift remaining 60', breakRemainingMinutes({ breakStartedAt: null, breakUsedMinutes: 0, breakShiftKey: BREAK_KEY }, BREAK_KEY, JOIN_NOW), 60)
+check('v73 break: not on break', isDriverOnBreak({ breakStartedAt: null }), false)
+check('v73 break: on break', isDriverOnBreak({ breakStartedAt: JOIN_NOW }), true)
+check('v73 break: 20 min elapsed -> remaining 40', breakRemainingMinutes({ breakStartedAt: JOIN_NOW, breakUsedMinutes: 0, breakShiftKey: BREAK_KEY }, BREAK_KEY, JOIN_NOW + 20 * 60 * 1000), 40)
+check('v73 break: used 40 + elapsed 20 -> remaining 0', breakRemainingMinutes({ breakStartedAt: JOIN_NOW, breakUsedMinutes: 40, breakShiftKey: BREAK_KEY }, BREAK_KEY, JOIN_NOW + 20 * 60 * 1000), 0)
+check('v73 break: used 60 -> remaining 0', breakRemainingMinutes({ breakStartedAt: null, breakUsedMinutes: 60, breakShiftKey: BREAK_KEY }, BREAK_KEY, JOIN_NOW), 0)
+check('v73 break: used from another shift ignored', breakRemainingMinutes({ breakStartedAt: null, breakUsedMinutes: 60, breakShiftKey: 'D-201550364683-2026-12-05-shift1' }, BREAK_KEY, JOIN_NOW), 60)
+// (v73) الاختصار اللي بيعرض المتبقي من مفتاح الشفت نفسه — شريط
+// البريك عند المندوب + قايمة الفاضيين في المتابعة.
+check('v73 break: forShift fresh 60', breakRemainingForShift({ code: 'D-201550364683', breakStartedAt: null, breakUsedMinutes: 0, breakShiftKey: BREAK_KEY }, 'shift1', H, JOIN_NOW), 60)
+check('v73 break: forShift 20 elapsed -> 40', breakRemainingForShift({ code: 'D-201550364683', breakStartedAt: JOIN_NOW, breakUsedMinutes: 0, breakShiftKey: BREAK_KEY }, 'shift1', H, JOIN_NOW + 20 * 60 * 1000), 40)
+check('v73 break: elapsed 0 when not on break', breakElapsedMinutes({ breakStartedAt: null }, JOIN_NOW), 0)
+check('v73 break: elapsed 25 min', breakElapsedMinutes({ breakStartedAt: JOIN_NOW }, JOIN_NOW + 25 * 60 * 1000), 25)
 
 if (failures > 0) {
   throw new Error(`${failures} test(s) FAILED`)

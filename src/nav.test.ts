@@ -1,6 +1,6 @@
 // Node logic test for the v46 nav display smoothing in src/nav.ts — run with:
 //   node src/nav.test.ts   (from the app dir; Node 24 strips types by default)
-import { nextNavDisplay } from './nav.ts'
+import { navChooserTargetForOrder, navChooserTargetForRide, nextNavDisplay } from './nav.ts'
 import type { NavDisplayState } from './nav.ts'
 
 let failures = 0
@@ -77,6 +77,19 @@ check('maneuver now adopts immediately', nextNavDisplay(shown5k, { remainingM: 4
   shown: { remainingM: 4900, distM: 10 },
   pending: null,
 })
+
+// (v73) هدف «اتجه للموقع» — المطعم قبل الاستلام، العميل بعد الاستلام
+const REST = { lat: 30.0416, lng: 31.0466, name: 'كشري ابو اسلام' }
+check('v73 chooser: preparing -> restaurant', navChooserTargetForOrder({ status: 'preparing', addressLat: 30.05, addressLng: 31.05, address: 'شارع اختبار' }, REST), { kind: 'restaurant', label: 'كشري ابو اسلام', lat: 30.0416, lng: 31.0466 })
+check('v73 chooser: ready -> restaurant', navChooserTargetForOrder({ status: 'ready', addressLat: 30.05, addressLng: 31.05, address: 'شارع اختبار' }, REST)?.kind, 'restaurant')
+check('v73 chooser: picked_up -> customer', navChooserTargetForOrder({ status: 'picked_up', addressLat: 30.05, addressLng: 31.05, address: 'شارع اختبار' }, REST), { kind: 'customer', label: 'شارع اختبار', lat: 30.05, lng: 31.05 })
+check('v73 chooser: picked_up without coords -> null', navChooserTargetForOrder({ status: 'picked_up', addressLat: null, addressLng: null, address: 'شارع اختبار' }, REST), null)
+check('v73 chooser: restaurant without coords -> null', navChooserTargetForOrder({ status: 'preparing', addressLat: 30.05, addressLng: 31.05, address: 'شارع اختبار' }, { lat: null, lng: null, name: 'كشري ابو اسلام' }), null)
+check('v73 chooser: no restaurant -> null', navChooserTargetForOrder({ status: 'preparing', addressLat: 30.05, addressLng: 31.05, address: 'شارع اختبار' }, null), null)
+// (v73) المشاوير — نقطة الركوب قبل الوصول، الوجهة بعد الوصول
+const RIDE = { pickup: { lat: 30.1, lng: 31.1, label: 'نقطة الركوب' }, destination: { lat: 30.2, lng: 31.2, label: 'الوجهة' } }
+check('v73 chooser ride: not arrived -> pickup', navChooserTargetForRide(RIDE, false), { kind: 'pickup', label: 'نقطة الركوب', lat: 30.1, lng: 31.1 })
+check('v73 chooser ride: arrived -> destination', navChooserTargetForRide(RIDE, true), { kind: 'destination', label: 'الوجهة', lat: 30.2, lng: 31.2 })
 
 if (failures > 0) {
   throw new Error(`${failures} test(s) FAILED`)

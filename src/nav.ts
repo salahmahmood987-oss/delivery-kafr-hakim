@@ -295,6 +295,42 @@ export interface NavDisplayState {
   pending: { value: NavDisplay; since: number } | null
 }
 
+// ---------------------------------------------------------------------------
+//  هدف «اتجه للموقع» (v73) — نافذة الاختيار (خريطة التطبيق / خريطة
+//  خارجية) بتتوجه لنفس الهدف اللي الملاحة الداخلية بتتوجه له:
+//  طلبات المطاعم: المطعم قبل الاستلام، العميل بعد الاستلام.
+//  المشاوير/الطلب الخاص: نقطة الركوب قبل الوصول، الوجهة بعد الوصول.
+//  null = الهدف مفيهوش إحداثيات (الخيار الخارجي بيتقفل بملحوظة،
+//  وخريطة التطبيق بتتصرف زي دلوقتي).
+// ---------------------------------------------------------------------------
+
+export interface NavChooserTarget {
+  kind: 'restaurant' | 'customer' | 'pickup' | 'destination'
+  label: string
+  lat: number
+  lng: number
+}
+
+export function navChooserTargetForOrder(
+  o: { status: string; addressLat: number | null; addressLng: number | null; address: string },
+  rest: { lat: number | null; lng: number | null; name: string } | null,
+): NavChooserTarget | null {
+  if (o.status === 'picked_up') {
+    if (o.addressLat == null || o.addressLng == null) return null
+    return { kind: 'customer', label: o.address, lat: o.addressLat, lng: o.addressLng }
+  }
+  if (!rest || rest.lat == null || rest.lng == null) return null
+  return { kind: 'restaurant', label: rest.name, lat: rest.lat, lng: rest.lng }
+}
+
+export function navChooserTargetForRide(
+  ride: { pickup: { lat: number; lng: number; label: string }; destination: { lat: number; lng: number; label: string } },
+  driverArrived: boolean,
+): NavChooserTarget {
+  const dest = driverArrived ? ride.destination : ride.pickup
+  return { kind: driverArrived ? 'destination' : 'pickup', label: dest.label, lat: dest.lat, lng: dest.lng }
+}
+
 /** (v46) قرار تحديث الأرقام المعروضة — دالة نقية (ليها اختبارات في
  *  nav.test.ts). القاعدة:
  *  - مفيش خام (null) → امسح المعروض.

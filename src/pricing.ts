@@ -122,6 +122,13 @@ export function monthKeyOf(ts: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
 }
 
+/** (v73) تاريخ «YYYY-MM-DD» بتوقيت القاهرة — مفتاح مستحق اليوم
+ *  (courierDues). Intl بتوقيت Africa/Cairo عشان مفتاح اليوم يبقى
+ *  ثابت مهما كانت منطقة جهاز الكابتن. */
+export function cairoDateStr(ms: number): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms))
+}
+
 /** (v37) اسم الشهر بالعربي من مفتاحه — «2026-12» ← «ديسمبر 2026». */
 export function monthLabelAr(key: string): string {
   const m = key.match(/^(\d{4})-(\d{2})$/)
@@ -203,14 +210,54 @@ export function restaurantMonthTotals(orders: AccountOrderLike[], rate: number):
   return t
 }
 
-/** (v45) مبلغ الإرجاع — تمن الأكل الكامل اللي الكابتن دفعه للمطعم كاش
- *  لما استلم الطلب. لو الطلب متسجل عليه مبلغ إرجاع صريح بيتاخد، وإلا
- *  بيرجع تمن الأكل. أجرة التوصيل مش محسوبة أبداً — العميل مدفعش حاجة
- *  أصلاً (كاش عند الاستلام)، واللي بيرجع هو تمن الأكل بس. */
-export function returnAmountFor(o: { foodTotal: number; returnAmount?: number | null }): number {
-  return typeof o.returnAmount === 'number' && Number.isFinite(o.returnAmount) && o.returnAmount > 0
-    ? o.returnAmount
-    : (o.foodTotal || 0)
+/** (v45) مبلغ الإرجاع — اللي الكابتن دفعه فعلاً للمطعم كاش لما استلم
+ *  الطلب. (v73) طلبات النموذج الجديد: المندوب دفع 90% بس (عمولة
+ *  مخصومة عند الاستلام) فالإرجاع 90% مش تمن الأكل الكامل؛ طلبات
+ *  النموذج القديم: تمن الأكل الكامل زي قبل كده. لو الطلب متسجل عليه
+ *  مبلغ إرجاع صريح بيتاخد، وإلا بيرجع اللي اتدفع فعلاً. أجرة التوصيل
+ *  مش محسوبة أبداً — العميل مدفعش حاجة أصلاً (كاش عند الاستلام)،
+ *  واللي بيرجع هو تمن الأكل بس. */
+export function returnAmountFor(o: { foodTotal: number; returnAmount?: number | null; paidToRestaurant?: number | null }): number {
+  if (typeof o.returnAmount === 'number' && Number.isFinite(o.returnAmount) && o.returnAmount > 0) return o.returnAmount
+  if (typeof o.paidToRestaurant === 'number' && Number.isFinite(o.paidToRestaurant) && o.paidToRestaurant > 0) return o.paidToRestaurant
+  return o.foodTotal || 0
+}
+
+// ---------------------------------------------------------------------------
+//  خصم العمولة عند المطعم (v73) — المندوب بيدفع للمطعم 90% من تمن
+//  الأكل كاش عند الاستلام، والعمولة (10%) + أجرة التوصيل بتتجمع عليه
+//  مستحق يومي لصلاح (courierDues) بيسلّمه كاش آخر الشيفت.
+//  القاعدة: تمن الأكل الكامل (قبل أي خصم) — نفس قاعدة العمولة القديمة
+//  (عمولة المطعم كانت بتتحسب على تمن الأكل الكامل، والخصم صلاح
+//  بيتحمّله) — فالمطعم بيصفّي نفس اللي كان بيصفيه قبل v73، والعميل
+//  بيدفع نفس اللي كان بيدفعه، وكود الخصم مبيتغيرش. الفرق الوحيد:
+//  العمولة بدل ما تتسجل على المطعم بتتخصم كاش عند الاستلام.
+//  أمثلة: 100 → يدفع 90 وعمولة 10؛ 65 → يدفع 59 وعمولة 6؛ 170 → يدفع 153 وعمولة 17.
+//  ملحوظة: على طلب فيه خصم، المندوب بيبقى معاه كاش أقل من المستحق
+//  عليه بفرق الخصم — نفس العجز اللي كان موجود قبل v73 (كان بيدفع
+//  تمن الأكل كامل وبيحصّل مخفّض)؛ AHLAN20 لسه متستخدمش ولا مرة.
+// ---------------------------------------------------------------------------
+
+/** اللي المندوب يدفعه للمطعم عند الاستلام — أقرب جنيه. */
+export function payToRestaurantFor(foodTotal: number, rate: number = 0.1): number {
+  return Math.round((foodTotal || 0) * (1 - rate))
+}
+
+/** عمولة الطلب اللي بتتخصم عند المطعم — الباقي من تمن الأكل بعد الدفع. */
+export function commissionDeductedFor(foodTotal: number, rate: number = 0.1): number {
+  return (foodTotal || 0) - payToRestaurantFor(foodTotal, rate)
+}
+
+/** هل الطلب ده من نموذج v73 (خصم العمولة عند المطعم)؟ طلبات قديمة
+ *  من غير الحقل = النموذج القديم (عمولة على المطعم). */
+export function isCourierDeductOrder(o: { commissionModel?: string | null }): boolean {
+  return o.commissionModel === 'courier-deduct'
+}
+
+/** تمن الأكل اللي العميل بيتحاسب عليه فعلاً (بعد أي خصم) — أساس
+ *  «حصّل من العميل». */
+export function foodChargedFor(o: { foodTotal: number; discountEgp?: number | null }): number {
+  return Math.max(0, (o.foodTotal || 0) - (o.discountEgp ?? 0))
 }
 
 export interface SupportMessageTicketRef {
@@ -339,6 +386,55 @@ export function shiftRemainingMinutes(shift: 'shift1' | 'shift2', hours: ShiftHo
 }
 
 // ---------------------------------------------------------------------------
+//  البريك (v73) — ساعة واحدة في الشفت لمندوب المطاعم، مرة واحدة أو
+//  متقطعة. بتتخزن على مستند المندوب: breakStartedAt (بداية القطعة
+//  الحالية، null لو مش في بريك)، breakUsedMinutes (دقايق مستخدمة في
+//  نسخة الشفت الحالية)، breakShiftKey (مفتاح نسخة الشفت).
+// ---------------------------------------------------------------------------
+
+/** ميزانية البريك في الشفت الواحد — 60 دقيقة. */
+export const BREAK_BUDGET_MINUTES = 60
+
+/** مفتاح نسخة الشفت — «D-201550364683-2026-12-09-shift1»: نفس صيغة
+ *  مفتاح تقرير الشفت (كود-تاريخ بداية الشفت-شفت) عشان تقرير الشفت
+ *  يقدر يربط دقايق البريك بنسخة الشفت الصح. */
+export function breakShiftKeyFor(driverCode: string, shift: 'shift1' | 'shift2', startMs: number): string {
+  const d = new Date(startMs)
+  return `${driverCode}-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}-${shift}`
+}
+
+/** هل المندوب في بريك دلوقتي؟ */
+export function isDriverOnBreak(d: { breakStartedAt?: number | null }): boolean {
+  return d.breakStartedAt != null
+}
+
+/** دقايق القطعة الحالية من البريك (من بدايتها لحد دلوقتي) — 0 لو مش في بريك. */
+export function breakElapsedMinutes(d: { breakStartedAt?: number | null }, now: number): number {
+  if (d.breakStartedAt == null) return 0
+  return Math.max(0, (now - d.breakStartedAt) / 60000)
+}
+
+/** دقايق البريك المستخدمة في نسخة الشفت دي (من غير القطعة الحالية) —
+ *  0 لو المفتاح مش مطابق (نسخة شفت تانية) أو مفيش قيمة. */
+export function breakUsedInShift(d: { breakUsedMinutes?: number | null; breakShiftKey?: string | null }, key: string): number {
+  if (d.breakShiftKey !== key) return 0
+  return typeof d.breakUsedMinutes === 'number' && Number.isFinite(d.breakUsedMinutes) ? Math.max(0, d.breakUsedMinutes) : 0
+}
+
+/** دقايق البريك المتبقية في نسخة الشفت دي — 60 ناقص المستخدم + القطعة الحالية. */
+export function breakRemainingMinutes(d: { breakStartedAt?: number | null; breakUsedMinutes?: number | null; breakShiftKey?: string | null }, key: string, now: number): number {
+  return Math.max(0, BREAK_BUDGET_MINUTES - breakUsedInShift(d, key) - breakElapsedMinutes(d, now))
+}
+
+/** دقايق البريك المتبقية لمندوب في نسخة شفته الحالية (من تاريخ بداية
+ *  الشفت) — اختصار للمكانين اللي بيعرضوا المتبقي (شريط البريك عند
+ *  المندوب + شاشة المتابعة). */
+export function breakRemainingForShift(d: { code: string; breakStartedAt?: number | null; breakUsedMinutes?: number | null; breakShiftKey?: string | null }, shift: 'shift1' | 'shift2', hours: ShiftHours, now: number): number {
+  const key = breakShiftKeyFor(d.code, shift, shiftStartDate(shift, hours, new Date(now)).getTime())
+  return breakRemainingMinutes(d, key, now)
+}
+
+// ---------------------------------------------------------------------------
 //  عدادات مراحل الطلب (v68) — مهلة كل مرحلة حسب المسافة: الحجز →
 //  الاستلام 15 دقيقة + 4 دقايق لكل كم (الكابتن → المطعم)، والاستلام
 //  → التوصيل 10 دقايق + 4 دقايق لكل كم (المطعم → العميل).
@@ -367,6 +463,8 @@ export function isStageLate(stage: MonitorStage, startedAt: number | null | unde
 //  كان بيتكتب فوقه 'none' مع كل دخول (والمرتب «ثبت» صدفة لأن
 //  الافتراضي 8000 = المعيّن). الحقول دي لازم تيجي من مستند السيرفر
 //  دايماً، والافتراضي بس لو السيرفر معندوش القيمة.
+//  (v73) نفس القاعدة لحالة البريك — لو الدخول صفّرها، البريك اللي
+//  شغال يضيع من الشاشة (والعداد يكمل من غير ما يبان).
 // ---------------------------------------------------------------------------
 
 export interface DriverServerFields {
@@ -374,6 +472,9 @@ export interface DriverServerFields {
   monthlySalary: number
   owedToAdmin: number
   onlineSince: number | null
+  breakStartedAt: number | null
+  breakUsedMinutes: number
+  breakShiftKey: string | null
 }
 
 export function restoreDriverServerFields(doc: Record<string, unknown> | null | undefined): DriverServerFields {
@@ -383,6 +484,9 @@ export function restoreDriverServerFields(doc: Record<string, unknown> | null | 
     monthlySalary: typeof d.monthlySalary === 'number' && Number.isFinite(d.monthlySalary) && d.monthlySalary > 0 ? d.monthlySalary : 8000,
     owedToAdmin: typeof d.owedToAdmin === 'number' && Number.isFinite(d.owedToAdmin) ? d.owedToAdmin : 0,
     onlineSince: typeof d.onlineSince === 'number' ? d.onlineSince : null,
+    breakStartedAt: typeof d.breakStartedAt === 'number' ? d.breakStartedAt : null,
+    breakUsedMinutes: typeof d.breakUsedMinutes === 'number' && Number.isFinite(d.breakUsedMinutes) && d.breakUsedMinutes >= 0 ? d.breakUsedMinutes : 0,
+    breakShiftKey: typeof d.breakShiftKey === 'string' ? d.breakShiftKey : null,
   }
 }
 

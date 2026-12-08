@@ -38,14 +38,16 @@
 //    restaurants/{id}      — مطعم متعاقد معاه + approved + commissionRate
 //    menuItems/{id}        — صنف منيو: restaurantId + name + price + available
 //    restaurantOrders/{id} — طلب أكل: items[] + foodTotal + deliveryFee + commission + status
+//    courierDues/{driverCode}_{YYYY-MM-DD} — (v73) مستحق المندوب اليومي لصلاح:
+//                           عمولة مطعم (10% مخصومة عند الاستلام) + أجرة توصيل، بتتحصل كاش آخر الشيفت
 // ---------------------------------------------------------------------------
 import { arrayUnion, collection, deleteDoc, doc, getDoc, getDocs, getFirestore, increment, limit, onSnapshot, query, runTransaction, setDoc, where } from 'firebase/firestore'
 import type { Firestore, QueryConstraint } from 'firebase/firestore'
 import { isFirebaseConfigured } from './firebaseConfig'
 import { getFirebaseApp } from './firebaseApp'
 import { preparePhotoForFirestore } from './imageUpload'
-import { cleanAddressLabel, cleanFloorValue, calcPromoDiscount } from './pricing'
-import type { AdminSettings, CourierApplication, DriverProfile, LaunchWaitlistEntry, LocationTrail, MenuItem, MonitoringAlert, OfflineGap, OrderChat, OrderChatMessage, PassengerProfile, PaymentRequest, PromoCode, PromoRedemption, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, SalaryPayment, SavedAddress, ShiftId, ShiftReport, SupportChat, SupportMessage, SupportTicket, VehicleType, WaitlistEntry, WorkMode } from './types'
+import { cleanAddressLabel, cleanFloorValue, calcPromoDiscount, cairoDateStr } from './pricing'
+import type { AdminSettings, CourierApplication, CourierDue, CourierDueLine, DriverProfile, LaunchWaitlistEntry, LocationTrail, MenuItem, MonitoringAlert, OfflineGap, OrderChat, OrderChatMessage, PassengerProfile, PaymentRequest, PromoCode, PromoRedemption, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, SalaryPayment, SavedAddress, ShiftId, ShiftReport, SupportChat, SupportMessage, SupportTicket, VehicleType, WaitlistEntry, WorkMode } from './types'
 import { COMMISSION_RATE, RESTAURANT_COMMISSION_RATE } from './types'
 
 export const firebaseEnabled = isFirebaseConfigured
@@ -377,6 +379,10 @@ function normalizeDriver(id: string, data: Record<string, unknown>): DriverProfi
     role: d.role === 'rider' || d.role === 'courier' ? d.role : (d.vehicleType === 'tuk-tuk' ? 'rider' : 'courier'),
     lastHeartbeat: typeof d.lastHeartbeat === 'number' ? d.lastHeartbeat : null,
     shiftCloseRequested: typeof d.shiftCloseRequested === 'number' ? d.shiftCloseRequested : null,
+    // (v73) البريك — مستندات قديمة من غير الحقول = مش في بريك
+    breakStartedAt: typeof d.breakStartedAt === 'number' ? d.breakStartedAt : null,
+    breakUsedMinutes: typeof d.breakUsedMinutes === 'number' && Number.isFinite(d.breakUsedMinutes) ? d.breakUsedMinutes : 0,
+    breakShiftKey: typeof d.breakShiftKey === 'string' ? d.breakShiftKey : null,
     shift: (['shift1', 'shift2', 'none'].includes(d.shift as string) ? d.shift : 'none') as ShiftId,
     monthlySalary: typeof d.monthlySalary === 'number' && Number.isFinite(d.monthlySalary) ? d.monthlySalary : 8000,
     owedToAdmin: typeof d.owedToAdmin === 'number' && Number.isFinite(d.owedToAdmin) ? d.owedToAdmin : 0,
@@ -1346,6 +1352,8 @@ function normalizeShiftReport(id: string, data: Record<string, unknown>): ShiftR
     offlineMinutes: d.offlineMinutes ?? 0,
     lateMinutes: d.lateMinutes ?? 0,
     absent: d.absent ?? false,
+    // (v73) دقايق البريك — تقارير قديمة من غير الحقل = 0
+    breakMinutes: typeof d.breakMinutes === 'number' && Number.isFinite(d.breakMinutes) ? d.breakMinutes : 0,
     createdAt: typeof d.createdAt === 'number' ? d.createdAt : 0,
   }
 }
@@ -1368,6 +1376,150 @@ export function subscribeShiftReports(cb: (reports: ShiftReport[]) => void): () 
     return () => unsub()
   } catch (e) {
     reportError('مزامنة تقارير الشفتات', e)
+    return () => {}
+  }
+}
+
+// ---------------------------------------------------------------------------
+//  التحصيل اليومي (v73) — مستند courierDues/{driverCode}_{YYYY-MM-DD}:
+//  عمولة المطعم المخصومة عند الاستلام + أجرة التوصيل لكل طلب اتوصل في
+//  اليوم. بيتسجل عند تأكيد التوصيل (معاملة ذرّية — نفس الطلب ميتسجلش
+//  مرتين)، والأدمن بيعلّم «تم التحصيل» لما يستلم الكاش آخر الشيفت.
+// ---------------------------------------------------------------------------
+
+function normalizeCourierDue(id: string, data: Record<string, unknown>): CourierDue {
+  const d = data as unknown as Partial<CourierDue>
+  const lines = Array.isArray(d.lines)
+    ? (d.lines as CourierDueLine[]).filter((l) => l && typeof l.orderNo === 'string')
+    : []
+  return {
+    id: d.id ?? id,
+    driverCode: d.driverCode ?? '',
+    driverName: d.driverName ?? 'مندوب',
+    date: d.date ?? '',
+    lines,
+    totalCommission: typeof d.totalCommission === 'number' ? d.totalCommission : lines.reduce((s, l) => s + (l.commission || 0), 0),
+    totalDeliveryFees: typeof d.totalDeliveryFees === 'number' ? d.totalDeliveryFees : lines.reduce((s, l) => s + (l.deliveryFee || 0), 0),
+    total: typeof d.total === 'number' ? d.total : lines.reduce((s, l) => s + (l.commission || 0) + (l.deliveryFee || 0), 0),
+    collected: d.collected ?? false,
+    collectedAt: typeof d.collectedAt === 'number' ? d.collectedAt : null,
+    collectedBy: typeof d.collectedBy === 'string' ? d.collectedBy : null,
+    createdAt: typeof d.createdAt === 'number' ? d.createdAt : 0,
+    updatedAt: typeof d.updatedAt === 'number' ? d.updatedAt : 0,
+  }
+}
+
+/** يسجّل طلب متوصّل في مستحق اليوم بتاع المندوب — معاملة ذرّية؛ نفس
+ *  الطلب لو اتسجل قبل كده (دوسة مكررة) مبيتضفش تاني. التاريخ بتوقيت
+ *  القاهرة (من وقت التسليم). */
+export async function accrueCourierDueTx(
+  orderNo: string,
+  food: number,
+  commission: number,
+  deliveryFee: number,
+  driverCode: string,
+  driverName: string,
+  deliveredAt: number,
+): Promise<{ ok: boolean }> {
+  try {
+    const db = getDb()
+    if (!db) return { ok: false }
+    const date = cairoDateStr(deliveredAt)
+    const id = `${driverCode}_${date}`
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'courierDues', id)
+      const snap = await tx.get(ref)
+      const cur = snap.exists() ? (snap.data() as Record<string, unknown>) : null
+      const lines: CourierDueLine[] = Array.isArray(cur?.lines)
+        ? [...(cur!.lines as CourierDueLine[])]
+        : []
+      // نفس الطلب متسجل قبل كده — دوسة توصيل مكررة، مفيش ازدواج.
+      if (lines.some((l) => l.orderNo === orderNo)) return
+      lines.push({ orderNo, food, commission, deliveryFee, deliveredAt })
+      const totalCommission = Math.round(lines.reduce((s, l) => s + (l.commission || 0), 0) * 100) / 100
+      const totalDeliveryFees = Math.round(lines.reduce((s, l) => s + (l.deliveryFee || 0), 0) * 100) / 100
+      tx.set(
+        ref,
+        {
+          id,
+          driverCode,
+          driverName,
+          date,
+          lines,
+          totalCommission,
+          totalDeliveryFees,
+          total: Math.round((totalCommission + totalDeliveryFees) * 100) / 100,
+          collected: cur?.collected === true,
+          collectedAt: (cur?.collectedAt as number | null) ?? null,
+          collectedBy: (cur?.collectedBy as string | null) ?? null,
+          createdAt: (cur?.createdAt as number) ?? deliveredAt,
+          updatedAt: Date.now(),
+        },
+        { merge: true },
+      )
+    })
+    return { ok: true }
+  } catch (e) {
+    reportError('مستحق يومي', e)
+    return { ok: false }
+  }
+}
+
+/** الأدمن بيعلّم مستحق اليوم «تم التحصيل» — معاملة ذرّية: المستند
+ *  بيتعلّم متحصل (بالوقت ورقم الأدمن)، والمبلغ بيتخصم من اللي على
+ *  المندوب للإدارة (اتسجل عليه عند كل تسليم) وبيتضاف لإجمالي ما
+ *  سدده. لو متحصّل قبل كده بيرجع alreadyCollected. */
+export async function collectCourierDueTx(
+  docId: string,
+  adminCode: string,
+): Promise<{ ok: boolean; total?: number; alreadyCollected?: boolean }> {
+  try {
+    const db = getDb()
+    if (!db) return { ok: false }
+    const result = await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'courierDues', docId)
+      const snap = await tx.get(ref)
+      if (!snap.exists()) return { ok: false as const, alreadyCollected: false as const, total: 0 }
+      const data = snap.data() as Record<string, unknown>
+      if (data.collected === true) return { ok: false as const, alreadyCollected: true as const, total: 0 }
+      const total = Math.round(Number(data.total ?? 0) * 100) / 100
+      const driverCode = String(data.driverCode ?? '')
+      const dRef = doc(db, 'drivers', driverCode)
+      const dSnap = await tx.get(dRef)
+      const curOwed = Number(dSnap.data()?.owedToAdmin ?? 0)
+      const curPaid = Number(dSnap.data()?.totalPaid ?? 0)
+      tx.set(ref, { collected: true, collectedAt: Date.now(), collectedBy: adminCode, updatedAt: Date.now() }, { merge: true })
+      tx.set(
+        dRef,
+        {
+          owedToAdmin: Math.max(0, Math.round((curOwed - total) * 100) / 100),
+          totalPaid: Math.round((curPaid + total) * 100) / 100,
+        },
+        { merge: true },
+      )
+      return { ok: true as const, alreadyCollected: false as const, total }
+    })
+    if (!result.ok) return { ok: false, alreadyCollected: result.alreadyCollected }
+    return { ok: true, total: result.total }
+  } catch (e) {
+    reportError('تحصيل يومي', e)
+    return { ok: false }
+  }
+}
+
+/** اشتراك حي في مستحقات المناديب اليومية — للأدمن وموظف المتابعة. */
+export function subscribeCourierDues(cb: (dues: CourierDue[]) => void): () => void {
+  try {
+    const db = getDb()
+    if (!db) return () => {}
+    const unsub = onSnapshot(
+      query(collection(db, 'courierDues'), limit(200)),
+      (snap) => cb(snap.docs.map((d) => normalizeCourierDue(d.id, d.data() as Record<string, unknown>))),
+      (err) => reportError('مزامنة المستحقات اليومية', err),
+    )
+    return () => unsub()
+  } catch (e) {
+    reportError('مزامنة المستحقات اليومية', e)
     return () => {}
   }
 }
@@ -1631,6 +1783,10 @@ function normalizeRestaurantOrder(id: string, data: Record<string, unknown>): Re
     foodTotal: d.foodTotal ?? 0,
     deliveryFee: d.deliveryFee ?? 0,
     commission: d.commission ?? 0,
+    // (v73) نموذج العمولة — طلبات قديمة من غير الحقل = legacy.
+    commissionModel: d.commissionModel === 'courier-deduct' ? 'courier-deduct' : 'legacy',
+    commissionRate: typeof d.commissionRate === 'number' && Number.isFinite(d.commissionRate) ? d.commissionRate : 0.1,
+    paidToRestaurant: typeof d.paidToRestaurant === 'number' ? d.paidToRestaurant : null,
     address: d.address ?? '',
     addressLat: d.addressLat ?? null,
     addressLng: d.addressLng ?? null,

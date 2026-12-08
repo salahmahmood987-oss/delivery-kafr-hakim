@@ -1,6 +1,7 @@
 import type {
   AdminSettings,
   CourierApplication,
+  CourierDue,
   DriverProfile,
   LaunchWaitlistEntry,
   MenuItem,
@@ -38,6 +39,9 @@ export interface AppState {
   offlineGaps: OfflineGap[]
   /** (v72) طلبات الانضمام كمندوب توصيل مطاعم — للأدمن وموظف المتابعة */
   courierApplications: CourierApplication[]
+  /** (v73) مستحقات المناديب اليومية لصلاح (عمولة + توصيل) — للأدمن
+   *  (تحصيل) وموظف المتابعة (عرض بس) */
+  courierDues: CourierDue[]
   /** قايمة انتظار التوسع — عملاء من برّه النطاق سابوا أرقامهم (للإدارة فقط) */
   waitlist: WaitlistEntry[]
   /** قايمة انتظار الإطلاق (v44) — عملاء سابوا أرقامهم عشان نبلغهم لما الخدمة تشتغل (للإدارة فقط) */
@@ -102,6 +106,10 @@ export function defaultDriver(): DriverProfile {
     shift: 'none',
     monthlySalary: 8000,
     owedToAdmin: 0,
+    // (v73) البريك — مش في بريك، ومستخدمش حاجة من ساعة الشفت دي
+    breakStartedAt: null,
+    breakUsedMinutes: 0,
+    breakShiftKey: null,
     online: false,
     sharingLocation: true,
     ratingAvg: 0,
@@ -131,6 +139,7 @@ export function defaultState(): AppState {
     salaryPayments: [],
     offlineGaps: [],
     courierApplications: [],
+    courierDues: [],
     waitlist: [],
     launchWaitlist: [],
     supportChats: [],
@@ -170,6 +179,7 @@ export function loadState(): AppState {
       salaryPayments: [],
       offlineGaps: [],
       courierApplications: [],
+      courierDues: [],
       waitlist: [],
       launchWaitlist: [],
       supportChats: [],
