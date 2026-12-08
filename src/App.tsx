@@ -5096,12 +5096,6 @@ export default function App() {
     return `🏢 ${bits.join('، ')}${bits.length > 0 && lm ? ' — ' : ''}${lm ? `جنب ${lm}` : ''}`
   }
 
-  /** (v24→v26) سطر الشقة والدور — بقى يشمل العمارة والعلامة المميزة:
-   *  بيعرض اللي موجود بس؛ null لو مفيش حاجة (طلبات قديمة)، والسطر
-   *  بيختفي من العرض. */
-  const orderApartmentLine = (o: RestaurantOrder): string | null =>
-    addressDetailsLine({ building: o.building, apartment: o.apartment, floor: o.floor, landmark: o.landmark })
-
   /** (v31) اسم العميل للعرض على الكابتن — لو الاسم هو الافتراضي 'عميل'
    *  أو فاضي (ملف الراكب من غير اسم)، اعرض يوزر نيم تلقائي مولّد من
    *  آخر 4 أرقام من التليفون: «عميل-4683». الاشتقاق وقت العرض بس —
@@ -5779,7 +5773,6 @@ export default function App() {
             <div className="muted">العميل: {displayCustomerName(o)} — <a className="phone-chip" href={`tel:${o.customerPhone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {o.customerPhone}</a></div>
           )}
           <div className="muted">التوصيل: {cleanAddressLabel(o.address)}</div>
-          {orderApartmentLine(o) ? <div className="muted">{orderApartmentLine(o)}</div> : null}
           {view !== 'restaurant' && captainLine}
           {props.extraLine}
           {moneyBlock}
@@ -5956,7 +5949,6 @@ export default function App() {
                 </span>
               )}
             </div>
-            {orderApartmentLine(o) ? <div className="muted">{orderApartmentLine(o)}</div> : null}
           </>
         )}
         <button type="button" className="kh-items-toggle" onClick={toggleItems} aria-expanded={expanded}>
