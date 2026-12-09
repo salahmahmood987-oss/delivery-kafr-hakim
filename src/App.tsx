@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
-import { ArrowRight, Bike, Check, ChevronLeft, MapPin, MessageSquare, Minus, Plus, Search, ShoppingBag, Sparkles, Trash2, X } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, Banknote, BarChart3, Bell, Bike, Car, Check, CheckCircle2, ChevronLeft, Clock, Coffee, Crosshair, Eye, FileText, Headset, History, IdCard, LayoutGrid, ListOrdered, LogOut, MapPin, MessageSquare, Minus, Package, PackageCheck, Pencil, Phone, Play, Plus, PlusCircle, Rocket, Save, Search, Send, ShieldCheck, ShoppingBag, Sparkles, Square, Store, Tag, Ticket, TicketPercent, Trash2, User, UserPlus, Users, Utensils, Wallet, Wrench, X, Zap } from 'lucide-react'
 import { Geolocation } from '@capacitor/geolocation'
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera'
 import { Capacitor } from '@capacitor/core'
@@ -11,7 +11,7 @@ import type { MapMode } from './MapView'
 import { bearingDeg, distanceToPolylineM, fetchOsrmRoute, formatNavDistance, navChooserTargetForOrder, navChooserTargetForRide, nextManeuver, nextNavDisplay } from './nav'
 import type { NavDisplay, NavDisplayState } from './nav'
 import type { NavRoute } from './nav'
-import { IconBack, IconBell, IconChat, IconCheck, IconDriver, IconEdit, IconHistory, IconList, IconMic, IconMicOff, IconNav, IconPhone, IconPhoneOff, IconPin, IconSettings, IconShield, IconSwap, IconTrash, IconUser, IconVolume, IconWallet } from './icons'
+import { IconBack, IconCheck, IconDriver, IconEdit, IconHistory, IconMic, IconMicOff, IconNav, IconPhone, IconPhoneOff, IconPin, IconShield, IconSwap, IconTrash, IconUser, IconVolume, IconWallet } from './icons'
 import logoUrl from './assets/icon-1024.png'
 import coverAbuIslamImg from './assets/cover-abu-islam.jpg'
 import coverZizoImg from './assets/cover-zizo.jpg'
@@ -311,7 +311,7 @@ function avatar(url: string | null | undefined, name: string) {
   return url ? (
     <img src={url} alt={name} className="avatar" />
   ) : (
-    <span className="avatar avatar-placeholder">{name.trim().charAt(0) || '؟'}</span>
+    <span className="avatar avatar-placeholder">{name.trim().charAt(0) || '👤'}</span>
   )
 }
 
@@ -1024,6 +1024,11 @@ export default function App() {
   const [serviceKind, setServiceKind] = useState<ServiceKind>('ride_tuktuk')
   // (v6) تبويبات العميل على شبه الديمو: الرئيسية / مشوار / مطاعم / طلب خاص / طلباتي
   const [custTab, setCustTab] = useState<'home' | 'rides' | 'food' | 'errand' | 'orders'>('home')
+  // (v79) حالات محلية لشاشات العميل الجديدة — بحث الرئيسية، فلتر
+  // طلباتي، وخطوة معالج الطلب الخاص. محلية بس، مبتغيّرش أي فلو.
+  const [v79HomeQuery, setV79HomeQuery] = useState('')
+  const [v79OrdersFilter, setV79OrdersFilter] = useState<'all' | 'active' | 'cancelled'>('all')
+  const [v79ErrandStep, setV79ErrandStep] = useState(1)
   // (v34) كل تبويب بيحتفظ بحقوله لوحده — المشوار والطلب الخاص كانوا
   // بيتشاركوا نفس حقول الركوب/الوجهة، فالنص كان بيتسرب من تبويب
   // للتاني. عند التبديل بنحفظ حقول التبويب اللي خرجنا منه وبنرجّع
@@ -1087,6 +1092,10 @@ export default function App() {
   const supportStatusPill = <span className="kh-pill">{browserOnline ? 'متصل' : 'غير متصل'}</span>
   // (v6) تبويبات لوحة الإدارة الفرعية على شبه الديمو
   const [adminTab, setAdminTab] = useState<'stats' | 'accounts' | 'add-store' | 'pricing' | 'stores' | 'more' | 'support' | 'monitor'>('stats')
+  // (v79 wave 2 — إدارة) حالة محلية: مرحلة إضافة المطعم + بحث/فلتر المحلات.
+  const [v79AddStage, setV79AddStage] = useState(1)
+  const [v79StoresQuery, setV79StoresQuery] = useState('')
+  const [v79StoresFilter, setV79StoresFilter] = useState<'all' | 'approved' | 'pending'>('all')
   // (v42) بوابة أدوات المطوّر بتتقيم مرة واحدة عند تحميل الصفحة —
   // قبل كده كانت بتتقرا من الـ URL/localStorage مع كل رسمة، فأي
   // تبويب تاني على نفس الدومين يغيّرها كان ممكن يقلّب الزرار في
@@ -5731,10 +5740,10 @@ export default function App() {
 
   const OrderTimeline = ({ o }: { o: RestaurantOrder }) => {
     if (o.status === 'cancelled') {
+      // (v79 fix) الملغي بيظهر «ملغي» بس — قبل كده كان بيوري خطوة
+      // «بيتجهز» جنب «ملغي» فالحالة كانت متناقضة.
       return (
         <div className="kh-order-timeline">
-          <span className="kh-tl-step">بيتجهز</span>
-          <span className="kh-tl-sep">←</span>
           <span className="kh-tl-step cancelled">ملغي ✕</span>
         </div>
       )
@@ -5764,6 +5773,9 @@ export default function App() {
     onToggleExpand?: () => void
     /** سطر إضافي (مثلاً «مستني بقاله…» في المتابعة، أو حالة الإرجاع) */
     extraLine?: ReactNode
+    /** (v79) خط زمني مصغّر اختياري من شاشة طلباتي — بيترسم في جسم
+        الكارت؛ undefined يعني مفيش تغيير لباقي الشاشات. */
+    timeline?: ReactNode
     className?: string
     onClick?: (e: MouseEvent) => void
   }) => {
@@ -5809,9 +5821,10 @@ export default function App() {
           <div className="kh-ord-rest">{o.restaurantName}</div>
           <div>
             <span className="kh-window-code">🪟 شباك {orderPickupCode(o)}</span>{' '}
-            <span className="kh-status">{RESTAURANT_ORDER_LABELS[o.status]}</span>
+            <span className={`kh-status${o.status === 'cancelled' ? ' red' : o.status === 'delivered' ? ' green' : ''}`}>{RESTAURANT_ORDER_LABELS[o.status]}</span>
           </div>
           <OrderTimeline o={o} />
+          {props.timeline}
           <div className="muted">{itemsLabel(o.items.length)}: {o.items.map((i) => `${i.name} × ${i.qty}`).join('، ')}</div>
           {view !== 'customer' && (
             <div className="muted">العميل: {displayCustomerName(o)} — <a className="phone-chip" href={`tel:${o.customerPhone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {o.customerPhone}</a></div>
@@ -5893,7 +5906,7 @@ export default function App() {
       const bd = o.breakdown
       const distToBroken = bd.lat != null && bd.lng != null && driverPos ? distanceKm(driverPos, { lat: bd.lat, lng: bd.lng }) : null
       return (
-        <div key={o.id} className="kh-order-sheet v78-live-sheet" style={{ border: '2px solid #dc2626' }}>
+        <div key={o.id} className="kh-order-sheet v78-live-sheet v79-live-sheet v79-live-handover" style={{ border: '2px solid #dc2626' }}>
           <div className="sheet-handle" />
           <div className="kh-order-head">
             <div>
@@ -5934,10 +5947,14 @@ export default function App() {
     const expanded = expandedItemsOrderId === o.id
     const toggleItems = () => setExpandedItemsOrderId(expanded ? null : o.id)
     const badge = o.status === 'ready'
-      ? <span className="kh-ready-badge">جاهز</span>
+      ? <span className="v79-live-status ready">جاهز</span>
       : o.status === 'picked_up'
-        ? <span className="kh-ready-badge">تم الاستلام ✅</span>
-        : <span className="kh-prep-badge">بيتجهز</span>
+        ? <span className="v79-live-status picked">تم الاستلام ✅</span>
+        : <span className="v79-live-status prep">بيتجهز</span>
+    // (v79) مؤشر المراحل من الحالة الحقيقية — مفيش حالة on_the_way
+    // منفصلة: picked_up يعني «في الطريق» (و«استلمت» مكتملة).
+    const liveStageIdx = o.status === 'delivered' ? 3 : o.status === 'picked_up' ? 2 : 0
+    const liveStages = ['بيتجهز', 'استلمت', 'في الطريق', 'تم التوصيل']
     // (v24) بوابة «تم التوصيل»: المسافة الحية لمكان العميل بالمتر —
     // الزرار مبيتفتحش غير على بعد 200 متر أو أقل. fail-open: من غير
     // إحداثيات عميل أو من غير GPS عند الكابتن، الزرار شغال زي ما هو
@@ -5952,101 +5969,129 @@ export default function App() {
     // على زرار 💬 (مفيش شات في مرحلة «جاهز للاستلام» لسه — الطلب مش مسند ليّا)
     const chatUnread = stage !== 'claimable' ? orderChatUnread(orderChatThreadId('restaurant', o.id), 'driver') : 0
     return (
-      <div key={o.id} className="kh-order-sheet v78-live-sheet">
+      <div key={o.id} className="kh-order-sheet v78-live-sheet v79-live-sheet">
         <div className="sheet-handle" />
-        <div className="kh-order-head">
-          <div>
-            <b style={{ fontSize: 18 }}>{o.restaurantName}</b>
-            <div className="muted">{eta != null ? `${etaLabel(eta)} • 1 طلب` : '1 طلب'}</div>
+        {/* (v79) هيرو رقم الأوردر — كارت كحلي: الرقم كبير + شباك دهبي. */}
+        <section className="v79-live-hero">
+          <div className="v79-live-hero-top">
+            <span className="v79-live-hero-label">رقم الأوردر</span>
+            {badge}
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span className="kh-order-ic">🍽️</span>
+          <div className="v79-live-hero-main">
+            <span className="v79-live-hero-no">#{orderDisplayNo(o)}</span>
+            {/* (v22) كود الشباك — آخر رقمين من رقم الطلب، الكابتن بيقوله
+                للمطعم وهو بيستلم («اديني اوردر شباك 22»). */}
+            <span className="v79-live-window">
+              <span className="v79-live-window-label">🪟 الشباك</span>
+              <span className="v79-live-window-no">{orderPickupCode(o)}</span>
+            </span>
           </div>
-        </div>
-        {driverRestaurantLoc(o)}
+          <div className="v79-live-hero-sub">{o.restaurantName} • {eta != null ? etaLabel(eta) : '1 طلب'}</div>
+        </section>
+        {/* (v79) خط المراحل — من o.status الحقيقي. */}
+        <section className="v79-live-stages" aria-label="مراحل الطلب">
+          {liveStages.map((label, idx) => (
+            <span key={label} className="v79-live-stage-cell">
+              <span className={`v79-live-stage${idx === liveStageIdx ? ' current' : idx < liveStageIdx ? ' done' : ''}`}>{label}</span>
+              {idx < liveStages.length - 1 && <span className="v79-live-stage-sep" aria-hidden>←</span>}
+            </span>
+          ))}
+        </section>
+        {/* (v79) كارت المطعم والفلوس المرحلية — زرار «اتجه للمطعم» جوّه
+            driverRestaurantLoc بيفتح نافذة اختيار الملاحة
+            (openOrderNavChooser) زي قبل كده. */}
+        <section className="v79-live-rest-card">
+          <div className="v79-live-rest-head">
+            <span className="v79-live-rest-ic"><Utensils size={18} /></span>
+            <div>
+              <div className="v79-live-rest-label">المطعم</div>
+              <div className="v79-live-rest-name">{o.restaurantName}</div>
+            </div>
+          </div>
+          {driverRestaurantLoc(o)}
+          <div className="v79-live-money">{driverOrderMoneyBox(o, stage === 'claimable' ? 'full' : stage)}</div>
+          <div className="muted">الدفع: كاش عند الاستلام 💵</div>
+          <button type="button" className="kh-items-toggle" onClick={toggleItems} aria-expanded={expanded}>
+            <span aria-hidden>{expanded ? '⌃' : '⌄'}</span> {itemsLabel(o.items.length)}
+          </button>
+          {expanded && (
+            <div className="kh-order-items">
+              {o.items.map((i, idx) => (
+                <div key={idx} className="kh-order-item">
+                  <span>×{i.qty} {i.name}</span>
+                  <b>{money(i.price * i.qty)}</b>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
         {/* (v73) وجهة العميل مخفية عن المندوب لحد الاستلام — قبلها بيشوف
             المطعم بس (الاسم والعنوان والرقم والشات والخريطة كلهم بعد
             «تأكيد الاستلام»). */}
         {isPickedUp ? (
-          driverCustomerLoc(o)
-        ) : (
-          <div className="muted">🔒 عنوان العميل ورقمه هيظهروا بعد ما تستلم الطلب من المطعم.</div>
-        )}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 10, flexWrap: 'wrap' }}>
-          {badge}
-          <button type="button" className="kh-order-num" onClick={toggleItems} aria-label="رقم الطلب — دوس لعرض الأصناف">
-            <span aria-hidden>⤢</span> {orderDisplayNo(o)}
-          </button>
-          {/* (v22) كود الشباك — آخر رقمين من رقم الطلب، الكابتن بيقوله
-              للمطعم وهو بيستلم («اديني اوردر شباك 22»). */}
-          <span className="kh-window-code">🪟 شباك {orderPickupCode(o)} — طلب #{orderDisplayNo(o)}</span>
-        </div>
-        <div className="muted" style={{ fontSize: 12 }}>— آخر رقمين من رقم الطلب، بتقوله للمطعم عند الاستلام</div>
-        {/* (v73) العميل (اسم + رقم + شات + تفاصيل العنوان) بيظهر بس بعد
-            الاستلام — قبلها المندوب مبيعرفش مين العميل ولا عنوانه. */}
-        {isPickedUp && (
-          <>
-            <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <section className="v79-live-cust-card">
+            <div className="v79-live-cust-label">بيانات العميل</div>
+            {driverCustomerLoc(o)}
+            <div className="v79-live-cust-row">
               <span>{displayCustomerName(o)}</span>
-              <a className="call-icon-btn" href={`tel:${o.customerPhone}`} aria-label="اتصل بالعميل" onClick={(e) => e.stopPropagation()}><IconPhone /></a>
-              {stage !== 'claimable' && (
-                <span className="kh-icon-wrap">
-                  <button type="button" className="call-icon-btn chat" onClick={() => openOrderChatForRestaurant(o)} aria-label="كلم العميل">💬</button>
-                  {chatUnread > 0 && <span className="kh-cart-badge">{chatUnread}</span>}
-                </span>
+            </div>
+          </section>
+        ) : (
+          <div className="muted v79-live-lock">🔒 عنوان العميل ورقمه هيظهروا بعد ما تستلم الطلب من المطعم.</div>
+        )}
+        {/* (v79) فوتر الإجراءات — نفس الأزرار والشروط الحقيقية. */}
+        {stage === 'pickedUp' && (
+          <footer className="v79-live-footer">
+            <div className="v79-live-actions-grid">
+              <a className="v79-live-grid-btn" href={`tel:${o.customerPhone}`} aria-label="اتصل بالعميل" onClick={(e) => e.stopPropagation()}><Phone size={15} /> اتصال</a>
+              <span className="kh-icon-wrap v79-live-chat-wrap">
+                <button type="button" className="v79-live-grid-btn" onClick={() => openOrderChatForRestaurant(o)} aria-label="كلم العميل"><MessageSquare size={15} /> شات</button>
+                {chatUnread > 0 && <span className="kh-cart-badge">{chatUnread}</span>}
+              </span>
+              {o.breakdown ? (
+                <span className="v79-live-grid-note">🛠️ بلاغ العطل اتبعت ✅ — الأدمن والمشرف شايفين مكانك، استنى التحويل.</span>
+              ) : (
+                <button type="button" className="v79-live-grid-btn danger" onClick={() => void reportBreakdown(o)}><Wrench size={15} /> عطلت</button>
               )}
             </div>
-          </>
-        )}
-        <button type="button" className="kh-items-toggle" onClick={toggleItems} aria-expanded={expanded}>
-          <span aria-hidden>{expanded ? '⌃' : '⌄'}</span> {itemsLabel(o.items.length)}
-        </button>
-        {expanded && (
-          <div className="kh-order-items">
-            {o.items.map((i, idx) => (
-              <div key={idx} className="kh-order-item">
-                <span>×{i.qty} {i.name}</span>
-                <b>{money(i.price * i.qty)}</b>
-              </div>
-            ))}
-          </div>
-        )}
-        {driverOrderMoneyBox(o, stage === 'claimable' ? 'full' : stage)}
-        <div className="muted">الدفع: كاش عند الاستلام 💵</div>
-        {stage === 'assigned' && o.status === 'ready' && (
-          <button className="kh-black-btn kh-pickup-btn" disabled={pickupBusyId === o.id} onClick={() => void confirmPickupOrder(o)}>{pickupBusyId === o.id ? 'بيتأكد…' : 'تأكيد الاستلام'}</button>
-        )}
-        {stage === 'pickedUp' && (
-          <>
             {/* (v60) كشف الوصول التلقائي — بانر ثابت في الشيت لما الكابتن
                 يبقى على بعد 20 متر أو أقل من عنوان التوصيل. */}
             {arrivalOrderId === o.id && (
-              <p className="notice">📍 وصلت للعميل؟ 🎉 أنت عند عنوان التوصيل — سلّم الطلب واستلم الكاش.</p>
+              <p className="notice v79-live-arrival">📍 وصلت للعميل؟ 🎉 أنت عند عنوان التوصيل — سلّم الطلب واستلم الكاش.</p>
             )}
             {/* (v59) تأكيد قبل التسليم — دوسة غلط على «تم التوصيل» كانت
                 بتسلّم الطلب فوراً؛ دلوقتي شيت تأكيد جوّه التطبيق أولاً
                 (askConfirm — أبداً confirm() الأصلية)، والتأكيد بس هو
                 اللي يكمّل الكتابة. بوابة الـ 200 متر زي ما هي
                 (الزرار مقفول أصلاً لو بعيد). */}
-            <button className="kh-black-btn kh-deliver-btn" disabled={deliveredBlocked || deliveredBusyId === o.id} onClick={() => void (async () => { if (deliveredBusyId) return; const ok = await askConfirm({ title: 'سلّمت الطلب؟', message: `متأكد إنك سلّمت طلب #${orderDisplayNo(o)} للعميل واستلمت الكاش؟`, confirmLabel: 'أيوه، سلّمته ✅' }); if (!ok) return; await deliverRestaurantOrder(o) })()}>{deliveredBusyId === o.id ? 'بيتسلّم…' : 'تم التوصيل ✅ — استلمت الكاش'}</button>
+            <button type="button" className="v79-live-deliver" disabled={deliveredBlocked || deliveredBusyId === o.id} onClick={() => void (async () => { if (deliveredBusyId) return; const ok = await askConfirm({ title: 'سلّمت الطلب؟', message: `متأكد إنك سلّمت طلب #${orderDisplayNo(o)} للعميل واستلمت الكاش؟`, confirmLabel: 'أيوه، سلّمته ✅' }); if (!ok) return; await deliverRestaurantOrder(o) })()}>{deliveredBusyId === o.id ? 'بيتسلّم…' : 'تم التوصيل ✅ — استلمت الكاش'}</button>
             {deliveredBlocked && custPos && driverPos && (
-              <p className="warn">📍 لازم توصل لمكان العميل الأول — على بعد {distToCustomerM < 1000 ? `${Math.round(distToCustomerM)} متر` : `${distanceKm(driverPos, custPos)} كم`} منك</p>
+              <p className="warn v79-live-warn">📍 لازم توصل لمكان العميل الأول — على بعد {distToCustomerM < 1000 ? `${Math.round(distToCustomerM)} متر` : `${distanceKm(driverPos, custPos)} كم`} منك</p>
             )}
             {/* (v28) العميل مش بيرد — بلاغ للدعم مربوط بالطلب، مرة واحدة بس */}
-            <button type="button" className="btn soft" style={{ width: '100%', marginTop: 10 }} onClick={() => void reportCustomerUnreachable({ kind: 'restaurant', orderId: o.id, orderNo: orderDisplayNo(o) })}>📵 العميل مش بيرد</button>
-          </>
+            <button type="button" className="v79-live-unreachable" onClick={() => void reportCustomerUnreachable({ kind: 'restaurant', orderId: o.id, orderNo: orderDisplayNo(o) })}>📵 العميل مش بيرد</button>
+          </footer>
         )}
-        {/* (v68) بلاغ العطل — على شيت الطلب النشط (مسند أو مستلم): تنبيه
-            فوري للأدمن/الدعم/المشرف بمكاني عشان يحوّلوا الطلب. */}
-        {(stage === 'assigned' || stage === 'pickedUp') && (
-          o.breakdown ? (
-            <p className="notice" style={{ marginTop: 10 }}>🛠️ بلاغ العطل اتبعت ✅ — الأدمن والمشرف شايفين مكانك، استنى التحويل.</p>
-          ) : (
-            <button type="button" className="btn soft kh-breakdown-btn" style={{ width: '100%', marginTop: 10 }} onClick={() => void reportBreakdown(o)}>🛠️ عطلت بالمكنة</button>
-          )
+        {stage === 'assigned' && (
+          <footer className="v79-live-footer">
+            <div className="v79-live-pre-row">
+              {/* (v68) بلاغ العطل — على شيت الطلب النشط: تنبيه فوري
+                  للأدمن/الدعم/المشرف بمكاني عشان يحوّلوا الطلب. */}
+              {o.breakdown ? (
+                <p className="notice v79-live-arrival">🛠️ بلاغ العطل اتبعت ✅ — الأدمن والمشرف شايفين مكانك، استنى التحويل.</p>
+              ) : (
+                <button type="button" className="v79-live-breakdown" onClick={() => void reportBreakdown(o)}><Wrench size={15} /> عطلت بالمكنة</button>
+              )}
+              {o.status === 'ready' && (
+                <button type="button" className="v79-live-pickup" disabled={pickupBusyId === o.id} onClick={() => void confirmPickupOrder(o)}>{pickupBusyId === o.id ? 'بيتأكد…' : 'تأكيد الاستلام'} <Check size={17} strokeWidth={3} /></button>
+              )}
+            </div>
+          </footer>
         )}
         {stage === 'claimable' && (
-          <button className="btn" onClick={() => void claimOrderClick(o)}>هوصّل الطلب ده {effectiveDriver.vehicleType === 'tuk-tuk' ? '🛺' : '🏍️'}</button>
+          <footer className="v79-live-footer">
+            <button type="button" className="v79-live-claim" onClick={() => void claimOrderClick(o)}>هوصّل الطلب ده {effectiveDriver.vehicleType === 'tuk-tuk' ? '🛺' : '🏍️'}</button>
+          </footer>
         )}
       </div>
     )
@@ -6217,50 +6262,65 @@ export default function App() {
     )
   }
 
+  // (v79 wave 2 — كابتن) حالة محلية لاختبار صوت التنبيه في لوحة العمل
+  // وفلتر رحلات الكابتن (الكل/مكتملة/ملغاة) — من غير أي تغيير في البيانات.
+  const [v79RingTested, setV79RingTested] = useState(false)
+  const [v79TripsFilter, setV79TripsFilter] = useState<'all' | 'completed' | 'cancelled'>('all')
+  // (v79 wave 2) زوم الخريطة من عمود التحكم الجانبي — نفس مقبض الخريطة
+  // (captainMapRef) اللي الأزرار المدمجة بتستخدمه؛ بيركّز على موقع الكابتن.
+  const v79MapZoom = (delta: number) => {
+    const map = captainMapRef.current
+    if (!map || !driverPos) return
+    const z = Math.max(1, Math.min(19, map.getZoom() + delta))
+    map.setView([driverPos.lat, driverPos.lng], z)
+  }
+
   // (v46) لوحة عمل السائقين — اتنقلت من الرئيسية للملف الشخصي: كل
   // اللي كان تحت كارت الأوردر على الرئيسية (الاسم والمركبة والحالة
   // وزرار التنبيه ووضع الشغل وإحصائيات اليوم وقوايم الطلبات الواردة
   // و«آخر رحلة») بقى هنا. نفس الأزرار ونفس الأفعال، من غير أي تغيير.
   const driverDashboardSection = (
-    <div className="v78-workboard">
-      <div className="kh-drv-head">
-        <div>
-          <span className="lbl">لوحة عمل السائقين {effectiveDriver.vehicleType === 'motorcycle' ? '🏍️' : '🛺'}</span>
-          <b>{driverTitle(effectiveDriver)} ({VEHICLE_LABELS[effectiveDriver.vehicleType || 'tuk-tuk']})</b>
+    <div className="v78-workboard v79-wb">
+      {/* (v79 wave 2) هيدر كحلي ثابت: اسم الكابتن + شارة المركبة الحقيقية
+          (نوع المركبة + الدور من بيانات السواق نفسه) + المرتب/شغل اليوم. */}
+      <header className="v79-wb-head">
+        <div className="v79-wb-head-top">
+          <div>
+            <span className="v79-wb-kicker">لوحة عمل السائقين</span>
+            <h2>{driverTitle(effectiveDriver)}</h2>
+          </div>
+          <span className="v79-wb-veh"><Bike size={13} />{VEHICLE_LABELS[effectiveDriver.vehicleType || 'tuk-tuk']} — {DRIVER_ROLE_LABELS[myRole]}</span>
         </div>
-      </div>
+        <div className="v79-wb-salary">
+          {isCourier ? (
+            <div>
+              <div className="lbl">مرتبك الشهري</div>
+              <div className="val">{money(myDriverServerDoc?.monthlySalary ?? effectiveDriver.monthlySalary ?? state.admin.defaultMonthlySalary ?? 8000)}</div>
+            </div>
+          ) : (
+            <div>
+              <div className="lbl">مكسبك اليوم</div>
+              <div className="val">{money(driverToday.earnings)}</div>
+            </div>
+          )}
+          <div>
+            <div className="lbl">شغل اليوم</div>
+            <div className="val white">{driverToday.count} مشاوير{driverToday.deliveries > 0 ? ` + ${driverToday.deliveries} توصيل مطعم` : ''}</div>
+          </div>
+        </div>
+      </header>
       {/* (v34) زرار التبديل المكرر اتشال — زرار الحالة فوق الخريطة هو
           اللي بيبدّل، وده سطر حالة بس مش زرار. */}
       {/* (v36) زرار «جرّب صوت التنبيه» جنب سطر الحالة — قبل كده كان سطر
           لوحده تحت، والكابتن مكنش بيلاقيه بسرعة. */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <p className="muted" style={{ flex: 1, margin: 0 }}>{!driverProfileLoaded ? '⏳ جارٍ تحميل حالة التوفر…' : state.driver.online ? '🟢 متاح لقبول الطلبات — بدّل من زرار الحالة فوق الخريطة' : '⚪ مش متاح للعمل — بدّل من زرار الحالة فوق الخريطة'}</p>
-        <button className="btn small" onClick={ring}><IconBell /> جرّب صوت التنبيه</button>
+      <div className="v79-wb-avail">
+        <p>{!driverProfileLoaded ? '⏳ جارٍ تحميل حالة التوفر…' : state.driver.online ? '🟢 متاح لقبول الطلبات — بدّل من زرار الحالة فوق الخريطة' : '⚪ مش متاح للعمل — بدّل من زرار الحالة فوق الخريطة'}</p>
+        <button type="button" className="v79-wb-ring" onClick={() => { ring(); setV79RingTested(true) }}><Bell size={14} /><span>{v79RingTested ? 'تم التجربة ✓' : 'جرّب صوت التنبيه'}</span></button>
       </div>
       {/* (v69) الدور نفسه يحدد الشغل — مفيش اختيار وضع شغل (مندوب
           توصيل: مطاعم بس؛ كابتن مشاوير: مشاوير ركاب + طلب خاص). */}
       {/* (v14) مركبة الكابتن ثابتة من التسجيل — مفيش تبديل بين توكتوك
           وموتوسيكل هنا: كل كابتن بيشوف نوع مركبته هو بس. */}
-      <div className="kh-veh" style={{ marginTop: 10 }}>
-        <span className="kh-veh-only">مركبتك: {VEHICLE_LABELS[effectiveDriver.vehicleType || 'tuk-tuk']} — {DRIVER_ROLE_LABELS[myRole]}</span>
-      </div>
-      <div className="kh-drv-earn">
-        <div>
-          <div className="lbl">شغل اليوم</div>
-          <div className="val">{driverToday.count} مشاوير{driverToday.deliveries > 0 ? ` + ${driverToday.deliveries} توصيل مطعم` : ''}</div>
-        </div>
-        {isCourier ? (
-          <div style={{ textAlign: 'left' }}>
-            <div className="lbl">مرتبك الشهري</div>
-            <div className="val green">{money(myDriverServerDoc?.monthlySalary ?? effectiveDriver.monthlySalary ?? state.admin.defaultMonthlySalary ?? 8000)}</div>
-          </div>
-        ) : (
-          <div style={{ textAlign: 'left' }}>
-            <div className="lbl">مكسبك اليوم</div>
-            <div className="val green">{money(driverToday.earnings)}</div>
-          </div>
-        )}
-      </div>
       {isCourier
         ? ((myDriverServerDoc?.owedToAdmin ?? effectiveDriver.owedToAdmin ?? 0) !== 0) && (
           <p className="warn">💰 المستحق عليك للإدارة: <b>{money(myDriverServerDoc?.owedToAdmin ?? effectiveDriver.owedToAdmin ?? 0)}</b> — من فلوس حصّلتها (توصيل مطاعم).</p>
@@ -6268,29 +6328,20 @@ export default function App() {
         : ((effectiveDriver.debt ?? 0) > 0) && (
           <p className="warn">💰 عليك عمولة للإدارة: <b>{money(effectiveDriver.debt ?? 0)}</b> — من مشاويرك (10% من الأجرة).</p>
         )}
-      <div className="kh-sec-head"><h3>طلبات المشاوير الواردة حالياً</h3></div>
-      {state.driver.online && (state.driver.currentLat == null || state.driver.currentLng == null) && (
-        <p className="warn">⚠️ موقعك مش واصل — شغّل الـ GPS عشان المسافات والطلبات تظهر صح.</p>
-      )}
-      {!isCourier && isDebtBlocked(state.driver.debt) && (
-        <p className="warn">⛔ وصلت لحد المديونية ({money(MAX_DEBT_EGP)}) — مش هتستقبل رحلات جديدة لحد ما تسدد.</p>
-      )}
-      {availableRides.length === 0 && <p className="muted">مفيش طلبات مشاوير دلوقتي.</p>}
-      {/* (v14) طلبات المطاعم الجاهزة للمناديب بس — كابتن المشاوير
-          مبياخدش أوردرات مطاعم أصلاً. */}
-      {(
-        <div>
-          {isCourier && (
-            <>
-              <div className="kh-sec-head"><h3>🍽️ طلبات مطاعم جاهزة للتوصيل</h3></div>
-              {state.restaurantOrders.filter((o) => o.status === 'ready' && !o.driverCode).length === 0 && <p className="muted">مفيش طلبات مطاعم جاهزة دلوقتي.</p>}
-              {state.restaurantOrders.filter((o) => o.status === 'ready' && !o.driverCode).map((o) => restaurantOrderSheet(o, 'claimable'))}
-            </>
-          )}
-          {/* (v22) طلباتي المسندة والمستلمة بتظهر كشيت أبيض فوق الخريطة
-              (تحت خريطة الكابتن مباشرة) — مش هنا. */}
+      {/* (v79 wave 2) قسم طلبات المشاوير الواردة — نفس فلو العرض (سعر +
+          «ابعت عرضي»)، من غير زرار رفض: التطبيق مفيهوش رفض للطلب أصلاً. */}
+      <section className="v79-wb-sec">
+        <div className="v79-wb-sec-head">
+          <h3>طلبات المشاوير الواردة حالياً</h3>
+          <span className="v79-wb-count">{availableRides.length}</span>
         </div>
-      )}
+        {state.driver.online && (state.driver.currentLat == null || state.driver.currentLng == null) && (
+          <p className="warn">⚠️ موقعك مش واصل — شغّل الـ GPS عشان المسافات والطلبات تظهر صح.</p>
+        )}
+        {!isCourier && isDebtBlocked(state.driver.debt) && (
+          <p className="warn">⛔ وصلت لحد المديونية ({money(MAX_DEBT_EGP)}) — مش هتستقبل رحلات جديدة لحد ما تسدد.</p>
+        )}
+        {availableRides.length === 0 && <p className="muted">مفيش طلبات مشاوير دلوقتي.</p>}
       {availableRides.map((r) => (
         <div key={r.orderNo} className="request-card">
           <div className="request-head">
@@ -6363,10 +6414,36 @@ export default function App() {
           <p className="muted request-time">وقت الطلب: {fmtTime(r.createdAt)}</p>
         </div>
       ))}
+      </section>
+      {/* (v14) طلبات المطاعم الجاهزة للمناديب بس — كابتن المشاوير
+          مبياخدش أوردرات مطاعم أصلاً. الشيتات نفسها زي ما هي
+          (restaurantOrderSheet 'claimable') — القسم بس اتعاد تصميمه. */}
+      {isCourier && (
+        <section className="v79-wb-sec">
+          <div className="v79-wb-sec-head">
+            <h3><Package size={15} />طلبات مطاعم جاهزة للتوصيل</h3>
+            <span className="v79-wb-count">{state.restaurantOrders.filter((o) => o.status === 'ready' && !o.driverCode).length}</span>
+          </div>
+          {state.restaurantOrders.filter((o) => o.status === 'ready' && !o.driverCode).length === 0 && <p className="muted">مفيش طلبات مطاعم جاهزة دلوقتي.</p>}
+          {state.restaurantOrders.filter((o) => o.status === 'ready' && !o.driverCode).map((o) => restaurantOrderSheet(o, 'claimable'))}
+        </section>
+      )}
+      {/* (v22) طلباتي المسندة والمستلمة بتظهر كشيت أبيض فوق الخريطة
+          (تحت خريطة الكابتن مباشرة) — مش هنا. */}
       {/* (v46) «آخر رحلة» اتنقلت هنا من فوتر الرئيسية — الفوتر نفسه
           مبيظهرش سطرها للسواق (للراكب بس)، والملف الشخصي تبويب منفصل
           عن لوحة الإدارة والكونسول فمش هتسرّب تحتهم أبداً. */}
-      <p>آخر رحلة: {lastRide ? `${lastRide.orderNo} — ${rideStatusLabel(lastRide.status)}` : 'لسه مفيش رحلات'}</p>
+      <div className="v79-wb-last">
+        <b>آخر رحلة: {lastRide ? `${lastRide.orderNo} — ${rideStatusLabel(lastRide.status)}` : 'لسه مفيش رحلات'}</b>
+        <div className="v79-wb-note">
+          <MapPin size={15} />
+          <span>موقعك بيشارك تلقائياً وانت متاح لقبول الطلبات — لازم عشان تشوف المسافة للعميل والعملاء يشوفوك على الخريطة، ومش هتقدر تبقى متاح والموقع مقفول.</span>
+        </div>
+      </div>
+      {/* (v79 fix) زرار الخروج اتشال من اللوحة — الملف الشخصي نفسه فيه
+          زرار «تسجيل خروج» تحت اللوحة مباشرة، والاتنين جنب بعض كانوا
+          مكررين. اللوحة مستخدمة في الملف بس، فمفيش شاشة تانية خسرت
+          زرار خروج. */}
     </div>
   )
 
@@ -6446,7 +6523,7 @@ export default function App() {
   const myBreakElapsedSec = isDriverOnBreak(state.driver) ? Math.max(0, Math.floor((nowTick - (state.driver.breakStartedAt ?? nowTick)) / 1000)) : 0
 
   const driverView = (
-    <div className="card kh-dark v78-page v78-driver">
+    <div className="card kh-dark v78-page v78-driver v79-driver">
       {/* (v21) الصفحة الرئيسية للكابتن بقت خريطة أولاً — موقعه الحي، ولو
           فيه طلب مطعم شغال معاه بتظهر علامة المطعم (برتقالي بغطا طبق)
           وعنوان العميل (شخص أزرق) على نفس الخريطة. */}
@@ -6489,13 +6566,38 @@ export default function App() {
                 أزرار الخريطة (الدعم والتحديث وإعادة التمركز والبوصلة)
                 بتفضل ظاهرة زي ما هي (مواضعها في الوضع الكامل في CSS). */}
             {!fullMapMode && (
-            <button type="button" className={`kh-map-pill${state.driver.online ? '' : ' off'}`} onClick={() => { if (driverProfileLoaded) void goOnlineToggle() }} aria-label={driverProfileLoaded ? (state.driver.online ? 'متاح — دوس عشان تبقى مش متاح' : 'مش متاح — دوس عشان تبقى متاح') : 'جارٍ تحميل الحالة…'}>
-              <span className="dot" aria-hidden />
-              <span><small>الحالة</small><b>{driverProfileLoaded ? (state.driver.online ? 'يعمل' : 'متوقف') : '…'}</b></span>
-            </button>
+            <div className="v79-map-top">
+              <button type="button" className={`kh-map-pill${state.driver.online ? '' : ' off'}`} onClick={() => { if (driverProfileLoaded) void goOnlineToggle() }} aria-label={driverProfileLoaded ? (state.driver.online ? 'متاح — دوس عشان تبقى مش متاح' : 'مش متاح — دوس عشان تبقى متاح') : 'جارٍ تحميل الحالة…'}>
+                <span className="v79-status-text">
+                  <span className="dot" aria-hidden />
+                  <span><small>الحالة</small><b>{driverProfileLoaded ? (state.driver.online ? 'يعمل' : 'متوقف') : '…'}</b></span>
+                </span>
+                <span className={`v79-switch${state.driver.online ? ' on' : ''}`} aria-hidden><span /></span>
+              </button>
+              <button type="button" className="v79-passenger-switch" onClick={() => switchRoleDirect('passenger')} aria-label="تبديل — أنا راكب">
+                <ArrowLeftRight size={14} />
+                <span>تبديل — أنا راكب</span>
+              </button>
+            </div>
             )}
             {/* (v22) زرار سماعة الدعم + زرار تحديث الموقع فوق الخريطة */}
-            <button type="button" className="kh-map-fab left" onClick={() => setRole('support')} aria-label="الدعم">🎧</button>
+            <button type="button" className="kh-map-fab left" onClick={() => setRole('support')} aria-label="الدعم"><Headset size={20} /></button>
+            {/* (v79 wave 2) عمود تحكم جانبي: زوم +/− وموقعي — مربوطين بمقبض
+                الخريطة نفسه (captainMapRef / إعادة التمركز). زرار القمر
+                الصناعي متعمد مش موجود: MapView مفيهوش prop لتبديل الطبقة
+                من برّه، وزراره المدمج (🛰️ قمر صناعي) شغال زي ما هو. */}
+            <div className="v79-map-col">
+              <div className="v79-zoom-group">
+                <button type="button" onClick={() => v79MapZoom(1)} aria-label="تكبير"><Plus size={17} /></button>
+                <button type="button" onClick={() => v79MapZoom(-1)} aria-label="تصغير"><Minus size={17} /></button>
+              </div>
+              <button type="button" className="v79-map-btn" onClick={() => handleRecenterClick()} aria-label="موقعي"><Crosshair size={17} /></button>
+            </div>
+            {/* (v79 wave 2) زرار الإدارة العائم — نفس دخول قايمة الكابتن
+                (للأدمن بس): setRole('admin'). */}
+            {isAdmin && !fullMapMode && (
+              <button type="button" className="v79-admin-fab" onClick={() => setRole('admin')} aria-label="الإدارة"><ShieldCheck size={19} /></button>
+            )}
             {/* (v59) في وضع الخريطة الكاملة الزرارين بينزلوا تحت اللافتة
                 على طول حسب ارتفاعها الحي (navBannerH) — من غير لافتة
                 بتفضل قيم CSS الثابتة. */}
@@ -6582,19 +6684,52 @@ export default function App() {
           المشاوير مالوش بريك — بيقفل براحته زي دلوقتي). تحت الخريطة
           وقبل شيتات الأوردرات. مخفي في وضع الخريطة الكاملة زي الشيتات. */}
       {isCourier && state.driver.online && myShiftActiveNow && !fullMapMode && (
-        <div className={isDriverOnBreak(state.driver) ? 'kh-break-bar on-break' : 'kh-break-bar'}>
-          {isDriverOnBreak(state.driver) ? (
-            <>
-              <span>☕ إنت في بريك — بقالك <b>{Math.floor(myBreakElapsedSec / 60)}:{String(myBreakElapsedSec % 60).padStart(2, '0')}</b>{myBreakRemaining != null ? <> • متبقي في الشفت: <b>{myBreakRemaining}</b> دقيقة</> : null}</span>
-              <button type="button" className="btn small" onClick={() => void endBreak('manual')}>إنهاء البريك ✅</button>
-            </>
-          ) : (
-            <>
-              <span>☕ بريك — متبقي لك <b>{myBreakRemaining ?? BREAK_BUDGET_MINUTES}</b> دقيقة في الشفت ده{myActiveRestaurantOrder || myCurrentRide ? ' — خلص الأوردر اللي معاك الأول' : ''}</span>
-              <button type="button" className="btn small" disabled={(myBreakRemaining ?? 0) <= 0} onClick={() => void startBreak()}>☕ بريك</button>
-              {(myBreakRemaining ?? 0) <= 0 && <span className="muted">ساعة البريك بتاعة الشفت ده خلصت</span>}
-            </>
-          )}
+        <div className="v79-brk-bar">
+          {(() => {
+            // (v79) العدّاد = المتبقي الحقيقي بالثواني — breakRemainingForShift
+            // بيخصم أصلاً القطعة الجارية من البريك، فطرح myBreakElapsedSec
+            // تاني كان هيخصمها مرتين (العدّاد كان هيجري ضعف السرعة).
+            // nowTick بيتحدث كل 30 ثانية فالعدّاد بيتحرك كل 30 ثانية
+            // زي عرض «بقالك» القديم بالظبط — مفيش تايمر جديد.
+            const inBreak = isDriverOnBreak(state.driver)
+            const remainingSec = Math.max(0, Math.floor(breakRemainingForShift(state.driver, myBreakShift, myBreakHours, nowTick) * 60))
+            const countdown = `${String(Math.floor(remainingSec / 60)).padStart(2, '0')}:${String(remainingSec % 60).padStart(2, '0')}`
+            const elapsedTxt = `${Math.floor(myBreakElapsedSec / 60)}:${String(myBreakElapsedSec % 60).padStart(2, '0')}`
+            const exhausted = (myBreakRemaining ?? 0) <= 0
+            const hasActiveOrder = !!(myActiveRestaurantOrder || myCurrentRide)
+            return (
+              <>
+                <div className="v79-brk-head">
+                  <span className="v79-brk-title">بريك الشيفت</span>
+                  <span className={`v79-brk-pill${exhausted ? ' done' : inBreak ? ' active' : ''}`}>{exhausted ? 'انتهى الرصيد' : inBreak ? 'في بريك' : 'متاح'}</span>
+                </div>
+                {inBreak ? (
+                  <>
+                    <div className="v79-brk-circle active" role="status" aria-label="في بريك">
+                      <Coffee size={26} />
+                      <span className="v79-brk-circle-label">بريك</span>
+                      <span className="v79-brk-circle-time" dir="ltr">{countdown}</span>
+                    </div>
+                    <p className="v79-brk-elapsed">☕ إنت في بريك — بقالك <b>{elapsedTxt}</b>{myBreakRemaining != null ? <> • متبقي في الشفت: <b>{myBreakRemaining}</b> دقيقة</> : null}</p>
+                    <button type="button" className="v79-brk-end" onClick={() => void endBreak('manual')}><Square size={13} fill="currentColor" /> إنهاء البريك والعودة للاتصال</button>
+                  </>
+                ) : (
+                  <>
+                    <button type="button" className={`v79-brk-circle${exhausted ? ' disabled' : ''}`} disabled={(myBreakRemaining ?? 0) <= 0} onClick={() => void startBreak()} aria-label="بريك">
+                      <Coffee size={26} />
+                      <span className="v79-brk-circle-label">بريك</span>
+                      <span className="v79-brk-circle-time" dir="ltr">{countdown}</span>
+                    </button>
+                    {!exhausted && (
+                      <button type="button" className="v79-brk-start" disabled={(myBreakRemaining ?? 0) <= 0} onClick={() => void startBreak()}><Play size={13} fill="currentColor" /> بدء البريك</button>
+                    )}
+                    <p className="v79-brk-note">☕ بريك — متبقي لك <b>{myBreakRemaining ?? BREAK_BUDGET_MINUTES}</b> دقيقة في الشفت ده{hasActiveOrder ? ' — خلص الأوردر اللي معاك الأول' : ''}</p>
+                    {exhausted && <p className="v79-brk-note">ساعة البريك بتاعة الشفت ده خلصت</p>}
+                  </>
+                )}
+              </>
+            )
+          })()}
         </div>
       )}
       {/* (v22) طلباتي المسندة والمستلمة — شيت أبيض فوق الخريطة زي طلبات.
@@ -6644,15 +6779,29 @@ export default function App() {
 
   // رحلات الكابتن: الحالية + السابقة (مكتملة أو ملغاة) (v10: شريط كحلي + كروت طلبات موحّدة)
   const driverTripsView = (
-    <div className="card kh-dark v78-page v78-trips">
-      <div className="kh-card-head">
-        <div>
-          <span className="lbl">رحلتك الحالية واللي خلصت</span>
-          <b>رحلاتي 🕐</b>
+    <div className="card kh-dark v78-page v78-trips v79-trips">
+      {/* (v79 wave 2) هيدر كحلي + فلتر الكل/مكتملة/ملغاة على الرحلات
+          السابقة الحقيقية (myPastRides) — الرحلة الحالية برّه الفلتر. */}
+      <header className="v79-trips-head">
+        <div className="v79-trips-head-top">
+          <div>
+            <span className="v79-trips-kicker">رحلتك الحالية واللي خلصت</span>
+            <h2><span>رحلاتي</span><Clock size={18} /></h2>
+          </div>
+          <span className="v79-trips-count">{myPastRides.length} رحلة سابقة</span>
         </div>
-        <span className="kh-pill">{myPastRides.length} رحلة سابقة</span>
-      </div>
+        <div className="v79-trips-tabs">
+          {([
+            { id: 'all', label: 'الكل' },
+            { id: 'completed', label: 'مكتملة' },
+            { id: 'cancelled', label: 'ملغاة' },
+          ] as const).map((tab) => (
+            <button key={tab.id} type="button" className={v79TripsFilter === tab.id ? 'active' : ''} onClick={() => setV79TripsFilter(tab.id)}>{tab.label}</button>
+          ))}
+        </div>
+      </header>
       <div className="kh-sec-head"><h3>رحلتي الحالية</h3></div>
+      <div className="v79-trip-current">
       {myCurrentRide ? (
         <div className="request-card">
           <div className="map-hero-card">
@@ -6752,10 +6901,21 @@ export default function App() {
       ) : (
         <p>مفيش رحلة شغالة دلوقتي.</p>
       )}
+      </div>
       <div className="kh-sec-head"><h3>رحلات سابقة</h3></div>
-      {myPastRides.length === 0 && <p>لسه مفيش رحلات مكتملة أو ملغاة.</p>}
-      {myPastRides.map((r) => (
-        <div key={r.orderNo} className="kh-order-card">
+      {(() => {
+        const v79FilteredTrips = v79TripsFilter === 'completed'
+          ? myPastRides.filter((r) => r.status === 'completed')
+          : v79TripsFilter === 'cancelled'
+            ? myPastRides.filter((r) => r.status === 'cancelled')
+            : myPastRides
+        if (v79FilteredTrips.length === 0) {
+          return <div className="v79-timeline-empty">{myPastRides.length === 0 ? 'لسه مفيش رحلات مكتملة أو ملغاة.' : 'لا توجد رحلات ضمن هذا الفلتر.'}</div>
+        }
+        return (
+          <div className="v79-timeline">
+            {v79FilteredTrips.map((r) => (
+              <div key={r.orderNo} className={`kh-order-card${r.status === 'cancelled' ? ' cancelled' : ''}`}>
           {/* (v40) أيقونة مركبة المشوار المتسجلة نفسها (rideIconFor) —
               #10001 مشوار توكتوك متسجل فبيبان 🛺 و#10004 🏍️، على
               الطرفين زي «مشاويري». (v38) كان بيستخدم مركبة الكابتن
@@ -6777,7 +6937,10 @@ export default function App() {
             )}
           </div>
         </div>
-      ))}
+            ))}
+          </div>
+        )
+      })()}
       {/* (v60) توصيل مطاعم مُسلَّمة — أجرة التوصيل بتتحسب في مكسب الكابتن،
           فالتوصيلات بتظهر هنا كعناصر «توصيل مطعم» بمصاريف التوصيل. */}
       <div className="kh-sec-head"><h3>توصيل مطاعم مُسلَّمة</h3></div>
@@ -6825,17 +6988,28 @@ export default function App() {
 
   // الملف الشخصي للكابتن: بياناته وبطاقته وصورته (v10: لوحة داكنة + شريط كحلي + مختار مركبة زي الرئيسية)
   const driverProfileView = (
-    <div className="card kh-dark v78-page v78-captain-profile">
-      <div className="kh-card-head">
+    <div className="card kh-dark v78-page v78-captain-profile v79-captain-profile">
+      {/* (v79 wave 2) بطاقة هوية كحلية: الصورة والكود والهاتف الحقيقيين +
+          شارات المركبة من نوع المركبة والدور الحقيقيين — من غير أي كود
+          أو رقم مكتوب يدوياً. */}
+      <section className="v79-profile-id">
+        <div className="v79-profile-avatar">{avatar(effectiveDriver.photoUrl, effectiveDriver.name)}</div>
         <div>
-          <span className="lbl">بياناتك وبطاقتك وصورتك</span>
-          <b>الملف الشخصي 👤</b>
+          <h2>{effectiveDriver.name || 'الملف الشخصي'}</h2>
+          <p dir="ltr">{effectiveDriver.phone}</p>
+          <p>التقييم: {state.driver.ratingAvg} ★ ({state.driver.ratingCount})</p>
+          <span className="v79-profile-code">كودك: {effectiveDriver.code}</span>
         </div>
-        <span className="kh-pill">كودك: {effectiveDriver.code}</span>
+      </section>
+      <div className="v79-captain-chips">
+        <span className="v79-captain-chip"><Bike size={13} />{VEHICLE_LABELS[effectiveDriver.vehicleType || 'tuk-tuk']} — {myRole === 'courier' ? 'أوردرات مطاعم بس' : 'مشاوير ركاب + طلب خاص'}</span>
+        <span className="v79-captain-chip dark"><Package size={13} />{DRIVER_ROLE_LABELS[myRole]}</span>
       </div>
       {driverFormOpen ? (
         <>
-          <div className="grid">
+          <section className="v79-prof-sec">
+            <h3>البيانات الأساسية</h3>
+            <div className="grid">
             {/* (v41) الحقول الفاضية بتبين «مش متسجل» صراحةً — قبل كده
                 كانت بتبان فاضية خالص عشان لون الـ placeholder الافتراضي
                 باهت على خلفية الـ input الكحلية الداكنة. */}
@@ -6844,22 +7018,34 @@ export default function App() {
                 مش الملف المحلي اللي ممكن يبقى برقم الكابتن السابق بعد
                 تبديل الحساب في نفس التبويب. الحقل readOnly أصلاً لما
                 يكون فيه رقم موثق، فده عرض بس. */}
-            <input dir="ltr" placeholder="رقم التليفون" value={effectiveDriver.phone} readOnly={!!verifiedPhones.driver} onChange={(e) => update({ driver: { ...state.driver, phone: e.target.value } })} />
+            {/* (v79 fix) حقل التليفون بيظهر بس لما الرقم مش موثق — لما
+                يكون موثق، صف «رقمك موثق ✓ + تغيير الرقم» اللي تحته
+                هو اللي بيعرض الرقم، والحقل المكرر كان بيخلي الزرار
+                يبان كأنه جوّه حقل التليفون. */}
+            {!verifiedPhones.driver && (
+              <input dir="ltr" placeholder="رقم التليفون" value={effectiveDriver.phone} onChange={(e) => update({ driver: { ...state.driver, phone: e.target.value } })} />
+            )}
             {verifiedPhones.driver && (
-              <p className="muted">رقمك موثق ✓ <button className="btn small soft" onClick={clearDriverVerification}><IconEdit /> تغيير الرقم</button></p>
+              <div className="v79-phone-row">
+                <div>
+                  <b dir="ltr">{effectiveDriver.phone}</b>
+                  <span>رقمك موثق ✓</span>
+                </div>
+                <button type="button" className="v79-phone-edit" onClick={clearDriverVerification}><Pencil size={12} /><span>تغيير الرقم</span></button>
+              </div>
             )}
             <input placeholder="رقم اللوحة — مش متسجل" value={state.driver.plate} onChange={(e) => update({ driver: { ...state.driver, plate: e.target.value } })} />
             <input placeholder="اللون — مش متسجل" value={state.driver.color} onChange={(e) => update({ driver: { ...state.driver, color: e.target.value } })} />
             <input placeholder="الموديل — مش متسجل" value={state.driver.model} onChange={(e) => update({ driver: { ...state.driver, model: e.target.value } })} />
-          </div>
+            </div>
+          </section>
           {/* (v72) التسجيل الذاتي = كابتن مشاوير بس (الدور ثابت)؛
               مندوب المطاعم بيتعيّن من الإدارة/المتابعة (أو بطلب
               انضمام من هنا). الدور نفسه يحدد الشغل. */}
-          <div className="kh-sec-head"><h3>دورك في التطبيق</h3></div>
-          {/* (v72) الدور للعرض بس — التسجيل كابتن مشاوير، ومندوب
-              المطاعم بيتعيّن من الإدارة/المتابعة (مفيش تبديل من هنا). */}
-          <p className="muted">دورك: <b>{DRIVER_ROLE_LABELS[myRole]}</b> — التسجيل كابتن مشاوير، ومندوب المطاعم بيتعيّن من الإدارة أو المتابعة.</p>
-          <div className="kh-sec-head"><h3>نوع مركبتك</h3></div>
+          <section className="v79-prof-sec">
+            <h3><FileText size={14} />المركبة والمستندات</h3>
+            <p className="v79-prof-note">دورك: <b>{DRIVER_ROLE_LABELS[myRole]}</b> — التسجيل كابتن مشاوير، ومندوب المطاعم بيتعيّن من الإدارة أو المتابعة.</p>
+            <div className="kh-sec-head"><h3>نوع مركبتك</h3></div>
           {vehiclePickable ? (
             <>
               <p className="muted">{driverRoleOf(state.driver) === 'courier' ? 'مندوب التوصيل: موتوسيكل بس.' : 'كابتن المشاوير: توكتوك أو موتوسيكل — الاتنين بيستقبلوا مشاوير ركاب + طلب خاص.'}</p>
@@ -6878,7 +7064,6 @@ export default function App() {
               </div>
             </>
           )}
-          <p>كود السواق: <b>{effectiveDriver.code}</b> — التقييم: {state.driver.ratingAvg} ★ ({state.driver.ratingCount})</p>
           <div className="kh-sec-head"><h3>صورة البطاقة الشخصية</h3></div>
           <p>الصورة بتتضغط تلقائياً قبل الرفع (الحد حوالي 250 كيلوبايت) وتتحفظ في حسابك.</p>
           <PhotoPicker onFail={showNotice} onPick={setIdCardFile} label="اختار صورة البطاقة" />
@@ -6894,6 +7079,7 @@ export default function App() {
           <PhotoPicker onFail={showNotice} onPick={setProfilePhotoFile} label="اختار صورتي" />
           <button className="btn" onClick={() => uploadProfilePhoto('driver')} disabled={!profilePhotoFile}>حفظ صورتي</button>
           <button className="btn" onClick={() => { setDriverFormOpen(false); setVehiclePickable(false); if (driverCodeIsCurrent(state.driver)) void saveDoc('drivers', state.driver.code, { name: state.driver.name.trim(), plate: state.driver.plate, color: state.driver.color, model: state.driver.model, role: driverRoleOf(state.driver), workMode: roleToWorkMode(driverRoleOf(state.driver)), vehicleType: driverRoleOf(state.driver) === 'courier' ? 'motorcycle' : state.driver.vehicleType }) }} disabled={!state.driver.name.trim() || !state.driver.phone.trim()}>حفظ بياناتي</button>
+          </section>
         </>
       ) : (
         <div className="saved-bar">
@@ -6905,7 +7091,8 @@ export default function App() {
       {/* (v72) طلب انضمام كمندوب مطاعم — لكابتن المشاوير بس (المندوب
           أصلاً مندوب). طلب واحد معلّق بس في المرة. */}
       {myRole === 'rider' && (<>
-        <div className="kh-sec-head"><h3>📦 انضم كمندوب مطاعم</h3></div>
+        <section className="v79-prof-sec">
+          <h3><Package size={14} />انضم كمندوب مطاعم</h3>
         {myLatestCourierApp?.status === 'pending' || (courierJoinSent && myLatestCourierApp?.status !== 'rejected') ? (
           <p className="muted">طلبك اتبعت — هنكلمك قريب ✅{myLatestCourierApp?.status === 'pending' ? ` (طلب معلّق من ${fmtTime(myLatestCourierApp.createdAt)})` : ''}</p>
         ) : courierJoinOpen ? (
@@ -6928,12 +7115,12 @@ export default function App() {
             <button className="btn" onClick={() => { setCourierJoinName(state.driver.name || ''); setCourierJoinVehicle(state.driver.vehicleType || null); setCourierJoinOpen(true) }}>📦 انضم كمندوب مطاعم</button>
           </>
         )}
+        </section>
       </>)}
-      {/* (v46) لوحة عمل السائقين — اتنقلت هنا من الرئيسية. */}
-      <div className="kh-sec-head"><h3>لوحة عمل السائقين</h3></div>
+      {/* (v46) لوحة عمل السائقين — اتنقلت هنا من الرئيسية. الهيدر
+          والملاحظة وزرار الخروج جوّه اللوحة نفسها (v79 wave 2). */}
       {driverDashboardSection}
-      <p className="muted">📍 موقعك بيشارك تلقائياً وانت متاح لقبول الطلبات — لازم عشان تشوف المسافة للعميل والعملاء يشوفوك على الخريطة، ومش هتقدر تبقى متاح والموقع مقفول.</p>
-      <button className="btn danger" onClick={clearDriverVerification}>تسجيل خروج</button>
+      <button type="button" className="v79-logout" onClick={clearDriverVerification}><LogOut size={16} /><span>تسجيل خروج</span></button>
     </div>
   )
 
@@ -8601,33 +8788,79 @@ export default function App() {
   // طلبات العميل: كل طلباته بحالتها وأوقاتها (v10: كروت طلبات موحّدة زي كروت المطاعم في الرئيسية)
   const passengerTripsView = (
     <div className="card v78-page v78-orders">
-      <div className="kh-card-head">
-        <div>
-          <span className="lbl">مشاويرك وطلبات أكلك في مكان واحد</span>
-          <b>طلباتي 🧾</b>
+      <div className="v79-orders-head">
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <h2>طلباتي</h2>
+          <span className="v79-count-pill">{myPassengerRides.length + state.restaurantOrders.filter((o) => state.passenger && o.customerPhone === state.passenger.phone).length} طلب</span>
         </div>
-        <span className="kh-pill">{myPassengerRides.length + state.restaurantOrders.filter((o) => state.passenger && o.customerPhone === state.passenger.phone).length} طلب</span>
+        <div className="v79-filter-tabs">
+          {([['all', 'الكل'], ['active', 'الحالية'], ['cancelled', 'الملغاة']] as const).map(([id, label]) => (
+            <button key={id} type="button" className={v79OrdersFilter === id ? 'active' : ''} onClick={() => setV79OrdersFilter(id)}>{label}</button>
+          ))}
+        </div>
       </div>
-      {myPassengerRides.length === 0 && state.restaurantOrders.filter((o) => state.passenger && o.customerPhone === state.passenger.phone).length === 0 && <p>لسه معملتش أي طلبات.</p>}
+      {v79OrdersFilter === 'all' && myPassengerRides.length === 0 && state.restaurantOrders.filter((o) => state.passenger && o.customerPhone === state.passenger.phone).length === 0 && <p>لسه معملتش أي طلبات.</p>}
       <div className="kh-sec-head"><h3>🍽️ طلبات المطاعم</h3></div>
-      {state.restaurantOrders.filter((o) => state.passenger && o.customerPhone === state.passenger.phone).length === 0 && <p className="muted">لسه معملتش أي طلبات أكل.</p>}
-      {state.restaurantOrders.filter((o) => state.passenger && o.customerPhone === state.passenger.phone).sort((a, b) => b.createdAt - a.createdAt).map((o) => {
+      {state.restaurantOrders.filter((o) => state.passenger && o.customerPhone === state.passenger.phone && (v79OrdersFilter === 'all' || (v79OrdersFilter === 'cancelled' ? o.status === 'cancelled' : o.status !== 'cancelled'))).length === 0 && <p className="muted">{v79OrdersFilter === 'all' ? 'لسه معملتش أي طلبات أكل.' : 'لا توجد طلبات أكل في هذا التبويب.'}</p>}
+      {state.restaurantOrders.filter((o) => state.passenger && o.customerPhone === state.passenger.phone && (v79OrdersFilter === 'all' || (v79OrdersFilter === 'cancelled' ? o.status === 'cancelled' : o.status !== 'cancelled'))).sort((a, b) => b.createdAt - a.createdAt).map((o) => {
         // (v34) الكارت بيتفتح لتفاصيل/تتبع الطلب — قبل كده الضغط عليه
         // مكنش بيعمل حاجة خالص، ومفيش كود شباك للعميل.
         const cancellable = ['new', 'confirmed', 'preparing', 'ready'].includes(o.status)
         const expanded = expandedCustomerOrderId === o.id
+        // (v79) مراحل الطلب من الحالة الحقيقية: تم الاستلام ← قيد
+        // التجهيز ← في الطريق ← مكتمل؛ والملغي حالة حمرا خاصة.
+        const v79StageIndex = o.status === 'new' ? 0 : o.status === 'confirmed' || o.status === 'preparing' ? 1 : o.status === 'ready' || o.status === 'picked_up' ? 2 : o.status === 'delivered' ? 3 : -1
+        const v79TlStep = o.status === 'cancelled' ? -1 : o.status === 'new' ? 0 : o.status === 'confirmed' || o.status === 'preparing' ? 1 : 2
+        const v79TlSteps = ['الطلب', 'التجهيز', 'التوصيل']
         return (
         <OrderCard
           key={o.id}
           o={o}
           view="customer"
+          timeline={(
+            <div className="v79-mini-timeline">
+              {v79TlSteps.map((step, idx) => (
+                <span key={step} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span className={`v79-tl-dot${o.status === 'cancelled' && idx === 0 ? ' cancel' : idx <= v79TlStep ? ' on' : ''}`} />
+                  <span className={`v79-tl-lbl${o.status !== 'cancelled' && idx <= v79TlStep ? ' on' : ''}`}>{step}</span>
+                  {idx < v79TlSteps.length - 1 && <span className="v79-tl-line" />}
+                </span>
+              ))}
+            </div>
+          )}
           onClick={(e) => { if ((e.target as HTMLElement).closest('a,button')) return; setExpandedCustomerOrderId(expanded ? null : o.id) }}
           expanded={expanded}
           onToggleExpand={() => setExpandedCustomerOrderId(expanded ? null : o.id)}
           details={(
-            <div className="box" style={{ marginTop: 8 }} onClick={(e) => e.stopPropagation()}>
-              <div className="muted">{o.items.map((i) => `${i.name} × ${i.qty} — ${money(i.price * i.qty)}`).join('، ')}</div>
-              <div className="muted">اتبعت: {fmtDate(o.createdAt)} — {fmtTime(o.createdAt)}</div>
+            <div className="v79-detail-box" onClick={(e) => e.stopPropagation()}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <b style={{ fontSize: 12 }}>مراحل الطلب</b>
+                {o.status === 'cancelled' && <span style={{ fontSize: 11, fontWeight: 800, color: '#DC2626' }}>الطلب ملغى</span>}
+              </div>
+              <div className="v79-stage-bar">
+                {['تم الاستلام', 'قيد التجهيز', 'في الطريق', 'مكتمل'].map((label, idx) => (
+                  <div key={label} className={`v79-stage${o.status === 'cancelled' ? ' cancel' : idx <= v79StageIndex ? ' on' : ''}`}>
+                    <div className="v79-stage-fill" />
+                    <div className="v79-stage-lbl">{label}</div>
+                  </div>
+                ))}
+              </div>
+              <table className="v79-items-table">
+                <thead>
+                  <tr><th>الصنف</th><th style={{ textAlign: 'center' }}>الكمية</th><th style={{ textAlign: 'left' }}>السعر</th></tr>
+                </thead>
+                <tbody>
+                  {o.items.map((i, idx) => (
+                    <tr key={idx}>
+                      <td>{i.name}</td>
+                      <td className="num">{i.qty}</td>
+                      <td className="price">{money(i.price * i.qty)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="v79-detail-total"><span>الإجمالي</span><b>{money(orderCustomerTotal(o))}</b></div>
+              <div className="muted" style={{ marginTop: 8 }}>اتبعت: {fmtDate(o.createdAt)} — {fmtTime(o.createdAt)}</div>
               {!o.driverName && ['new', 'confirmed', 'preparing', 'ready'].includes(o.status) && <div className="muted">لسه متسندش لكابتن — أول ما يتسند هيظهر هنا.</div>}
               {cancellable && <div className="row" style={{ marginTop: 8 }}><button className="btn danger" disabled={cancelCustomerOrderBusy === o.id} onClick={() => void cancelMyRestaurantOrder(o)}>{cancelCustomerOrderBusy === o.id ? 'بيتلغي…' : 'إلغاء الطلب'}</button></div>}
             </div>
@@ -8648,8 +8881,8 @@ export default function App() {
         )
       })}
       <div className="kh-sec-head"><h3>🚗 مشاويري</h3></div>
-      {myPassengerRides.length === 0 && <p className="muted">لسه معملتش أي مشاوير.</p>}
-      {myPassengerRides.map((r) => (
+      {myPassengerRides.filter((r) => v79OrdersFilter === 'all' || (v79OrdersFilter === 'cancelled' ? r.status === 'cancelled' : r.status !== 'cancelled')).length === 0 && <p className="muted">{v79OrdersFilter === 'all' ? 'لسه معملتش أي مشاوير.' : 'لا توجد مشاوير في هذا التبويب.'}</p>}
+      {myPassengerRides.filter((r) => v79OrdersFilter === 'all' || (v79OrdersFilter === 'cancelled' ? r.status === 'cancelled' : r.status !== 'cancelled')).map((r) => (
         <div key={r.orderNo} className="kh-order-card">
           {/* (v38) مركبة المشوار نفسه لو متسجلة، وإلا نوع الخدمة —
               قبل كده كانت من نوع الخدمة بس. */}
@@ -8657,6 +8890,19 @@ export default function App() {
           <div className="kh-ord-info">
             <div className="kh-ord-top"><b>{r.orderNo}</b><span className="kh-ord-price">{money(r.fare)}</span></div>
             <span className={`kh-status${r.status === 'completed' ? ' green' : r.status === 'cancelled' ? ' red' : ''}`}>{r.status === 'matched' || r.status === 'driver_arrived' || r.status === 'on_trip' ? driverTitle({ name: r.driverName, phone: r.driverPhone }) : rideStatusLabel(r.status)}</span>
+            {/* (v79) خط زمني مصغّر من حالة المشوار الحقيقية */}
+            <div className="v79-mini-timeline">
+              {['الطلب', 'التجهيز', 'التوصيل'].map((step, idx) => {
+                const stepIdx = r.status === 'cancelled' ? -1 : r.status === 'searching' ? 0 : r.status === 'matched' || r.status === 'driver_arrived' ? 1 : 2
+                return (
+                  <span key={step} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span className={`v79-tl-dot${r.status === 'cancelled' && idx === 0 ? ' cancel' : idx <= stepIdx ? ' on' : ''}`} />
+                    <span className={`v79-tl-lbl${r.status !== 'cancelled' && idx <= stepIdx ? ' on' : ''}`}>{step}</span>
+                    {idx < 2 && <span className="v79-tl-line" />}
+                  </span>
+                )
+              })}
+            </div>
             {/* (v28) شات الطلب مع الكابتن — بيظهر بس والرحلة شغالة وليها كابتن */}
             {r.driverCode && ['matched', 'driver_arrived', 'on_trip'].includes(r.status) && (
               <button type="button" className="btn small" style={{ position: 'relative', marginTop: 6 }} onClick={() => openOrderChatForRide(r)}>💬 كلم الكابتن{orderChatBadge(orderChatThreadId('ride', r.orderNo), 'customer')}</button>
@@ -8682,7 +8928,7 @@ export default function App() {
 
   // الشريط العلوي الداكن للعميل (v6) — شعار + اسم + موقع + أزرار (سلة/دعم/ملف)
   const passengerHeader = (
-    <header className="kh-topbar v78-topbar">
+    <header className="kh-topbar v78-topbar v79-topbar">
       <div className="kh-topbar-row">
         <img src={logoUrl} alt="اطلبنا" className="kh-topbar-logo" />
         <div className="kh-topbar-title">
@@ -8715,12 +8961,12 @@ export default function App() {
 
   // (v10) شريط التنقل السفلي للسواق — نفس لغة الرئيسية بس على الغامق
   const driverBottomNav = (
-    <nav className="kh-bottomnav dark v78-nav">
-      <button type="button" className={role === 'driver' ? 'active' : ''} onClick={() => setRole('driver')}><span className="kh-nav-ic">{effectiveDriver.vehicleType === 'motorcycle' ? '🏍️' : '🛺'}</span><span>الطلبات</span>{!state.driver.online && <span style={{ fontSize: 9, color: '#f59e0b' }}>متاح أولًا</span>}</button>
-      <button type="button" className={role === 'trips' ? 'active' : ''} onClick={() => setRole('trips')}><span className="kh-nav-ic">🕐</span><span>رحلاتي</span></button>
-      <button type="button" className={role === 'wallet' ? 'active' : ''} onClick={() => setRole('wallet')}><span className="kh-nav-ic">💰</span><span>المحفظة</span></button>
-      <button type="button" className={role === 'support' ? 'active' : ''} onClick={() => setRole('support')}><span className="kh-nav-ic v78-ic-wrap">💬{hasSupportReply ? <span className="v78-dot-badge" aria-hidden="true" /> : null}</span><span>الدعم</span></button>
-      <button type="button" className={role === 'profile' ? 'active' : ''} onClick={() => setRole('profile')}><span className="kh-nav-ic">👤</span><span>الملف الشخصي</span></button>
+    <nav className="kh-bottomnav dark v78-nav v79-nav">
+      <button type="button" className={role === 'driver' ? 'active' : ''} onClick={() => setRole('driver')}><span className="kh-nav-ic"><Bike size={19} /></span><span>الطلبات</span>{!state.driver.online && <span className="v79-nav-sub">متاح أولًا</span>}</button>
+      <button type="button" className={role === 'trips' ? 'active' : ''} onClick={() => setRole('trips')}><span className="kh-nav-ic"><Clock size={19} /></span><span>رحلاتي</span></button>
+      <button type="button" className={role === 'wallet' ? 'active' : ''} onClick={() => setRole('wallet')}><span className="kh-nav-ic"><Wallet size={19} /></span><span>المحفظة</span></button>
+      <button type="button" className={role === 'support' ? 'active' : ''} onClick={() => setRole('support')}><span className="kh-nav-ic v78-ic-wrap"><MessageSquare size={19} />{hasSupportReply ? <span className="v78-dot-badge" aria-hidden="true" /> : null}</span><span>الدعم</span></button>
+      <button type="button" className={role === 'profile' ? 'active' : ''} onClick={() => setRole('profile')}><span className="kh-nav-ic"><User size={19} /></span><span>الملف الشخصي</span></button>
     </nav>
   )
 
@@ -8832,35 +9078,65 @@ export default function App() {
         <>
           {passengerHeader}
           {custTab === 'home' && (
-            <div className="v78-home">
-              <div className="kh-hero">
-                <span className="kh-hero-tag">خدمة سريعة في أي مكان ⚡</span>
-                <h2>عايز مشوار توكتوك أو موتوسيكل؟</h2>
-                <p>سائقونا جاهزون لتوصيلك فوراً وبأفضل سعر.</p>
-                <button className="btn small" onClick={() => setCustTab('rides')}>اطلب مشوارك الآن</button>
+            <div className="v78-home v79-home">
+              <div className="v79-home-hero">
+                <div className="v79-home-kicker">أهلاً بك في اطلبنا</div>
+                <h2>عايز تطلب إيه أو تروح فين النهاردة؟</h2>
+                <div className="v79-home-search">
+                  <Search size={18} />
+                  <input
+                    type="text"
+                    value={v79HomeQuery}
+                    onChange={(e) => setV79HomeQuery(e.target.value)}
+                    placeholder="ابحث عن محل أو خدمة…"
+                    aria-label="ابحث عن محل أو خدمة"
+                  />
+                </div>
               </div>
-              <div className="kh-svc-grid" style={{ marginTop: 12 }}>
-                <button type="button" className="kh-svc-tile amber" onClick={() => { setServiceKind('ride_tuktuk'); setCustTab('rides') }}>
-                  <span className="ic">🛺</span><b>مشوار توكتوك</b><span>توصيل عائلي وداخل البلد</span>
-                </button>
-                <button type="button" className="kh-svc-tile blue" onClick={() => { setServiceKind('ride_motorcycle'); setCustTab('rides') }}>
-                  <span className="ic">🏍️</span><b>مشوار موتوسيكل</b><span>طيران سريع لأي مكان</span>
-                </button>
-                <button type="button" className="kh-svc-tile green" onClick={() => setCustTab('food')}>
-                  <span className="ic">🍔</span><b>مطاعم قريبة منك</b><span>فول، مشويات، بيتزا، كبدة</span>
-                </button>
-                <button type="button" className="kh-svc-tile purple" onClick={() => { setServiceKind('delivery'); setCustTab('errand') }}>
-                  <span className="ic">📦</span><b>دليفري خاص</b><span>شراء من أي صيدلية أو محل</span>
-                </button>
+              <div style={{ padding: '16px 0 0' }}>
+                <div className="kh-sec-head" style={{ marginTop: 0 }}><h3>الخدمات</h3></div>
+                <div className="v79-svc-strip">
+                  <button type="button" className="v79-svc-chip" onClick={() => setCustTab('food')}>
+                    <span className="v79-svc-ic"><Utensils size={17} /></span><b>مطاعم</b>
+                  </button>
+                  <button type="button" className="v79-svc-chip" onClick={() => { setServiceKind('ride_tuktuk'); setCustTab('rides') }}>
+                    <span className="v79-svc-ic"><Car size={17} /></span><b>مشوار</b>
+                  </button>
+                  <button type="button" className="v79-svc-chip" onClick={() => { setServiceKind('delivery'); setCustTab('errand') }}>
+                    <span className="v79-svc-ic"><Package size={17} /></span><b>توصيل غرض</b>
+                  </button>
+                  <button type="button" className="v79-svc-chip" onClick={() => { setServiceKind('delivery'); setCustTab('errand') }}>
+                    <span className="v79-svc-ic"><Zap size={17} /></span><b>طلب سريع</b>
+                  </button>
+                </div>
               </div>
               {savedAddressBar()}
               <div className="kh-sec-head">
-                <h3>مطاعم ومحلات متاحة قريب منك</h3>
+                <h3>المحلات والمطاعم</h3>
                 <button type="button" onClick={() => setCustTab('food')}>عرض الكل ←</button>
               </div>
               {approvedRestaurants.length === 0 && <p className="muted">لسه مفيش مطاعم متعاقد معاها — الأدمن بيضيف المطاعم من لوحة الإدارة.</p>}
               {approvedRestaurants.length > 0 && nearbyRestaurants.length === 0 && (passengerSynced ? <p className="muted">مفيش مطاعم قريبة من مكانك دلوقتي.</p> : <p className="muted">جارٍ تحميل عنوانك والمطاعم القريبة…</p>)}
-              {nearbyRestaurants.slice(0, 3).map((r) => restaurantRow(r))}
+              {(() => {
+                const q = v79HomeQuery.trim()
+                const shown = q ? nearbyRestaurants.filter((r) => r.name.includes(q) || r.address.includes(q)) : nearbyRestaurants.slice(0, 3)
+                return (
+                  <>
+                    {q && shown.length === 0 && <p className="muted">مفيش مطعم بالاسم ده — جرّب اسم تاني.</p>}
+                    {shown.map((r) => restaurantRow(r))}
+                  </>
+                )
+              })()}
+              <section className="v79-quick">
+                <div>
+                  <span className="v79-quick-tag"><Zap size={13} /> طلب سريع</span>
+                  <b>عايز تبعت أو تطلب حاجة بسرعة؟</b>
+                  <p>ابدأ طلب توصيل مباشر دون تصفح القوائم.</p>
+                </div>
+                <button type="button" className="v79-quick-btn" onClick={() => { setServiceKind('delivery'); setCustTab('errand') }}>
+                  <span>ابدأ</span><ChevronLeft size={15} />
+                </button>
+              </section>
             </div>
           )}
           {custTab === 'rides' && (
@@ -8881,12 +9157,18 @@ export default function App() {
             <button type="button" className="kh-map-fab left" onClick={() => setRole('support')} aria-label="الدعم">🎧</button>
           </div>
           </div>
-          <div className="card bottom-sheet">
+          <div className="card bottom-sheet v79-ride-sheet">
             <div className="sheet-handle" />
             <h2><span className="icon-chip"><IconUser /></span>حجز مشوار فوري لأي مكان</h2>
-            <div className="kh-veh">
-              <button type="button" className={serviceKind === 'ride_tuktuk' ? 'active' : ''} onClick={() => setServiceKind('ride_tuktuk')}>🛺 توكتوك (3 ركاب)</button>
-              <button type="button" className={serviceKind === 'ride_motorcycle' ? 'active' : ''} onClick={() => setServiceKind('ride_motorcycle')}>🏍️ موتوسيكل (فرد)</button>
+            <div className="v79-veh-grid">
+              <button type="button" className={`v79-veh-card${serviceKind === 'ride_tuktuk' ? ' active' : ''}`} onClick={() => setServiceKind('ride_tuktuk')}>
+                <div className="v79-veh-top"><b>توكتوك</b><Users size={16} /></div>
+                <small>3 ركاب</small>
+              </button>
+              <button type="button" className={`v79-veh-card${serviceKind === 'ride_motorcycle' ? ' active' : ''}`} onClick={() => setServiceKind('ride_motorcycle')}>
+                <div className="v79-veh-top"><b>موتوسيكل</b><User size={16} /></div>
+                <small>فرد</small>
+              </button>
             </div>
             <p className="muted">الدفع كاش عند الاستلام 💵 — السعر بالاتفاق مع الكابتن</p>
             {/* (v26) كروت «منين/رايح فين» بدل الخانتين الباهتتين — أيقونة
@@ -8961,80 +9243,144 @@ export default function App() {
           {(serviceKind === 'ride_tuktuk' || serviceKind === 'ride_motorcycle') && pickupLabel.trim() && destLabel.trim() && (!pickup || !destination) && (
             <p className="muted">💡 اختار المكان من الاقتراحات عشان نحسب الأجرة — والسعر اليدوي شغال زي ما هو.</p>
           )}
-          <button className="btn big" onClick={requestRide} disabled={requestBusy}>{requestBusy ? 'بيحدد الأماكن…' : <><IconPin /> {serviceKind === 'ride_motorcycle' ? 'اطلب موتوسيكل' : 'اطلب توكتوك'} — {money(fare)}</>}</button>
+          <div className="v79-fare-bar"><span>السعر التقديري</span><b>{money(fare)}</b></div>
+          <button className="v79-confirm-btn" onClick={requestRide} disabled={requestBusy}>{requestBusy ? 'بيحدد الأماكن…' : <><IconPin /> {serviceKind === 'ride_motorcycle' ? 'اطلب موتوسيكل' : 'اطلب توكتوك'} — {money(fare)}</>}</button>
           </div>
             </div>
           )}
           {custTab === 'food' && restaurantList}
           {custTab === 'errand' && (
             <div className="card kh-errand v78-errand">
-              <h2><span className="icon-chip">📦</span>طلب خاص (دليفري من أي مكان)</h2>
-              <p className="muted">عايز حاجة من صيدلية معينة؟ سوبرماركت، مكتبة، أو محل؟ اكتبها هنا وسائق الموتوسيكل هيجيبها لحد عندك!</p>
-              {/* (v26) كروت «منين/التوصيل فين» زي تبويب المشوار */}
-              <div className="kh-loc-card">
-                <span className="kh-loc-ic green"><IconPin /></span>
-                <div className="kh-loc-body">
-                  <label>اسم المكان أو المحل:</label>
-                  <div className="suggest-wrap">
-                    <input className="field-input" placeholder="مثال: صيدلية الدكتور أحمد، سوبرماركت البركة…" value={pickupLabel} onChange={(e) => { setPickupLabel(e.target.value); setPickupSuggLoading(e.target.value.trim().length >= 3); if (pickup && pickup.label === 'موقعي الحالي') setPickup(null) }} onBlur={resetPickupSugg} onFocus={() => focusSugg('pickup')} />
-                    {pickupLabel !== '' && (
-                      <button type="button" className="field-clear" aria-label="مسح" onMouseDown={(e) => e.preventDefault()} onClick={() => { setPickupLabel(''); setPickupSugg([]) }}>×</button>
-                    )}
-                    {suggestDropdown('pickup')}
+              <div className="v79-errand-head">
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <h2>توصيل غرض</h2>
+                  <span className="v79-step-count">خطوة {v79ErrandStep} من 5</span>
+                </div>
+                <div className="v79-errand-steps">
+                  {['المكان', 'الاستلام', 'التوصيل', 'التفاصيل', 'الملخص'].map((label, idx) => {
+                    const n = idx + 1
+                    return (
+                      <div key={label} className={`v79-errand-step${n === v79ErrandStep ? ' current' : n < v79ErrandStep ? ' done' : ''}`}>
+                        <div className="v79-step-num">{n < v79ErrandStep ? <Check size={14} strokeWidth={3} /> : n}</div>
+                        <div className="v79-step-lbl">{label}</div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+              {v79ErrandStep === 1 && (
+                <div className="v79-errand-body">
+                  <h3>1. المكان</h3>
+                  <p>منين هنجيب الغرض؟ اكتب اسم المحل أو المكان.</p>
+                  <div className="kh-loc-card">
+                    <span className="kh-loc-ic green"><IconPin /></span>
+                    <div className="kh-loc-body">
+                      <label>اسم المكان أو المحل:</label>
+                      <div className="suggest-wrap">
+                        <input className="field-input" placeholder="مثال: صيدلية الدكتور أحمد، سوبرماركت البركة…" value={pickupLabel} onChange={(e) => { setPickupLabel(e.target.value); setPickupSuggLoading(e.target.value.trim().length >= 3); if (pickup && pickup.label === 'موقعي الحالي') setPickup(null) }} onBlur={resetPickupSugg} onFocus={() => focusSugg('pickup')} />
+                        {pickupLabel !== '' && (
+                          <button type="button" className="field-clear" aria-label="مسح" onMouseDown={(e) => e.preventDefault()} onClick={() => { setPickupLabel(''); setPickupSugg([]) }}>×</button>
+                        )}
+                        {suggestDropdown('pickup')}
+                      </div>
+                    </div>
                   </div>
+                </div>
+              )}
+              {v79ErrandStep === 2 && (
+                <div className="v79-errand-body">
+                  <h3>2. الاستلام</h3>
+                  <p>من أين يستلم المندوب الغرض؟ حدد مكان المحل على الخريطة.</p>
+                  <MapView
+                    height={200}
+                    pickup={pickup}
+                    destination={destination}
+                    driver={null}
+                    drivers={onlineDrivers}
+                    pickMode={pickMode}
+                    onPick={onMapPick}
+                  />
+                  <p className="muted">دوس على الخريطة لتحديد مكان المحل — أو استخدم زرار «موقعي الحالي».</p>
                   <div className="row">
                     <button className="btn small" onClick={() => useMyLocation('pickup')}><IconPin /> موقعي الحالي</button>
                     <button className={pickMode === 'pickup' ? 'btn small active map-pick' : 'btn small map-pick'} onClick={() => setPickMode('pickup')}>حدّد على الخريطة</button>
                   </div>
+                  {pickupLabel.trim() && <p style={{ marginTop: 8 }}>📍 المكان: <b>{pickupLabel}</b></p>}
                 </div>
-              </div>
-              <div className="kh-loc-card">
-                <span className="kh-loc-ic orange">🎯</span>
-                <div className="kh-loc-body">
-                  <label>التوصيل فين؟</label>
-                  <div className="suggest-wrap">
-                    <input className="field-input" placeholder={destination && destination.label === 'موقعي الحالي' ? 'موقعي الحالي' : 'رايح فين؟'} value={destLabel} onChange={(e) => onDestLabelChange(e.target.value)} onBlur={resetDestSugg} onFocus={() => focusSugg('destination')} />
-                    {destLabel !== '' && (
-                      <button type="button" className="field-clear" aria-label="مسح" onMouseDown={(e) => e.preventDefault()} onClick={() => { onDestLabelChange(''); setDestSugg([]) }}>×</button>
-                    )}
-                    {suggestDropdown('destination')}
-                  </div>
-                  <div className="row">
-                    <button className="btn small" onClick={() => useMyLocation('destination')}><IconPin /> موقعي الحالي</button>
-                    <button className={pickMode === 'destination' ? 'btn small active map-pick' : 'btn small map-pick'} onClick={() => setPickMode('destination')}>حدّد على الخريطة</button>
-                    {state.passenger?.savedAddress && !destination && (
-                      <button type="button" className="btn small soft" onClick={applySavedAddress}>🏠 عنواني المحفوظ</button>
-                    )}
-                  </div>
-                </div>
-              </div>
-              {/* (v26) كارت العنوان — العنوان المكوَّن + التفاصيل + تغيير */}
-              {deliveryAddressCard()}
-              <div>
-                <label>الأغراض المطلوبة بالتفصيل:</label>
-                <textarea rows={3} placeholder="اكتب طلباتك هنا بدقة…" value={deliveryNote} onChange={(e) => setDeliveryNote(e.target.value)} />
-              </div>
-              <MapView
-                height={200}
-                pickup={pickup}
-                destination={destination}
-                driver={null}
-                drivers={onlineDrivers}
-                pickMode={pickMode}
-                onPick={onMapPick}
-              />
-              <p className="muted">دوس على الخريطة لتحديد {pickMode === 'pickup' ? 'مكان المحل' : 'عنوان التوصيل'} — أو استخدم زرار «موقعي الحالي».</p>
-              <h3><span className="icon-chip sm"><IconWallet /></span>أجرة التوصيل</h3>
-              {pickup && destination ? (
-                <>
-                  <p>المسافة من المحل لعنوان التوصيل: <b>{deliveryKm} كم</b></p>
-                  <p>الأجرة: {deliveryBaseFee} + {deliveryPerKm} × {deliveryKm} كم = <b>{deliveryFare} جنيه</b></p>
-                  <p className="muted">السعر ثابت بالمسافة — {deliveryBaseFee} جنيه + {deliveryPerKm} جنيه لكل كيلومتر (الكيلومتر الجزئي يتحسب كيلو كامل).</p>
-                </>
-              ) : (
-                <p className="muted">حدد مكان المحل وعنوان التوصيل الأول عشان نحسب الأجرة بالمسافة.</p>
               )}
-              <button className="btn big" onClick={requestRide} disabled={requestBusy}>{requestBusy ? 'بيحدد الأماكن…' : <>📦 اطلب دليفري — {money(deliveryFare)}</>}</button>
+              {v79ErrandStep === 3 && (
+                <div className="v79-errand-body">
+                  <h3>3. التوصيل</h3>
+                  <p>إلى أين يتم تسليم الغرض؟</p>
+                  <div className="kh-loc-card">
+                    <span className="kh-loc-ic orange">🎯</span>
+                    <div className="kh-loc-body">
+                      <label>التوصيل فين؟</label>
+                      <div className="suggest-wrap">
+                        <input className="field-input" placeholder={destination && destination.label === 'موقعي الحالي' ? 'موقعي الحالي' : 'رايح فين؟'} value={destLabel} onChange={(e) => onDestLabelChange(e.target.value)} onBlur={resetDestSugg} onFocus={() => focusSugg('destination')} />
+                        {destLabel !== '' && (
+                          <button type="button" className="field-clear" aria-label="مسح" onMouseDown={(e) => e.preventDefault()} onClick={() => { onDestLabelChange(''); setDestSugg([]) }}>×</button>
+                        )}
+                        {suggestDropdown('destination')}
+                      </div>
+                      <div className="row">
+                        <button className="btn small" onClick={() => useMyLocation('destination')}><IconPin /> موقعي الحالي</button>
+                        <button className={pickMode === 'destination' ? 'btn small active map-pick' : 'btn small map-pick'} onClick={() => setPickMode('destination')}>حدّد على الخريطة</button>
+                        {state.passenger?.savedAddress && !destination && (
+                          <button type="button" className="btn small soft" onClick={applySavedAddress}>🏠 عنواني المحفوظ</button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  {deliveryAddressCard()}
+                </div>
+              )}
+              {v79ErrandStep === 4 && (
+                <div className="v79-errand-body">
+                  <h3>4. التفاصيل</h3>
+                  <p>اكتب وصف الغرض أو أي ملاحظات للمندوب.</p>
+                  <div>
+                    <label>الأغراض المطلوبة بالتفصيل:</label>
+                    <textarea rows={4} placeholder="اكتب طلباتك هنا بدقة…" value={deliveryNote} onChange={(e) => setDeliveryNote(e.target.value)} />
+                  </div>
+                </div>
+              )}
+              {v79ErrandStep === 5 && (
+                <div className="v79-errand-body">
+                  <h3>5. ملخص رسوم التوصيل</h3>
+                  <div style={{ background: '#F8F9FA', borderRadius: 16, padding: 12 }}>
+                    <div className="v79-summary-row"><span>المكان:</span><span>{pickupLabel.trim() || '—'}</span></div>
+                    <div className="v79-summary-row"><span>التوصيل:</span><span>{destLabel.trim() || '—'}</span></div>
+                    <div className="v79-summary-row"><span>التفاصيل:</span><span>{deliveryNote.trim() || '—'}</span></div>
+                    {pickup && destination && <div className="v79-summary-row"><span>المسافة:</span><span>{deliveryKm} كم</span></div>}
+                  </div>
+                  {pickup && destination ? (
+                    <>
+                      <p style={{ marginTop: 10 }}>الأجرة: {deliveryBaseFee} + {deliveryPerKm} × {deliveryKm} كم = <b>{deliveryFare} جنيه</b></p>
+                      <p className="muted">السعر ثابت بالمسافة — {deliveryBaseFee} جنيه + {deliveryPerKm} جنيه لكل كيلومتر (الكيلومتر الجزئي يتحسب كيلو كامل).</p>
+                    </>
+                  ) : (
+                    <p className="muted">حدد مكان المحل وعنوان التوصيل الأول عشان نحسب الأجرة بالمسافة.</p>
+                  )}
+                  <div className="v79-fare-bar"><span>رسوم التوصيل</span><b>{money(deliveryFare)}</b></div>
+                </div>
+              )}
+              <div className="v79-errand-nav">
+                {v79ErrandStep > 1 && (
+                  <button type="button" className="v79-prev" onClick={() => setV79ErrandStep((s) => s - 1)}>
+                    <ArrowRight size={15} /><span>السابق</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="v79-next"
+                  disabled={v79ErrandStep === 5 && requestBusy}
+                  onClick={() => { if (v79ErrandStep < 5) setV79ErrandStep((s) => s + 1); else void requestRide() }}
+                >
+                  <span>{v79ErrandStep === 5 ? (requestBusy ? 'بيحدد الأماكن…' : '📦 إرسال الطلب') : 'التالي'}</span>
+                  {v79ErrandStep < 5 && <ArrowLeft size={15} />}
+                </button>
+              </div>
             </div>
           )}
           {custTab === 'orders' && passengerTripsView}
@@ -9047,32 +9393,45 @@ export default function App() {
   // الملف الشخصي للعميل: بياناته وصورته وكوده وتقييمه (v10: بطل كهرماني زي الرئيسية + أقسام)
   const passengerProfileView = (
     <div className="card v78-page v78-profile">
-      <div className="kh-card-head">
-        <div>
-          <span className="lbl">حسابك في اطلبنا</span>
-          <b>الملف الشخصي 👤</b>
-        </div>
-      </div>
       {!state.passenger ? (
         <p className="muted">جارٍ تجهيز ملفك…</p>
       ) : (
         <>
-          <div className="kh-hero">
-            <div className="kh-prof-id">
-              {avatar(state.passenger.photoUrl, state.passenger.name)}
-              <div>
-                <h2>{state.passenger.name}</h2>
-                <p dir="ltr">{state.passenger.phone}</p>
-                <p>تقييمك: {state.passenger.ratingAvg} ★ ({state.passenger.ratingCount})</p>
-                <span className="kh-prof-code">كودك: {state.passenger.code}</span>
-              </div>
+          <section className="v79-profile-id">
+            <div className="v79-profile-avatar">{avatar(state.passenger.photoUrl, state.passenger.name)}</div>
+            <div>
+              <h2>{state.passenger.name}</h2>
+              <p dir="ltr">{state.passenger.phone}</p>
+              <p>تقييمك: {state.passenger.ratingAvg} ★ ({state.passenger.ratingCount})</p>
+              <span className="v79-profile-code">كودك: {state.passenger.code}</span>
             </div>
-          </div>
-          <div className="kh-sec-head"><h3>بياناتي</h3></div>
-          <div className="saved-bar">
-            <IconUser /> {state.passenger.name} — <span dir="ltr">{state.passenger.phone}</span> — كودك: <b>{state.passenger.code}</b> <IconCheck /> موثق
-            <button className="btn small soft" onClick={clearPassengerVerification}><IconEdit /> تعديل الرقم</button>
-          </div>
+          </section>
+          <section className="v79-prof-rows">
+            <button type="button" className="v79-support-row" onClick={() => openAddressSheet('edit')}>
+              <span className="v79-row-left">
+                <span className="v79-row-ic"><MapPin size={16} /></span>
+                <span><b>العناوين المحفوظة</b></span>
+              </span>
+              <ChevronLeft size={16} className="chev" />
+            </button>
+            <button type="button" className="v79-support-row" onClick={clearPassengerVerification}>
+              <span className="v79-row-left">
+                <span className="v79-row-ic"><Phone size={16} /></span>
+                <span><b>رقم الهاتف</b><span className="v79-row-sub">تعديل الرقم</span></span>
+              </span>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span dir="ltr" style={{ fontSize: 12, fontWeight: 700, color: '#64748B' }}>{state.passenger.phone}</span>
+                <ChevronLeft size={16} className="chev" />
+              </span>
+            </button>
+            <button type="button" className="v79-support-row" onClick={() => setRole('support')}>
+              <span className="v79-row-left">
+                <span className="v79-row-ic"><Headset size={16} /></span>
+                <span><b>الدعم والمساعدة</b></span>
+              </span>
+              <ChevronLeft size={16} className="chev" />
+            </button>
+          </section>
           <div className="profile-box">
             {avatar(state.passenger.photoUrl, state.passenger.name)}
             <div>
@@ -9086,7 +9445,7 @@ export default function App() {
               </div>
             </div>
           </div>
-          <button className="btn danger" onClick={clearPassengerVerification}>تسجيل خروج</button>
+          <button type="button" className="v79-logout" onClick={clearPassengerVerification}><LogOut size={16} /><span>تسجيل الخروج</span></button>
         </>
       )}
     </div>
@@ -9140,53 +9499,74 @@ export default function App() {
   // (v49) نسبة العمولة المعروضة من إعدادات الأدمن المخزنة (settings/admin)
   // — بتظهر بس في إحصائيات الأدمن (عمولة المطاعم 10% على الأكل).
 
+  // (v79 wave 2) إجمالي أجور التوصيل الحقيقي للفترة المعروضة — مجموع
+  // رسوم توصيل walletMyDeliveries (نفس مصدر قايمة الفترة).
+  const v79WalletDeliveryFeesTotal = walletMyDeliveries.reduce((s, o) => s + (o.deliveryFee ?? 0), 0)
+
   const walletView = (
-    <div className="card v78-page v78-wallet">
-      <div className="kh-card-head">
-        <div>
-          <span className="lbl">{isCourier ? 'مرتبك والمستحق عليك في مكان واحد' : 'مكسبك وعمولتك في مكان واحد'}</span>
-          <b>محفظة الكابتن 💰</b>
+    <div className="card v78-page v78-wallet v79-wallet">
+      {/* (v79 wave 2) هيرو كحلي: المستحق/المكسب الحقيقي + وصف الفترة
+          الحقيقي من periodLabel — من غير أي تواريخ مخترعة. */}
+      <header className="v79-wallet-hero">
+        <div className="v79-wallet-hero-top">
+          <div>
+            <span className="v79-wallet-kicker">{isCourier ? 'مرتبك والمستحق عليك في مكان واحد' : 'مكسبك وعمولتك في مكان واحد'}</span>
+            <h2><span>محفظة الكابتن</span><Wallet size={18} /></h2>
+          </div>
+          <span className="v79-wallet-sub">{periodLabel(walletPeriod)}</span>
         </div>
         {isCourier ? (
-          <span className="kh-pill">المستحق عليك {money(walletOwed)}</span>
+          <div className="v79-wallet-due">
+            <div className="lbl">المستحق عليك للإدارة</div>
+            <div className="val">{money(walletOwed)}</div>
+            <p>مرتبك الشهري: <b>{money(walletSalary)}</b> — دي فلوس حصّلتها (توصيل ومشاوير) وسلّمها للإدارة.</p>
+          </div>
         ) : (
-          <span className="kh-pill">مكسبك في الفترة {money(walletRideNet)}</span>
+          <div className="v79-wallet-due">
+            <div className="lbl">مكسبك في الفترة</div>
+            <div className="val">{money(walletRideNet)}</div>
+            <p>عمولة الإدارة 10%: <b>{money(walletRideCommission)}</b> — أجرتك الكاملة: {money(walletRideFares)}</p>
+          </div>
         )}
+      </header>
+      <div className="v79-wallet-period">
+        <button type="button" className={walletPeriod === 'day' ? 'active' : ''} onClick={() => setWalletPeriod('day')}>اليوم</button>
+        <button type="button" className={walletPeriod === 'week' ? 'active' : ''} onClick={() => setWalletPeriod('week')}>الأسبوع</button>
+        <button type="button" className={walletPeriod === 'month' ? 'active' : ''} onClick={() => setWalletPeriod('month')}>الشهر</button>
       </div>
-      <div className="kh-veh" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
-        <button type="button" className={walletPeriod === 'day' ? 'active' : ''} onClick={() => setWalletPeriod('day')}>📅 اليوم</button>
-        <button type="button" className={walletPeriod === 'week' ? 'active' : ''} onClick={() => setWalletPeriod('week')}>🗓️ الأسبوع</button>
-        <button type="button" className={walletPeriod === 'month' ? 'active' : ''} onClick={() => setWalletPeriod('month')}>📆 الشهر</button>
-      </div>
-      <p className="muted">{periodLabel(walletPeriod)}</p>
-      {isCourier ? (
-        <div className="wallet-hero">
-          <div className="wallet-hero-label">المستحق عليك للإدارة</div>
-          <div className="wallet-hero-value">{money(walletOwed)}</div>
-          <div className="wallet-hero-net">مرتبك الشهري: <b>{money(walletSalary)}</b> — دي فلوس حصّلتها (توصيل ومشاوير) وسلّمها للإدارة.</div>
-        </div>
-      ) : (
-        <div className="wallet-hero">
-          <div className="wallet-hero-label">مكسبك في الفترة</div>
-          <div className="wallet-hero-value">{money(walletRideNet)}</div>
-          <div className="wallet-hero-net">عمولة الإدارة 10%: <b>{money(walletRideCommission)}</b> — أجرتك الكاملة: {money(walletRideFares)}</div>
-        </div>
-      )}
-      <div className="grid wallet-stats">
+      <section className="v79-wallet-rows">
         {isCourier ? (
           <>
-            <div className="stat-card"><div className="stat-num">{effectiveDriver.vehicleType === 'motorcycle' ? '🏍️' : '🛺'} {walletCompleted.length}</div><div className="stat-label">رحلة مكتملة</div></div>
-            <div className="stat-card"><div className="stat-num">🍽️ {walletMyDeliveries.length}</div><div className="stat-label">توصيلة مطعم مكتملة</div></div>
+            <div className="v79-wallet-row">
+              <span className="v79-row-left"><span className="v79-row-ic"><Bike size={16} /></span><b>رحلة مكتملة</b></span>
+              <span className="v79-row-val">{walletCompleted.length}</span>
+            </div>
+            <div className="v79-wallet-row">
+              <span className="v79-row-left"><span className="v79-row-ic"><Utensils size={16} /></span><b>توصيلة مطعم مكتملة</b></span>
+              <span className="v79-row-val">{walletMyDeliveries.length}</span>
+            </div>
           </>
         ) : (
           <>
-            <div className="stat-card"><div className="stat-num">{effectiveDriver.vehicleType === 'motorcycle' ? '🏍️' : '🛺'} {walletPassengerRidesDone.length}</div><div className="stat-label">مشوار ركاب مكتمل</div></div>
-            <div className="stat-card"><div className="stat-num">📦 {walletErrandsDone.length}</div><div className="stat-label">طلب خاص مكتمل</div></div>
+            <div className="v79-wallet-row">
+              <span className="v79-row-left"><span className="v79-row-ic"><Bike size={16} /></span><b>مشوار ركاب مكتمل</b></span>
+              <span className="v79-row-val">{walletPassengerRidesDone.length}</span>
+            </div>
+            <div className="v79-wallet-row">
+              <span className="v79-row-left"><span className="v79-row-ic"><Package size={16} /></span><b>طلب خاص مكتمل</b></span>
+              <span className="v79-row-val">{walletErrandsDone.length}</span>
+            </div>
           </>
         )}
-        <div className="stat-card"><div className="stat-num">❌ {walletCancelled.length}</div><div className="stat-label">رحلة ملغاة (0 ج.م)</div></div>
-        <div className="stat-card"><div className="stat-num">💰 {money(state.driver.totalPaid)}</div><div className="stat-label">إجمالي ما سددته</div></div>
-      </div>
+        <div className="v79-wallet-row">
+          <span className="v79-row-left"><span className="v79-row-ic"><X size={16} /></span><b>رحلة ملغاة (0 ج.م)</b></span>
+          <span className="v79-row-val">{walletCancelled.length}</span>
+        </div>
+        <div className="v79-wallet-row">
+          <span className="v79-row-left"><span className="v79-row-ic"><Wallet size={16} /></span><b>إجمالي ما سددته</b></span>
+          <span className="v79-row-val">{money(state.driver.totalPaid)}</span>
+        </div>
+      </section>
       {isCourier ? (
         <>
           <p>المستحق عليك للإدارة:{' '}<b>{money(walletOwed)}</b>{' '}— رسوم توصيل وأجرة مشاوير حصّلتها من العملاء.</p>
@@ -9224,29 +9604,47 @@ export default function App() {
       </div>
       {walletShownEntries.length === 0 && <p className="muted">مفيش رحلات في الفترة دي.</p>}
       {walletShownEntries.map((e) => e.kind === 'delivery' ? (
-        <div key={`del-${e.order.id}`} className="kh-order-card">
-          <span className="kh-ord-ic green">🍽️</span>
-          <div className="kh-ord-info">
-            <div className="kh-ord-top"><b>#{orderDisplayNo(e.order)} — {e.order.restaurantName}</b><span className="kh-ord-price">{money(e.order.deliveryFee)}</span></div>
-            <span className="kh-status green">توصيل مطعم ✅</span>
-            <div className="muted">{fmtDate(walletDeliveryTime(e.order))} {fmtTime(walletDeliveryTime(e.order))}</div>
-            <div className="muted">إلى: {cleanAddressLabel(e.order.address)}</div>
-            <div className="muted">رسوم التوصيل (للإدارة): {money(e.order.deliveryFee)}</div>
+        <div key={`del-${e.order.id}`} className="v79-del-row">
+          <div className="v79-del-row-top">
+            <div className="v79-del-row-main">
+              <span className="v79-row-ic"><Utensils size={15} /></span>
+              <div>
+                <b>#{orderDisplayNo(e.order)} — {e.order.restaurantName}</b>
+                <span className="v79-del-date">{fmtDate(walletDeliveryTime(e.order))} {fmtTime(walletDeliveryTime(e.order))}</span>
+              </div>
+            </div>
+            <div className="v79-del-row-amt">
+              <b>{money(e.order.deliveryFee)}</b>
+              <span className="v79-del-badge">تم التسليم</span>
+            </div>
+          </div>
+          <div className="v79-del-sub">
+            <span>أجرتك (التوصيل): {money(e.order.deliveryFee)} — من غير عمولة</span>
+            <span>إلى: {cleanAddressLabel(e.order.address)}</span>
           </div>
         </div>
       ) : (
-        <div key={`ride-${e.ride.orderNo}`} className="kh-order-card">
-          <span className={`kh-ord-ic${e.ride.status === 'completed' ? ' green' : ' red'}`}>{e.ride.status === 'completed' ? '✅' : '❌'}</span>
-          <div className="kh-ord-info">
-            <div className="kh-ord-top"><b>{e.ride.orderNo}</b><span className="kh-ord-price">{e.ride.status === 'completed' ? money(e.ride.fare) : '0 ج.م'}</span></div>
-            <span className={`kh-status${e.ride.status === 'completed' ? ' green' : ' red'}`}>{e.ride.status === 'completed' ? 'مكتملة ✅' : 'ملغاة ❌'}</span>
-            <div className="muted">{fmtDate(walletRideTime(e.ride))} {fmtTime(walletRideTime(e.ride))}</div>
-            <div className="muted">من: {e.ride.pickup.label} — إلى: {e.ride.destination.label}</div>
+        <div key={`ride-${e.ride.orderNo}`} className="v79-del-row">
+          <div className="v79-del-row-top">
+            <div className="v79-del-row-main">
+              <span className="v79-row-ic">{e.ride.status === 'completed' ? <Check size={15} /> : <X size={15} />}</span>
+              <div>
+                <b>{e.ride.orderNo}</b>
+                <span className="v79-del-date">{fmtDate(walletRideTime(e.ride))} {fmtTime(walletRideTime(e.ride))}</span>
+              </div>
+            </div>
+            <div className="v79-del-row-amt">
+              <b>{e.ride.status === 'completed' ? money(e.ride.fare) : '0 ج.م'}</b>
+              <span className={`v79-del-badge${e.ride.status === 'completed' ? ' green' : ' red'}`}>{e.ride.status === 'completed' ? 'مكتملة ✅' : 'ملغاة ❌'}</span>
+            </div>
+          </div>
+          <div className="v79-del-sub">
+            <span>من: {e.ride.pickup.label} — إلى: {e.ride.destination.label}</span>
             {e.ride.status === 'completed'
               ? (isCourier
-                ? <div className="muted">المستحق للإدارة: {money(e.ride.fare)}</div>
-                : <div className="muted">عمولة الإدارة (10%): {money(commissionFor(e.ride.fare ?? 0, walletRate))} — مكسبك: {money((e.ride.fare ?? 0) - commissionFor(e.ride.fare ?? 0, walletRate))}</div>)
-              : <div className="muted">{e.ride.cancelledBy === 'passenger' ? 'العميل' : 'أنت'} لغيتها{e.ride.cancelReason ? ` — السبب: ${e.ride.cancelReason}` : ''}</div>}
+                ? <span>المستحق للإدارة: {money(e.ride.fare)}</span>
+                : <span>عمولة الإدارة (10%): {money(commissionFor(e.ride.fare ?? 0, walletRate))} — مكسبك: {money((e.ride.fare ?? 0) - commissionFor(e.ride.fare ?? 0, walletRate))}</span>)
+              : <span>{e.ride.cancelledBy === 'passenger' ? 'العميل' : 'أنت'} لغيتها{e.ride.cancelReason ? ` — السبب: ${e.ride.cancelReason}` : ''}</span>}
           </div>
         </div>
       ))}
@@ -9262,6 +9660,15 @@ export default function App() {
           </div>
         </div>
       ))}
+      {/* (v79 wave 2) شريط إجمالي أجور التوصيل — مجموع رسوم التوصيل
+          الحقيقي لتوصيلات الفترة (v79WalletDeliveryFeesTotal)، مش رقم
+          مخترع. sticky فوق شريط التنقل السفلي عشان ميغطيش المحتوى. */}
+      {walletMyDeliveries.length > 0 && (
+        <footer className="v79-total-bar">
+          <span>إجمالي أجور التوصيل</span>
+          <b>{money(v79WalletDeliveryFeesTotal)}</b>
+        </footer>
+      )}
     </div>
   )
 
@@ -10098,25 +10505,31 @@ export default function App() {
   }, [supportMenu.view, myActiveThreadHasReply, mySupportPhone, myActiveSupportThreadId])
 
   const supportChatView = (
-    <div className={appRole === 'driver' ? 'card kh-dark v78-page v78-support' : 'card v78-page v78-support'}>
-      <div className="kh-card-head">
-        <div>
-          <span className="lbl">فريق اطلبنا معاك في أي وقت</span>
-          <b>الدعم 💬</b>
+    <div className={appRole === 'driver' ? 'card kh-dark v78-page v78-support v79-chat' : 'card v78-page v78-support v79-chat'}>
+      <div className="v79-chat-head">
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <button type="button" className="v79-chat-back" onClick={() => setSupportMenu({ view: 'menu' })}><ArrowRight size={16} /><span>رجوع</span></button>
+          <span className="v79-chat-title">محادثة الدعم</span>
+          {supportStatusPill}
         </div>
-        {supportStatusPill}
+        {supportChatOrder ? (
+          <div className="v79-chat-chip">
+            <span className="v79-chip-left"><Package size={16} /><b>📦 {supportChatOrder.label}</b></span>
+            <span>{supportChatOrder.sub}</span>
+          </div>
+        ) : (
+          <div className="v79-chat-chip">
+            <span className="v79-chip-left"><Package size={16} /><b>💬 محادثة عامة — مشكلة شخصية</b></span>
+          </div>
+        )}
       </div>
-      <p className="muted">عندك سؤال أو مشكلة؟ ابعتها وهنرد عليك بسرعة — الرد هيوصلك هنا على طول.</p>
-      {/* (v64) الخيط المفتوح: خيط الطلب أو الشات العام — عشان العميل
-          يعرف رسايله رايحة لأنهو طلب. */}
-      {supportChatOrder ? (
-        <p className="muted v78-order-chip">📦 {supportChatOrder.label} — {supportChatOrder.sub}</p>
-      ) : (
-        <p className="muted">💬 محادثة عامة — مشكلة شخصية</p>
-      )}
       <div className="chat-list" ref={supportListRef}>
         {(!mySupportChat || mySupportChat.messages.length === 0) && (
-          <p className="muted">لسه مفيش رسايل — ابعت أول رسالة تحت 👇</p>
+          <div className="v79-chat-empty">
+            <span className="v79-chat-empty-ic">🎧</span>
+            <b>لسه مفيش رسايل</b>
+            <span>ابعت أول رسالة تحت 👇 والدعم هيرد عليك</span>
+          </div>
         )}
         {(mySupportChat?.messages ?? []).map((m, i) => (
           <div key={`${m.createdAt}-${i}`} className={`chat-msg ${m.sender === 'customer' ? 'mine' : 'theirs'}`}>
@@ -10126,16 +10539,16 @@ export default function App() {
           </div>
         ))}
       </div>
-      <div className="row">
+      <div className="v79-chat-input">
         <input
-          placeholder="اكتب رسالتك هنا…"
+          placeholder="اكتب رسالتك…"
           value={supportDraft}
           onChange={(e) => setSupportDraft(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') void sendMySupportMessage() }}
-          style={{ flex: 1 }}
+          aria-label="اكتب رسالتك"
         />
-        <button className="btn amber" disabled={!supportDraft.trim() || supportBusy} onClick={() => void sendMySupportMessage()}>
-          {supportBusy ? 'بيتبعت…' : 'ابعت 📩'}
+        <button type="button" className="v79-chat-send" aria-label="إرسال" disabled={!supportDraft.trim() || supportBusy} onClick={() => void sendMySupportMessage()}>
+          <Send size={16} />
         </button>
       </div>
     </div>
@@ -10220,35 +10633,64 @@ export default function App() {
       )}
       {supportMenu.view === 'menu' && (
         <>
-          <p className="muted">عندك مشكلة؟ اختار نوعها — وهنحلها معاك.</p>
-          <div className="kh-support-card" onClick={() => setSupportMenu({ view: 'current' })}>
-            <span className="kh-support-card-ic">📦</span>
-            <span className="kh-support-card-body"><b>الطلبات الحالية</b><span className="muted">بلّغ عن مشكلة في الطلب اللي معاك دلوقتي</span></span>
+          <button
+            type="button"
+            className="v79-support-big"
+            onClick={() => {
+              if (hasCurrentOrder) {
+                const target = [...supportCurrentOrders].sort((a, b) => b.at - a.at)[0] ?? null
+                setSupportChatOrder(target)
+                setSupportMenu({ view: 'chat' })
+              } else {
+                showNotice('الدعم المباشر متاح لما يكون معاك طلب حالي 📦')
+              }
+            }}
+          >
+            <span>
+              <span className="v79-support-badge">مساعدة مباشرة</span>
+              <h2>كلم الدعم</h2>
+              <p>تواصل مع فريق الدعم بخصوص طلبك أو حسابك.{hasSupportReply ? ' — فيه رد جديد مستنيك 🔴' : ''}</p>
+            </span>
+            <span className="v79-support-ic"><Headset size={24} /></span>
+          </button>
+          <div className="v79-support-rows">
+            <button type="button" className="v79-support-row" onClick={() => setSupportMenu({ view: 'current' })}>
+              <span className="v79-row-left">
+                <span className="v79-row-ic"><PackageCheck size={17} /></span>
+                <span><b>الطلبات الحالية</b><span className="v79-row-sub">بلّغ عن مشكلة في الطلب اللي معاك دلوقتي</span></span>
+              </span>
+              <ChevronLeft size={18} className="chev" />
+            </button>
+            <button type="button" className="v79-support-row" onClick={() => setSupportMenu({ view: 'past' })}>
+              <span className="v79-row-left">
+                <span className="v79-row-ic"><History size={17} /></span>
+                <span><b>الطلبات السابقة</b><span className="v79-row-sub">بلّغ عن مشكلة في طلب خلص أو اتلغى</span></span>
+              </span>
+              <ChevronLeft size={18} className="chev" />
+            </button>
+            <button type="button" className="v79-support-row" onClick={() => setSupportMenu({ view: 'myTickets' })}>
+              <span className="v79-row-left">
+                <span className="v79-row-ic"><Ticket size={17} /></span>
+                <span><b>التذاكر</b><span className="v79-row-sub">كل البلاغات اللي بعتها قبل كده وحالتها</span></span>
+              </span>
+              <ChevronLeft size={18} className="chev" />
+            </button>
+            <button type="button" className="v79-support-row" onClick={() => setSupportMenu({ view: 'personal' })}>
+              <span className="v79-row-left">
+                <span className="v79-row-ic"><User size={17} /></span>
+                <span><b>مشكلة شخصية</b><span className="v79-row-sub">مشكلة في حسابك أو في التطبيق</span></span>
+              </span>
+              <ChevronLeft size={18} className="chev" />
+            </button>
+            <button type="button" className="v79-support-row" onClick={() => setSupportMenu({ view: 'personal' })}>
+              <span className="v79-row-left">
+                <span className="v79-row-ic"><Plus size={17} /></span>
+                <span><b>تذكرة جديدة</b><span className="v79-row-sub">بلاغ جديد من غير طلب — مشكلة في حسابك أو التطبيق</span></span>
+              </span>
+              <ChevronLeft size={18} className="chev" />
+            </button>
           </div>
-          <div className="kh-support-card" onClick={() => setSupportMenu({ view: 'past' })}>
-            <span className="kh-support-card-ic">📋</span>
-            <span className="kh-support-card-body"><b>الطلبات السابقة</b><span className="muted">بلّغ عن مشكلة في طلب خلص أو اتلغى</span></span>
-          </div>
-          <div className="kh-support-card" onClick={() => setSupportMenu({ view: 'personal' })}>
-            <span className="kh-support-card-ic">👤</span>
-            <span className="kh-support-card-body"><b>مشكلة شخصية</b><span className="muted">مشكلة في حسابك أو في التطبيق</span></span>
-          </div>
-          <div className="kh-support-card" onClick={() => setSupportMenu({ view: 'myTickets' })}>
-            <span className="kh-support-card-ic">🎫</span>
-            <span className="kh-support-card-body"><b>تذاكري</b><span className="muted">كل البلاغات اللي بعتها قبل كده وحالتها</span></span>
-          </div>
-          <div className="kh-support-card" onClick={() => setSupportMenu({ view: 'personal' })}>
-            <span className="kh-support-card-ic">➕</span>
-            <span className="kh-support-card-body"><b>تذكرة جديدة</b><span className="muted">بلاغ جديد من غير طلب — مشكلة في حسابك أو التطبيق</span></span>
-          </div>
-          {hasCurrentOrder ? (
-            <div className="kh-support-card" onClick={() => { const target = [...supportCurrentOrders].sort((a, b) => b.at - a.at)[0] ?? null; setSupportChatOrder(target); setSupportMenu({ view: 'chat' }) }}>
-              <span className="kh-support-card-ic">💬</span>
-              <span className="kh-support-card-body"><b>كلم الدعم</b><span className="muted">شات مباشر مع فريق الدعم{hasSupportReply ? ' — فيه رد جديد مستنيك 🔴' : ''}</span></span>
-            </div>
-          ) : (
-            <p className="muted">الدعم المباشر متاح لما يكون معاك طلب حالي 📦</p>
-          )}
+          {!hasCurrentOrder && <p className="muted">الدعم المباشر متاح لما يكون معاك طلب حالي 📦</p>}
         </>
       )}
       {supportMenu.view === 'myTickets' && (
@@ -10672,71 +11114,108 @@ export default function App() {
   }
 
   const supportConsoleView = (
-    <div className="card kh-dark v78-support-console">
-      <div className="kh-card-head">
-        <div>
-          {/* (v38) المسافة قبل الرقم مضمونة — قبل كده العنوان كان
-              بيظهر «كونسول الدعم —+20155…» من غير مسافة. */}
-          <span className="lbl">{`كونسول الدعم — ${consoleActorPhone}`}</span>
-          <b>الدعم 🎧</b>
+    <div className="card v79-sup-console">
+      {/* بطاقة العدّاد العلوية الكحلي — بيانات حقيقية فقط */}
+      <section className="v79-sup-hero">
+        <div className="v79-sup-hero-top">
+          <div>
+            <div className="v79-sup-hero-phone" dir="ltr">{consoleActorPhone} — كونسول الدعم</div>
+            <h1>الدعم <Headset size={18} /></h1>
+          </div>
+          <span className="v79-sup-role">{isAdmin ? '👑 أدمن' : '👤 موظف دعم'}</span>
         </div>
-        <span className="kh-pill">{supportOpenFilteredCount} بلاغ مفتوح{supportTicketFilterActive ? ` (من أصل ${supportOpenTotalCount})` : ''} 🔴</span>
-      </div>
-      {/* (v35) الكونسول مكنش فيه تسجيل خروج أصلاً — موظف الدعم مكنش
-          يقدر يطلع أبداً، والجلسة المحفوظة كانت بتخطف المتصفح لأي دخول
-          تاني. والزرارين دول في الكونسول نفسه عشان الملف مش بيتوصله
-          من هنا (التطبيق بيقلب للكونسول تلقائياً). */}
-      <div className="row" style={{ marginBottom: 8 }}>
-        <span className="kh-pill">{isAdmin ? '👑 أدمن' : '👤 موظف دعم'}</span>
-        <button className="btn small" onClick={() => { setSupportAsCustomer(true); setRole('passenger') }}>👤 استخدم كعميل</button>
-        <button className="btn small soft" onClick={() => { setSupportAsCustomer(false); clearDriverVerification(); clearPassengerVerification() }}>🚪 تسجيل خروج</button>
-      </div>
-      <div className="kh-admin-tabs">
-        <button type="button" className={supportTab === 'tickets' ? 'active' : ''} onClick={() => { setSupportTab('tickets'); setSupportTicketId(null); setSupportOrderSel(null) }}>🎧 التذاكر</button>
-        <button type="button" className={supportTab === 'chats' ? 'active' : ''} onClick={() => { setSupportTab('chats'); setSupportChatId(null); setSupportReplyDraft('') }}>💬 المحادثات</button>
-        <button type="button" className={supportTab === 'orders' ? 'active' : ''} onClick={() => { setSupportTab('orders'); setSupportOrderSel(null) }}>📦 الطلبات</button>
+        <div className="v79-sup-counter">
+          <div>
+            <span>حالة البلاغات</span>
+            <b>{supportOpenFilteredCount} بلاغ مفتوح{supportTicketFilterActive ? ` (من أصل ${supportOpenTotalCount})` : ''}</b>
+          </div>
+          <span className="v79-mon-dot" />
+        </div>
+        {/* (v35) الزرارين دول في الكونسول نفسه عشان الملف مش بيتوصله من هنا. */}
+        <div className="v79-sup-hero-actions">
+          <button className="btn small" onClick={() => { setSupportAsCustomer(true); setRole('passenger') }}>👤 استخدم كعميل</button>
+          <button className="btn small soft" onClick={() => { setSupportAsCustomer(false); clearDriverVerification(); clearPassengerVerification() }}>🚪 تسجيل خروج</button>
+        </div>
+      </section>
+      <div className="v79-sup-tabs">
+        <button type="button" className={supportTab === 'tickets' ? 'active' : ''} onClick={() => { setSupportTab('tickets'); setSupportTicketId(null); setSupportOrderSel(null) }}><Headset size={14} /> التذاكر</button>
+        <button type="button" className={supportTab === 'chats' ? 'active' : ''} onClick={() => { setSupportTab('chats'); setSupportChatId(null); setSupportReplyDraft('') }}><MessageSquare size={14} /> المحادثات</button>
+        <button type="button" className={supportTab === 'orders' ? 'active' : ''} onClick={() => { setSupportTab('orders'); setSupportOrderSel(null) }}><Package size={14} /> الطلبات</button>
       </div>
       {supportTab === 'tickets' && (
         <>
           {supportOpenTicket ? (
-            <div className="box">
-              <div className="row">
-                <b>{ticketTitleText(supportOpenTicket)}</b>
+            <>
+              <div className="v79-sup-detail-top">
                 <button className="btn small soft" onClick={() => { setSupportTicketId(null); setSupportOrderSel(null) }}>رجوع للتذاكر ←</button>
+                <a className="phone-chip" href={`tel:${supportOpenTicket.reporterPhone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {supportOpenTicket.reporterPhone}</a>
               </div>
-              <p className="muted">
-                {supportOpenTicket.reporterRole === 'driver' ? `${driverVehicleIcon(supportOpenTicket.reporterPhone)}` : '👤 راكب'} — <a className="phone-chip" href={`tel:${supportOpenTicket.reporterPhone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {supportOpenTicket.reporterPhone}</a>
-                <br />{supportOpenTicket.createdAt ? `${fmtDate(Date.parse(supportOpenTicket.createdAt))} — ${fmtTime(Date.parse(supportOpenTicket.createdAt))}` : ''} — {supportOpenTicket.status === 'open' ? '🔴 مفتوح' : `✅ اتحلّت${supportOpenTicket.resolvedBy ? ` بواسطة ${supportOpenTicket.resolvedBy}` : ''}`}
-                {supportOpenTicket.kind === 'personal' ? <><br />مشكلة شخصية</> : null}
-                {!supportOpenTicket.orderId ? <><br />🏷️ بلاغ عام (مش مربوط بطلب)</> : null}
-                {/* (v39) تفاصيل البلاغ مبتفضاش أبداً — البلاغات القديمة
-                    (قبل v38) ملهاش حقل detail، فبنعرض نص بلاغ الدعم
-                    المخزّن أو نص المشكلة + رقم الطلب. */}
-                <br />📝 تفاصيل البلاغ: {ticketDetailFallback(supportOpenTicket)}
-              </p>
-              {supportOrderSel && supportOrderDetail(supportOrderSel)}
-              <div className="row">
+              {/* بطاقة هوية التذكرة الكحلي */}
+              <section className="v79-sup-detail-hero">
+                <div className="v79-sup-detail-hero-head">
+                  <span className="v79-sup-detail-no">{supportOpenTicket.orderId ? `طلب #${ticketDisplayNo(supportOpenTicket)}` : 'بلاغ عام'}</span>
+                  <div className="v79-sup-tags">
+                    {supportOpenTicket.status === 'open' ? <span className="v79-sup-tag open">🔴 مفتوح</span> : <span className="v79-sup-tag done">✅ اتحلّت{supportOpenTicket.resolvedBy ? ` بواسطة ${supportOpenTicket.resolvedBy}` : ''}</span>}
+                    {supportOpenTicket.kind === 'personal' ? <span className="v79-sup-tag">مشكلة شخصية</span> : null}
+                  </div>
+                </div>
+                <h2>{ticketTitleText(supportOpenTicket)}</h2>
+                <div className="v79-sup-detail-date">{supportOpenTicket.createdAt ? `${fmtDate(Date.parse(supportOpenTicket.createdAt))} — ${fmtTime(Date.parse(supportOpenTicket.createdAt))}` : ''}</div>
+              </section>
+              {supportOrderSel && (
+                <section className="v79-sup-linked">
+                  <div className="v79-sup-sec-label">الأوردر المرتبط</div>
+                  {supportOrderDetail(supportOrderSel)}
+                </section>
+              )}
+              <section className="v79-sup-fields">
+                <div className="v79-sup-fields-head"><h3>تفاصيل البلاغ</h3></div>
+                <dl>
+                  <div className="v79-sup-field"><dt>نوع البلاغ</dt><dd>{supportOpenTicket.problemLabel}</dd></div>
+                  <div className="v79-sup-field"><dt>العميل</dt><dd>{supportOpenTicket.reporterRole === 'driver' ? `${driverVehicleIcon(supportOpenTicket.reporterPhone)} كابتن` : '👤 راكب'}</dd></div>
+                  <div className="v79-sup-field"><dt>رقم الهاتف</dt><dd dir="ltr">{supportOpenTicket.reporterPhone}</dd></div>
+                  <div className="v79-sup-field"><dt>تاريخ البلاغ</dt><dd>{supportOpenTicket.createdAt ? `${fmtDate(Date.parse(supportOpenTicket.createdAt))} — ${fmtTime(Date.parse(supportOpenTicket.createdAt))}` : '—'}</dd></div>
+                  <div className="v79-sup-field"><dt>نص البلاغ</dt><dd>{ticketDetailFallback(supportOpenTicket)}</dd></div>
+                </dl>
+              </section>
+              <div className="v79-sup-actions">
                 <button className="btn" onClick={() => { setSupportChatId(supportThreadIdFor(supportOpenTicket.reporterPhone, supportOpenTicket.orderId)); setSupportReplyDraft(''); setSupportTab('chats') }}>💬 رد في الشات</button>
                 {supportOpenTicket.status === 'open' && <button className="btn amber" onClick={() => void resolveSupportTicket(supportOpenTicket.id)}>تم الحل ✅</button>}
               </div>
-            </div>
+            </>
           ) : (
             <>
-              <div className="kh-chips">
-                <button type="button" className={supportTicketFilter === 'all' ? 'kh-chip active' : 'kh-chip'} onClick={() => setSupportTicketFilter('all')}>الكل</button>
-                <button type="button" className={supportTicketFilter === 'order' ? 'kh-chip active' : 'kh-chip'} onClick={() => setSupportTicketFilter('order')}>بلاغات طلبات</button>
-                <button type="button" className={supportTicketFilter === 'personal' ? 'kh-chip active' : 'kh-chip'} onClick={() => setSupportTicketFilter('personal')}>بلاغات شخصية</button>
+              <div className="v79-sup-chips">
+                <button type="button" className={supportTicketFilter === 'all' ? 'v79-sup-chip active' : 'v79-sup-chip'} onClick={() => setSupportTicketFilter('all')}>الكل</button>
+                <button type="button" className={supportTicketFilter === 'order' ? 'v79-sup-chip active' : 'v79-sup-chip'} onClick={() => setSupportTicketFilter('order')}>بلاغات طلبات</button>
+                <button type="button" className={supportTicketFilter === 'personal' ? 'v79-sup-chip active' : 'v79-sup-chip'} onClick={() => setSupportTicketFilter('personal')}>بلاغات شخصية</button>
               </div>
-              <input placeholder="ابحث برقم الطلب… (مثال: 7551)" inputMode="numeric" value={supportTicketQuery} onChange={(e) => setSupportTicketQuery(e.target.value)} style={{ marginBottom: 8 }} />
-              {supportSortedTickets.length === 0 && <p>مفيش بلاغات لسه.</p>}
-              {supportFilteredTickets.length === 0 && supportSortedTickets.length > 0 && <p>مفيش بلاغات مطابقة للفلتر.</p>}
-              {supportFilteredTickets.map((t) => (
-                <div key={t.id} className={`ride${t.status === 'open' ? ' chat-unread' : ''}`} style={{ cursor: 'pointer' }} onClick={(e) => { if ((e.target as HTMLElement).closest('a,button')) return; setSupportTicketId(t.id); setSupportOrderSel(t.orderId ? { kind: t.orderKind ?? 'ride', id: t.orderId, orderNo: ticketDisplayNo(t), label: `طلب #${ticketDisplayNo(t)}`, sub: t.problemLabel, at: Date.parse(t.createdAt) || 0 } : null) }}>
-                  <b>{ticketTitleText(t)}</b>
-                  {t.status === 'open' ? <span> 🔴 مفتوح</span> : <span> ✅ اتحلّت</span>}
-                  <br /><span className="muted">{t.createdAt ? `${fmtDate(Date.parse(t.createdAt))} — ${fmtTime(Date.parse(t.createdAt))}` : ''} — <a className="phone-chip" href={`tel:${t.reporterPhone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {t.reporterPhone}</a></span>
-                </div>
-              ))}
+              <div className="v79-sup-search">
+                <Search size={16} />
+                <input placeholder="ابحث برقم الطلب… (مثال: 7551)" inputMode="numeric" value={supportTicketQuery} onChange={(e) => setSupportTicketQuery(e.target.value)} />
+              </div>
+              {supportSortedTickets.length === 0 && <p className="v79-sup-empty">مفيش بلاغات لسه.</p>}
+              {supportFilteredTickets.length === 0 && supportSortedTickets.length > 0 && <p className="v79-sup-empty">مفيش بلاغات مطابقة للفلتر.</p>}
+              {supportFilteredTickets.length > 0 && (
+                <section className="v79-sup-list">
+                  {supportFilteredTickets.map((t) => (
+                    <div key={t.id} className={`v79-sup-ticket${t.status === 'open' ? ' unread' : ''}`} onClick={(e) => { if ((e.target as HTMLElement).closest('a,button')) return; setSupportTicketId(t.id); setSupportOrderSel(t.orderId ? { kind: t.orderKind ?? 'ride', id: t.orderId, orderNo: ticketDisplayNo(t), label: `طلب #${ticketDisplayNo(t)}`, sub: t.problemLabel, at: Date.parse(t.createdAt) || 0 } : null) }}>
+                      <div className="v79-sup-ticket-top">
+                        <b>{ticketTitleText(t)}</b>
+                        <ChevronLeft size={16} />
+                      </div>
+                      <div className="v79-sup-tags">
+                        <span className="v79-sup-tag">{t.problemLabel}</span>
+                        {t.status === 'open' ? <span className="v79-sup-tag open">🔴 مفتوح</span> : <span className="v79-sup-tag done">✅ اتحلّت</span>}
+                      </div>
+                      <div className="v79-sup-ticket-meta">
+                        <span>{t.createdAt ? `${fmtDate(Date.parse(t.createdAt))} — ${fmtTime(Date.parse(t.createdAt))}` : ''}</span>
+                        <a className="phone-chip" href={`tel:${t.reporterPhone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {t.reporterPhone}</a>
+                      </div>
+                    </div>
+                  ))}
+                </section>
+              )}
             </>
           )}
         </>
@@ -10744,10 +11223,10 @@ export default function App() {
       {supportTab === 'chats' && (
         <>
           <p className="muted">محادثات العملاء والسواقين — {state.supportChats.length} محادثة.{hasUnreadSupportChats ? ' اللي عليها 🔴 فيها رسالة جديدة مستنية رد.' : ''}</p>
-          {state.supportChats.length === 0 && <p>مفيش محادثات دعم لسه.</p>}
+          {state.supportChats.length === 0 && <p className="v79-sup-empty">مفيش محادثات دعم لسه.</p>}
           {supportChatListJSX('الإدارة', '⚠️ محتاجة تدخل الأدمن', (c) => { setSupportChatId(c.id); setSupportReplyDraft(''); markSupportChatSeen(c.id) })}
           {supportChatId && supportConsoleChat && (
-            <div className="box">
+            <div className="box v79-sup-chatbox">
               <div className="row">
                 <b>محادثة {chatTitleFor(supportConsoleChat)}</b>
                 <button className="btn small soft" onClick={() => setSupportChatId(null)}>✕ قفل المحادثة</button>
@@ -10780,7 +11259,10 @@ export default function App() {
       )}
       {supportTab === 'orders' && (
         <>
-          <input placeholder="🔍 ابحث برقم الطلب أو رقم التليفون…" value={supportOrderSearch} onChange={(e) => setSupportOrderSearch(e.target.value)} />
+          <div className="v79-sup-search">
+            <Search size={16} />
+            <input placeholder="🔍 ابحث برقم الطلب أو رقم التليفون…" value={supportOrderSearch} onChange={(e) => setSupportOrderSearch(e.target.value)} />
+          </div>
           {supportOrderSel ? (
             <div>
               <button className="btn small soft" onClick={() => setSupportOrderSel(null)}><IconBack /> رجوع للطلبات</button>
@@ -10788,9 +11270,9 @@ export default function App() {
             </div>
           ) : (
             <>
-              {supportAllOrders.length === 0 && <p>مفيش طلبات مطابقة للبحث.</p>}
+              {supportAllOrders.length === 0 && <p className="v79-sup-empty">مفيش طلبات مطابقة للبحث.</p>}
               {supportAllOrders.slice(0, 50).map((o) => (
-                <div key={`${o.kind}-${o.id}`} className="ride" style={{ cursor: 'pointer' }} onClick={() => setSupportOrderSel(o)}>
+                <div key={`${o.kind}-${o.id}`} className="v79-sup-order-row" onClick={() => setSupportOrderSel(o)}>
                   <b>{o.label}</b>
                   <br /><span className="muted">{o.sub}</span>
                 </div>
@@ -10801,7 +11283,7 @@ export default function App() {
       )}
       {/* (v47) تذييل الإصدار — الكونسول كان الشاشة الوحيدة من غير
           تذييل إصدار أصلاً (الفوتر العام مبيظهرش مع الكونسول). */}
-      <p className="muted" style={{ textAlign: 'center', marginTop: 16 }}>اطلبنا — الإصدار {APP_VERSION}</p>
+      <p className="muted v79-sup-version">اطلبنا — الإصدار {APP_VERSION}</p>
     </div>
   )
 
@@ -11111,189 +11593,249 @@ export default function App() {
     const transferOrder = state.restaurantOrders.find((o) => o.id === monitorTransferOrderId) ?? null
     const chatDriver = monitorChatPhone ? state.drivers.find((d) => d.phone === monitorChatPhone) ?? null : null
     return (
-      <div className="v78-monitor">
-        <h3><span className="icon-chip sm">👁️</span>المتابعة — المناديب دلوقتي</h3>
-        <p className="muted monitor-counters">
-          🟢 شغال بأوردر • 🟡 فاضي • 🔴 متأخر • ⚪ أوفلاين • 📵 مختفي • ☕ في بريك — أوردرات مستنية: <b>{waitingOrders.length}</b> • فاضيين: <b>{idleCouriers.length}</b> • تنبيهات مفتوحة: <b>{unresolvedAlerts.length}</b>
-        </p>
-        <MapView height={300} pickup={null} destination={null} driver={null} pickMode="view" onPick={() => {}} driverMarkers={markers} />
-        <h3><span className="icon-chip sm">⏳</span>أوردرات مستنية كابتن ({waitingOrders.length})</h3>
-        {waitingOrders.length === 0 && <p>مفيش أوردرات مستنية دلوقتي ✅</p>}
-        {/* (v73) الكارت الموحّد — نفس المكوّن في الأربع أماكن. */}
-        {waitingOrders.map((o) => (
-          <OrderCard
-            key={o.id}
-            o={o}
-            view="monitor"
-            extraLine={<div className="muted">مستني بقاله: {fmtElapsed(nowTick - o.createdAt)} — {MONITOR_STAGE_LABELS[o.status] ?? o.status}</div>}
-            expanded={monitorAssignOrderId === o.id}
-            details={monitorAssignOrderId === o.id ? (
-              <div className="box" style={{ marginTop: 8 }}>
-                <b>سنّد الطلب لمين؟</b>
-                {assignableCouriers.length === 0 && <p>مفيش مندوب فاضي ومتاح دلوقتي — استنى شوية أو حوّل لحد شغال.</p>}
-                {assignableCouriers.map((d) => (
-                  <div key={d.code} className="row" style={{ alignItems: 'center', marginTop: 6 }}>
-                    {avatar(d.photoUrl, d.name)} <b>{displayDriverName(d)}</b>
-                    {(() => { const rest = state.restaurants.find((r) => r.id === o.restaurantId); return (d.currentLat != null && d.currentLng != null && rest && rest.lat != null && rest.lng != null) ? <span className="muted"> — {distanceKm({ lat: d.currentLat, lng: d.currentLng }, { lat: rest.lat, lng: rest.lng }).toFixed(1)} كم من المطعم</span> : null })()}
-                    <button className="btn small" onClick={() => void monitorAssignOrder(o, d)}>سنّد له ✅</button>
-                  </div>
-                ))}
-                <button className="btn small soft" style={{ marginTop: 8 }} onClick={() => setMonitorAssignOrderId(null)}>✕ إلغاء</button>
-              </div>
-            ) : undefined}
-            actions={(
-              <button className="btn small" onClick={() => setMonitorAssignOrderId(monitorAssignOrderId === o.id ? null : o.id)}>سنّد لمندوب 👤</button>
-            )}
-          />
-        ))}
-        <h3><span className="icon-chip sm">🟡</span>المناديب الفاضيين والمتاحين ({idleCouriers.length})</h3>
-        {idleCouriers.length === 0 && <p>مفيش مندوب فاضي دلوقتي.</p>}
-        {idleCouriers.map((d) => (
-          <div key={d.code} className="ride">
-            {avatar(d.photoUrl, d.name)} <b>{displayDriverName(d)}</b> — <a className="phone-chip" href={`tel:${d.phone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {d.phone}</a>
-            {/* (v73) الحالة الفعلية — «في بريك ☕» بدل «فاضي» للي في بريك. */}
-            <br />{MONITOR_STATUS[statusOf(d)].label}{isDriverOnBreak(d) && d.shift !== 'none' ? ` — بريك متبقي: ${Math.floor(breakRemainingForShift(d, d.shift, hours, nowTick))} دقيقة` : ''} — الشفت: {SHIFT_LABELS[d.shift ?? 'none']}{d.shift && d.shift !== 'none' ? ` — فاضل فيه ${shiftRemainingMinutes(d.shift, hours, new Date(nowTick))} دقيقة` : ''} — متاح من {d.onlineSince ? fmtTime(d.onlineSince) : '—'}
-            {d.currentLat != null && d.currentLng != null ? <><br />📍 آخر لوكيشن: {d.currentLat.toFixed(4)}، {d.currentLng.toFixed(4)}</> : <><br />📍 اللوكيشن مش باين</>}
+      <div className="v79-mon">
+        {/* هيدر المتابعة الكحلي + 4 بطاقات عدّاد — بيانات حقيقية فقط */}
+        <header className="v79-mon-head">
+          <div>
+            <span className="v79-mon-eyebrow">كونسول المشرف</span>
+            <h2>المتابعة — المناديب دلوقتي <Eye size={18} /></h2>
           </div>
-        ))}
-        <h3><span className="icon-chip sm">👥</span>كل المناديب ({state.drivers.length})</h3>
-        {state.drivers.length === 0 && <p>مفيش كباتن لسه.</p>}
-        {state.drivers.map((d) => {
-          const st = statusOf(d)
-          const o = activeOrderFor(d)
-          const r = !o ? activeRideFor(d) : null
-          const remaining = d.shift && d.shift !== 'none' ? shiftRemainingMinutes(d.shift, hours, new Date(nowTick)) : null
-          const orderStart = o ? (o.breakdown?.handedOverAt ?? o.pickedUpAt ?? o.claimedAt ?? o.createdAt) : null
-          return (
-            <div key={d.code} className="ride">
-              {avatar(d.photoUrl, d.name)} <b>{displayDriverName(d)}</b> {MONITOR_STATUS[st].emoji} {MONITOR_STATUS[st].label}
-              <br /><a className="phone-chip" href={`tel:${d.phone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {d.phone}</a>
-              <br />{driverRoleOf(d) === 'courier' ? <>الشفت: {SHIFT_LABELS[d.shift ?? 'none']}{remaining != null ? ` — فاضل فيه ${remaining} دقيقة` : ''}</> : <>الدور: {DRIVER_ROLE_LABELS.rider} — بيفتح ويقفل براحته</>} — متاح من {d.onlineSince ? fmtTime(d.onlineSince) : '—'}
-              {o ? (
-                // (v73) الكارت الموحّد (مدمج) — نفس المكوّن في الأربع أماكن.
+          <div className="v79-mon-stats">
+            <div className="v79-mon-stat gold"><span>أوردرات مستنية</span><b>{waitingOrders.length}</b></div>
+            <div className="v79-mon-stat"><span>فاضيين</span><b>{idleCouriers.length}</b></div>
+            <div className="v79-mon-stat alert"><span>تنبيهات مفتوحة</span><b>{unresolvedAlerts.length}</b></div>
+            <div className="v79-mon-stat v79-mon-legend">
+              <div><span className="v79-mon-dot" style={{ background: '#10B981' }} />شغال بأوردر</div>
+              <div><span className="v79-mon-dot" style={{ background: '#D97706' }} />فاضي / في بريك</div>
+              <div><span className="v79-mon-dot" style={{ background: '#EF4444' }} />مختفي / متأخر</div>
+            </div>
+          </div>
+        </header>
+        <div className="v79-mon-body">
+          {/* 1. أوردرات غير مسندة — نفس OrderCard الموحّد */}
+          <section className="v79-mon-sec">
+            <div className="v79-mon-sec-head"><h3><Clock size={16} /> أوردرات غير مسندة</h3><span className="v79-count-badge">{waitingOrders.length}</span></div>
+            {waitingOrders.length === 0 && <p className="v79-mon-empty">مفيش أوردرات مستنية دلوقتي ✅</p>}
+            {waitingOrders.map((o) => (
+              <div key={o.id} className="v79-mon-order">
                 <OrderCard
                   o={o}
                   view="monitor"
-                  className="kh-order-card-compact"
-                  extraLine={(
-                    <>
-                      {o.late ? <div className="muted">⚠️ متأخر عن مهلة المرحلة</div> : null}
-                      {orderStart ? <div className="muted">⏱️ فات عليه: {fmtElapsed(nowTick - orderStart)}</div> : null}
-                    </>
+                  extraLine={<div className="muted">مستني بقاله: {fmtElapsed(nowTick - o.createdAt)} — {MONITOR_STAGE_LABELS[o.status] ?? o.status}</div>}
+                  expanded={monitorAssignOrderId === o.id}
+                  details={monitorAssignOrderId === o.id ? (
+                    <div className="box" style={{ marginTop: 8 }}>
+                      <b>سنّد الطلب لمين؟</b>
+                      {assignableCouriers.length === 0 && <p>مفيش مندوب فاضي ومتاح دلوقتي — استنى شوية أو حوّل لحد شغال.</p>}
+                      {assignableCouriers.map((d) => (
+                        <div key={d.code} className="row" style={{ alignItems: 'center', marginTop: 6 }}>
+                          {avatar(d.photoUrl, d.name)} <b>{displayDriverName(d)}</b>
+                          {(() => { const rest = state.restaurants.find((r) => r.id === o.restaurantId); return (d.currentLat != null && d.currentLng != null && rest && rest.lat != null && rest.lng != null) ? <span className="muted"> — {distanceKm({ lat: d.currentLat, lng: d.currentLng }, { lat: rest.lat, lng: rest.lng }).toFixed(1)} كم من المطعم</span> : null })()}
+                          <button className="btn small" onClick={() => void monitorAssignOrder(o, d)}>سنّد له ✅</button>
+                        </div>
+                      ))}
+                      <button className="btn small soft" style={{ marginTop: 8 }} onClick={() => setMonitorAssignOrderId(null)}>✕ إلغاء</button>
+                    </div>
+                  ) : undefined}
+                  actions={(
+                    <button className="btn small" onClick={() => setMonitorAssignOrderId(monitorAssignOrderId === o.id ? null : o.id)}>سنّد لمندوب 👤</button>
                   )}
                 />
-              ) : r ? (
-                <><br />🚗 مشوار: {r.pickup.label} ← {r.destination.label} — {r.status === 'matched' ? 'اتسند' : r.status === 'driver_arrived' ? 'وصل للعميل' : 'في الطريق'}</>
-              ) : (
-                <><br />مفيش أوردر معاه دلوقتي</>
-              )}
-              <div className="row" style={{ marginTop: 6 }}>
-                <button className="btn small" onClick={() => { setMonitorChatPhone(d.phone); setMonitorChatDraft('') }}>💬 كلم المندوب</button>
-                {o && (
-                  <button className="btn small" onClick={() => setMonitorTransferOrderId(monitorTransferOrderId === o.id ? null : o.id)}>🔄 حوّل الأوردر</button>
-                )}
-                {/* (v69) فتح/قفل الشفت للمناديب بس — المندوب نفسه مبيقدرش
-                    يقفلها؛ الأدمن/المشرف بيفتحها أو يقفلها من هنا. */}
-                {driverRoleOf(d) === 'courier' && !d.online && (
-                  <button className="btn small kh-open-shift-btn" onClick={() => void openDriverShift(d)}>▶️ افتح الشفت</button>
-                )}
-                {driverRoleOf(d) === 'courier' && d.online && (
-                  <button className="btn small" onClick={() => void requestDriverShiftClose(d)}>{d.shiftCloseRequested != null ? '⏳ قفل الشفت مطلوب — إلغاء الطلب' : '🔒 اقفل الشفت'}</button>
-                )}
-              </div>
-              {transferOrder && o && transferOrder.id === o.id && (
-                <div className="box" style={{ marginTop: 8 }}>
-                  <b>حوّل الأوردر لمين؟</b>
-                  {/* (v69) التحويل لمناديب توصيل بس — والواصلين بس
-                      (المختفي ميتسندلوش). (v73) اللي في بريك ميتسندلوش. */}
-                  {state.drivers.filter((x) => x.code !== d.code && driverRoleOf(x) === 'courier' && isDriverReachable(x, nowTick) && !isDriverOnBreak(x)).length === 0 && <p>مفيش مندوب تاني متاح دلوقتي.</p>}
-                  {state.drivers.filter((x) => x.code !== d.code && driverRoleOf(x) === 'courier' && isDriverReachable(x, nowTick) && !isDriverOnBreak(x)).map((x) => (
-                    <div key={x.code} className="row" style={{ alignItems: 'center', marginTop: 6 }}>
-                      {avatar(x.photoUrl, x.name)} <b>{displayDriverName(x)}</b>
-                      <button className="btn small" onClick={() => void (async () => { await transferOrderToCaptain(o, x, o.breakdown?.status === 'reported'); setMonitorTransferOrderId(null) })()}>حوّل له 🔄</button>
-                    </div>
-                  ))}
-                  <button className="btn small soft" style={{ marginTop: 8 }} onClick={() => setMonitorTransferOrderId(null)}>✕ إلغاء</button>
-                </div>
-              )}
-            </div>
-          )
-        })}
-        <h3><span className="icon-chip sm">🚨</span>التنبيهات ({unresolvedAlerts.length} مفتوحة)</h3>
-        {unresolvedAlerts.length === 0 && <p>مفيش تنبيهات مفتوحة ✅</p>}
-        {unresolvedAlerts.map((a) => (
-          <div key={a.id} className={`ride ${['vanished', 'breakdown', 'lateShift', 'absentShift', 'offlineMidShift'].includes(a.kind) ? 'v78-alert-crit' : 'v78-alert-warn'}`}>
-            <b>{a.message}</b>
-            <br /><span className="muted">{fmtTime(a.createdAt)}{a.lat != null && a.lng != null ? ` — 📍 ${a.lat.toFixed(4)}، ${a.lng.toFixed(4)}` : ''}</span>
-            <div className="row" style={{ marginTop: 6 }}>
-              <button className="btn small" onClick={() => void saveDoc('monitoringAlerts', a.id, { resolved: true })}>تم ✅</button>
-            </div>
-          </div>
-        ))}
-        {resolvedAlerts.length > 0 && (
-          <>
-            <p className="muted">تنبيهات اتحلّت ({resolvedAlerts.length} الأخيرة):</p>
-            {resolvedAlerts.map((a) => (
-              <div key={a.id} className="ride" style={{ opacity: 0.7 }}>
-                {a.message} — <span className="muted">{fmtTime(a.createdAt)}</span>
               </div>
             ))}
-          </>
-        )}
-        {courierApplicationsSection}
-        <h3><span className="icon-chip sm">💰</span>التحصيل اليومي — {cairoDateStr(nowTick)} (عرض بس — التحصيل من لوحة الإدارة)</h3>
-        {todayDues.length === 0 && <p className="muted">مفيش مستحقات النهاردة لسه.</p>}
-        {todayDues.map((due) => (
-          <div key={due.id} className="ride">
-            {avatar(state.drivers.find((d) => d.code === due.driverCode)?.photoUrl, due.driverName)} <b>{due.driverName}</b> — المستحق: <b>{money(due.total)}</b> — {due.lines.length} أوردر
-            <br />{due.collected ? <span style={{ color: '#16a34a' }}>✅ اتحصّل {due.collectedAt ? fmtDateTime(due.collectedAt) : ''}</span> : <span style={{ color: '#d97706' }}>⏳ لسه متحصّلش</span>}
-          </div>
-        ))}
-        <h3><span className="icon-chip sm">📊</span>تقارير الشفتات</h3>
-        {recentReports.length === 0 && <p>لسه مفيش تقارير شفتات — أول تقرير هيظهر بعد أول شفت يخلص.</p>}
-        {recentReports.map((rep) => (
-          <div key={rep.id} className="ride">
-            <b>{rep.driverName}</b> — {rep.date} — {SHIFT_LABELS[rep.shift]}
-            <br />📦 أوردرات: {rep.ordersDelivered} • 🚗 مشاوير: {rep.ridesCompleted} • ⏱️ متوسط الأوردر: {rep.avgMinutesPerOrder} دقيقة • 😴 خمول: {rep.idleMinutes} دقيقة • ☕ بريك: {rep.breakMinutes ?? 0} دقيقة • ⚠️ متأخر: {rep.lateCount} • 🛣️ مسافة: {rep.distanceKm} كم • 📵 أوفلاين: {rep.offlineCount} مرة • ⏰ تأخر: {rep.lateMinutes ?? 0} دقيقة • 🚫 غايب: {rep.absent ? 'أيوه' : 'لأ'} • 📵 انقطاع نت: {rep.offlineMinutes ?? 0} دقيقة
-          </div>
-        ))}
-        <h3><span className="icon-chip sm">🗓️</span>ملخص الشهر الحالي ({monthLabelAr(monthKey)})</h3>
-        {monthSummary.size === 0 && <p>لسه مفيش تقارير للشهر ده.</p>}
-        {[...monthSummary.entries()].map(([code, s]) => (
-          <div key={code} className="ride">
-            <b>{s.name}</b> — 📦 {s.orders} أوردر • 🚗 {s.rides} مشوار • ⚠️ {s.late} متأخر • 😴 {s.idleMins} دقيقة خمول • ☕ {s.breakMins} دقيقة بريك • 🛣️ {s.km} كم • 🚫 غايب: {s.absent} شفت • 📵 انقطاع نت: {s.offMins} دقيقة
-          </div>
-        ))}
-        {monitorChatPhone && (
-          <div className="box">
-            <div className="row">
-              <b>💬 شات مع {chatDriver ? displayDriverName(chatDriver) : monitorChatPhone}</b>
-              <button className="btn small soft" onClick={() => setMonitorChatPhone(null)}>✕ قفل الشات</button>
+          </section>
+          {/* 2. الخريطة الحية (MapLibre) + المناديب الفاضيين */}
+          <section className="v79-mon-sec">
+            <div className="v79-mon-sec-head"><h3><MapPin size={16} /> الخريطة وحالة المناديب</h3></div>
+            <div className="v79-mon-map">
+              <MapView height={300} pickup={null} destination={null} driver={null} pickMode="view" onPick={() => {}} driverMarkers={markers} />
             </div>
-            <div className="chat">
-              {(!monitorChat || monitorChat.messages.length === 0) && <p className="muted">مفيش رسايل لسه — ابعت أول رسالة.</p>}
-              {(monitorChat?.messages ?? []).map((m, i) => (
-                <div key={i} className={m.sender === 'monitor' ? 'msg mine' : 'msg'}>
-                  <b>{m.sender === 'monitor' ? '👁️ أنت (المتابعة)' : m.sender === 'admin' ? '👑 أدمن' : m.sender === 'support' ? '🎧 الدعم' : (chatDriver ? displayDriverName(chatDriver) : 'المندوب')}</b>
-                  <div>{m.text}</div>
-                  {m.createdAt && <span className="muted">{fmtTime(Date.parse(m.createdAt))}</span>}
+            <div className="v79-mon-sec-head"><h3><Bike size={16} /> المناديب الفاضيين والمتاحين</h3><span className="v79-count-badge">{idleCouriers.length}</span></div>
+            {idleCouriers.length === 0 && <p className="v79-mon-empty">مفيش مندوب فاضي دلوقتي.</p>}
+            {idleCouriers.map((d) => (
+              <div key={d.code} className="v79-mon-card">
+                <div className="v79-mon-card-top">
+                  <div className="v79-mon-who">{avatar(d.photoUrl, d.name)} <b>{displayDriverName(d)}</b></div>
+                  <span className="v79-mon-pill"><span className="v79-mon-dot" style={{ background: MONITOR_STATUS[statusOf(d)].color }} />{MONITOR_STATUS[statusOf(d)].label}</span>
                 </div>
-              ))}
+                <div className="v79-mon-line">
+                  <span>{/* (v73) الحالة الفعلية — «في بريك ☕» بدل «فاضي» للي في بريك. */}{isDriverOnBreak(d) && d.shift !== 'none' ? `بريك متبقي: ${Math.floor(breakRemainingForShift(d, d.shift, hours, nowTick))} دقيقة — ` : ''}الشفت: {SHIFT_LABELS[d.shift ?? 'none']}{d.shift && d.shift !== 'none' ? ` — فاضل فيه ${shiftRemainingMinutes(d.shift, hours, new Date(nowTick))} دقيقة` : ''} — متاح من {d.onlineSince ? fmtTime(d.onlineSince) : '—'}</span>
+                  <a className="phone-chip" href={`tel:${d.phone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {d.phone}</a>
+                </div>
+                <div className="v79-mon-sub">{d.currentLat != null && d.currentLng != null ? <>📍 آخر لوكيشن: {d.currentLat.toFixed(4)}، {d.currentLng.toFixed(4)}</> : <>📍 اللوكيشن مش باين</>}</div>
+              </div>
+            ))}
+          </section>
+          {/* 3. كل المناديب */}
+          <section className="v79-mon-sec">
+            <div className="v79-mon-sec-head"><h3><Users size={16} /> كل المناديب</h3><span className="v79-count-badge">{state.drivers.length}</span></div>
+            {state.drivers.length === 0 && <p className="v79-mon-empty">مفيش كباتن لسه.</p>}
+            {state.drivers.map((d) => {
+              const st = statusOf(d)
+              const o = activeOrderFor(d)
+              const r = !o ? activeRideFor(d) : null
+              const remaining = d.shift && d.shift !== 'none' ? shiftRemainingMinutes(d.shift, hours, new Date(nowTick)) : null
+              const orderStart = o ? (o.breakdown?.handedOverAt ?? o.pickedUpAt ?? o.claimedAt ?? o.createdAt) : null
+              return (
+                <div key={d.code} className="v79-mon-card">
+                  <div className="v79-mon-card-top">
+                    <div className="v79-mon-who">{avatar(d.photoUrl, d.name)} <b>{displayDriverName(d)}</b></div>
+                    <span className="v79-mon-pill"><span className="v79-mon-dot" style={{ background: MONITOR_STATUS[st].color }} />{MONITOR_STATUS[st].emoji} {MONITOR_STATUS[st].label}</span>
+                  </div>
+                  <div className="v79-mon-line">
+                    <span>{driverRoleOf(d) === 'courier' ? <>الشفت: {SHIFT_LABELS[d.shift ?? 'none']}{remaining != null ? ` — فاضل فيه ${remaining} دقيقة` : ''}</> : <>الدور: {DRIVER_ROLE_LABELS.rider} — بيفتح ويقفل براحته</>} — متاح من {d.onlineSince ? fmtTime(d.onlineSince) : '—'}</span>
+                    <a className="phone-chip" href={`tel:${d.phone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {d.phone}</a>
+                  </div>
+                  <div className="v79-mon-active">
+                    {o ? (
+                      <OrderCard
+                        o={o}
+                        view="monitor"
+                        className="kh-order-card-compact"
+                        extraLine={(
+                          <>
+                            {o.late ? <div className="muted">⚠️ متأخر عن مهلة المرحلة</div> : null}
+                            {orderStart ? <div className="muted">⏱️ فات عليه: {fmtElapsed(nowTick - orderStart)}</div> : null}
+                          </>
+                        )}
+                      />
+                    ) : r ? (
+                      <div className="v79-mon-sub">🚗 مشوار: {r.pickup.label} ← {r.destination.label} — {r.status === 'matched' ? 'اتسند' : r.status === 'driver_arrived' ? 'وصل للعميل' : 'في الطريق'}</div>
+                    ) : (
+                      <div className="v79-mon-sub">مفيش أوردر معاه دلوقتي</div>
+                    )}
+                  </div>
+                  <div className="v79-mon-actions">
+                    <button className="btn small" onClick={() => { setMonitorChatPhone(d.phone); setMonitorChatDraft('') }}>💬 كلم المندوب</button>
+                    <a className="btn small" href={`tel:${d.phone}`}><IconPhone /> اتصل</a>
+                    {o && (
+                      <button className="btn small" onClick={() => setMonitorTransferOrderId(monitorTransferOrderId === o.id ? null : o.id)}>🔄 حوّل الأوردر</button>
+                    )}
+                    {/* (v69) فتح/قفل الشفت للمناديب بس — المندوب نفسه مبيقدرش
+                        يقفلها؛ الأدمن/المشرف بيفتحها أو يقفلها من هنا. */}
+                    {driverRoleOf(d) === 'courier' && !d.online && (
+                      <button className="btn small kh-open-shift-btn" onClick={() => void openDriverShift(d)}>▶️ افتح الشفت</button>
+                    )}
+                    {driverRoleOf(d) === 'courier' && d.online && (
+                      <button className="btn small" onClick={() => void requestDriverShiftClose(d)}>{d.shiftCloseRequested != null ? '⏳ قفل الشفت مطلوب — إلغاء الطلب' : '🔒 اقفل الشفت'}</button>
+                    )}
+                  </div>
+                  {transferOrder && o && transferOrder.id === o.id && (
+                    <div className="box v79-mon-transfer">
+                      <b>حوّل الأوردر لمين؟</b>
+                      {/* (v69) التحويل لمناديب توصيل بس — والواصلين بس
+                          (المختفي ميتسندلوش). (v73) اللي في بريك ميتسندلوش. */}
+                      {state.drivers.filter((x) => x.code !== d.code && driverRoleOf(x) === 'courier' && isDriverReachable(x, nowTick) && !isDriverOnBreak(x)).length === 0 && <p>مفيش مندوب تاني متاح دلوقتي.</p>}
+                      {state.drivers.filter((x) => x.code !== d.code && driverRoleOf(x) === 'courier' && isDriverReachable(x, nowTick) && !isDriverOnBreak(x)).map((x) => (
+                        <div key={x.code} className="row" style={{ alignItems: 'center', marginTop: 6 }}>
+                          {avatar(x.photoUrl, x.name)} <b>{displayDriverName(x)}</b>
+                          <button className="btn small" onClick={() => void (async () => { await transferOrderToCaptain(o, x, o.breakdown?.status === 'reported'); setMonitorTransferOrderId(null) })()}>حوّل له 🔄</button>
+                        </div>
+                      ))}
+                      <button className="btn small soft" style={{ marginTop: 8 }} onClick={() => setMonitorTransferOrderId(null)}>✕ إلغاء</button>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </section>
+          {/* 4. التنبيهات المفتوحة — ملوّنة حسب الخطورة */}
+          <section className="v79-mon-sec">
+            <div className="v79-mon-sec-head"><h3><AlertTriangle size={16} /> التنبيهات المفتوحة</h3><span className="v79-count-badge">{unresolvedAlerts.length}</span></div>
+            {unresolvedAlerts.length === 0 && <p className="v79-mon-empty">مفيش تنبيهات مفتوحة ✅</p>}
+            {unresolvedAlerts.map((a) => {
+              const crit = ['vanished', 'breakdown', 'lateShift', 'absentShift', 'offlineMidShift'].includes(a.kind)
+              return (
+                <div key={a.id} className={`v79-mon-alert ${crit ? 'crit' : 'warn'}`}>
+                  <div className="v79-mon-alert-top">
+                    <AlertTriangle size={16} color={crit ? '#DC2626' : '#D97706'} />
+                    <p>{a.message}</p>
+                  </div>
+                  <div className="v79-mon-alert-foot">
+                    <div className="v79-mon-alert-meta">
+                      <span>{fmtTime(a.createdAt)}</span>
+                      {a.lat != null && a.lng != null ? <span dir="ltr"><MapPin size={11} /> {a.lat.toFixed(4)}، {a.lng.toFixed(4)}</span> : null}
+                    </div>
+                    <button className="btn small" onClick={() => void saveDoc('monitoringAlerts', a.id, { resolved: true })}>تم ✅</button>
+                  </div>
+                </div>
+              )
+            })}
+            {resolvedAlerts.length > 0 && (
+              <>
+                <p className="muted">تنبيهات اتحلّت ({resolvedAlerts.length} الأخيرة):</p>
+                {resolvedAlerts.map((a) => (
+                  <div key={a.id} className="v79-mon-row v79-mon-resolved">
+                    {a.message} — <span className="muted">{fmtTime(a.createdAt)}</span>
+                  </div>
+                ))}
+              </>
+            )}
+          </section>
+          <section className="v79-mon-sec">
+            {courierApplicationsSection}
+          </section>
+          <section className="v79-mon-sec">
+            <div className="v79-mon-sec-head"><h3><Wallet size={16} /> التحصيل اليومي — {cairoDateStr(nowTick)}</h3></div>
+            <p className="v79-mon-sub" style={{ marginTop: 0 }}>عرض بس — التحصيل من لوحة الإدارة</p>
+            {todayDues.length === 0 && <p className="v79-mon-empty">مفيش مستحقات النهاردة لسه.</p>}
+            {todayDues.map((due) => (
+              <div key={due.id} className="v79-mon-row">
+                {avatar(state.drivers.find((d) => d.code === due.driverCode)?.photoUrl, due.driverName)} <b>{due.driverName}</b> — المستحق: <b>{money(due.total)}</b> — {due.lines.length} أوردر
+                <br />{due.collected ? <span style={{ color: '#16a34a' }}>✅ اتحصّل {due.collectedAt ? fmtDateTime(due.collectedAt) : ''}</span> : <span style={{ color: '#d97706' }}>⏳ لسه متحصّلش</span>}
+              </div>
+            ))}
+          </section>
+          <section className="v79-mon-sec">
+            <div className="v79-mon-sec-head"><h3><Clock size={16} /> تقارير الشفتات</h3></div>
+            {recentReports.length === 0 && <p className="v79-mon-empty">لسه مفيش تقارير شفتات — أول تقرير هيظهر بعد أول شفت يخلص.</p>}
+            {recentReports.map((rep) => (
+              <div key={rep.id} className="v79-mon-row">
+                <b>{rep.driverName}</b> — {rep.date} — {SHIFT_LABELS[rep.shift]}
+                <br />📦 أوردرات: {rep.ordersDelivered} • 🚗 مشاوير: {rep.ridesCompleted} • ⏱️ متوسط الأوردر: {rep.avgMinutesPerOrder} دقيقة • 😴 خمول: {rep.idleMinutes} دقيقة • ☕ بريك: {rep.breakMinutes ?? 0} دقيقة • ⚠️ متأخر: {rep.lateCount} • 🛣️ مسافة: {rep.distanceKm} كم • 📵 أوفلاين: {rep.offlineCount} مرة • ⏰ تأخر: {rep.lateMinutes ?? 0} دقيقة • 🚫 غايب: {rep.absent ? 'أيوه' : 'لأ'} • 📵 انقطاع نت: {rep.offlineMinutes ?? 0} دقيقة
+              </div>
+            ))}
+          </section>
+          <section className="v79-mon-sec">
+            <div className="v79-mon-sec-head"><h3><Clock size={16} /> ملخص الشهر الحالي ({monthLabelAr(monthKey)})</h3></div>
+            {monthSummary.size === 0 && <p className="v79-mon-empty">لسه مفيش تقارير للشهر ده.</p>}
+            {[...monthSummary.entries()].map(([code, s]) => (
+              <div key={code} className="v79-mon-row">
+                <b>{s.name}</b> — 📦 {s.orders} أوردر • 🚗 {s.rides} مشوار • ⚠️ {s.late} متأخر • 😴 {s.idleMins} دقيقة خمول • ☕ {s.breakMins} دقيقة بريك • 🛣️ {s.km} كم • 🚫 غايب: {s.absent} شفت • 📵 انقطاع نت: {s.offMins} دقيقة
+              </div>
+            ))}
+          </section>
+          {monitorChatPhone && (
+            <div className="box v79-mon-chat">
+              <div className="row">
+                <b>💬 شات مع {chatDriver ? displayDriverName(chatDriver) : monitorChatPhone}</b>
+                <button className="btn small soft" onClick={() => setMonitorChatPhone(null)}>✕ قفل الشات</button>
+              </div>
+              <div className="chat">
+                {(!monitorChat || monitorChat.messages.length === 0) && <p className="muted">مفيش رسايل لسه — ابعت أول رسالة.</p>}
+                {(monitorChat?.messages ?? []).map((m, i) => (
+                  <div key={i} className={m.sender === 'monitor' ? 'msg mine' : 'msg'}>
+                    <b>{m.sender === 'monitor' ? '👁️ أنت (المتابعة)' : m.sender === 'admin' ? '👑 أدمن' : m.sender === 'support' ? '🎧 الدعم' : (chatDriver ? displayDriverName(chatDriver) : 'المندوب')}</b>
+                    <div>{m.text}</div>
+                    {m.createdAt && <span className="muted">{fmtTime(Date.parse(m.createdAt))}</span>}
+                  </div>
+                ))}
+              </div>
+              <div className="row">
+                <input placeholder="اكتب رسالة للمندوب…" value={monitorChatDraft} onChange={(e) => setMonitorChatDraft(e.target.value)} style={{ flex: 1 }} />
+                <button className="btn" disabled={monitorChatBusy || !monitorChatDraft.trim()} onClick={() => void (async () => {
+                  const text = monitorChatDraft.trim()
+                  if (!text || !monitorChatPhone || monitorChatBusy) return
+                  setMonitorChatBusy(true)
+                  const ok = await sendSupportMessage({ phone: monitorChatPhone, role: 'driver', name: chatDriver ? displayDriverName(chatDriver) : monitorChatPhone, sender: 'monitor', text, threadId: monitorChatPhone, order: null })
+                  setMonitorChatBusy(false)
+                  if (ok) setMonitorChatDraft('')
+                  else showNotice('مقدرناش نبعت الرسالة — اتأكد من النت وحاول تاني.')
+                })()}>إرسال ➤</button>
+              </div>
             </div>
-            <div className="row">
-              <input placeholder="اكتب رسالة للمندوب…" value={monitorChatDraft} onChange={(e) => setMonitorChatDraft(e.target.value)} style={{ flex: 1 }} />
-              <button className="btn" disabled={monitorChatBusy || !monitorChatDraft.trim()} onClick={() => void (async () => {
-                const text = monitorChatDraft.trim()
-                if (!text || !monitorChatPhone || monitorChatBusy) return
-                setMonitorChatBusy(true)
-                const ok = await sendSupportMessage({ phone: monitorChatPhone, role: 'driver', name: chatDriver ? displayDriverName(chatDriver) : monitorChatPhone, sender: 'monitor', text, threadId: monitorChatPhone, order: null })
-                setMonitorChatBusy(false)
-                if (ok) setMonitorChatDraft('')
-                else showNotice('مقدرناش نبعت الرسالة — اتأكد من النت وحاول تاني.')
-              })()}>إرسال ➤</button>
-            </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     )
   })()
@@ -11303,55 +11845,82 @@ export default function App() {
   // supportAsCustomer بتاع موظف الدعم).
   const [monitorViewOff, setMonitorViewOff] = useState(false)
   const monitorView = (
-    <div className="card v78-page v78-monitor-view">
+    <div className="card v79-mon-view">
       {monitorContent}
     </div>
   )
 
   const adminView = (
-    <div className="card kh-dark v78-page v78-admin">
-      <div className="kh-drv-head">
-        <div>
-          <span className="lbl">👑 لوحة تحكم الإدارة</span>
-          <b>التحكم الكامل في المطاعم والأسعار والشبكة</b>
+    <div className="card kh-dark v78-page v78-admin v79-adm">
+      {/* (v79 wave 2 — إدارة) هيدر كحلي: شارة المشرف + العنوان +
+          كارت تحذير المحفظة (بس لما رقم المحفظة مش متحدد). (v79 fix)
+          الهيدر كان sticky فكان بيغطي بطاقات الإحصاءات عند التمرير —
+          بقى عادي وبيختفي مع التمرير. زرار «رجوع للسواق» برّه الـ view
+          ده (سطر ~12799) فمفيش زرار رجوع تاني هنا. */}
+      <header className="v79-adm-head">
+        <div className="v79-adm-head-top">
+          <span className="v79-adm-kicker">لوحة تحكم الإدارة</span>
+          <span className="v79-adm-badge">مشرف المنظومة</span>
         </div>
-        <span className="kh-pill">مشرف المنظومة</span>
-      </div>
-      {/* (v39) تنبيه المحفظة فوق تبويبات الإدارة — وبنفس مصدر الإحصائيات
-          «عمولات مستحقة» (33 ج.م) مش مجموع مديونية السواقين (0 ج.م):
-          قبل كده كان تحت التبويبات وبيقول 0 رغم إن الإحصائيات بتقول 33. */}
-      {!state.admin.walletNumber && (
-        <div className="warn" style={{ marginBottom: 12 }}>⚠️ محفظة الإدارة مش متحددة — فيه عمولات مستحقة على الكباتن ({money(adminStats.commissionsDue)}) ومفيش مكان يحوّلوا عليه. <button className="btn small" onClick={() => setAdminTab('pricing')}>حدّد محفظة الإدارة عشان الكباتن يحوّلوا العمولات ←</button></div>
-      )}
-      <div className="kh-admin-tabs">
-        <button type="button" className={adminTab === 'stats' ? 'active' : ''} onClick={() => setAdminTab('stats')}>البيانات</button>
-        <button type="button" className={adminTab === 'accounts' ? 'active' : ''} onClick={() => { setAdminTab('accounts'); setAccountsRestaurantId(null) }}>💰 الحسابات</button>
-        <button type="button" className={adminTab === 'add-store' ? 'active' : ''} onClick={() => setAdminTab('add-store')}>إضافة محل جديد</button>
-        <button type="button" className={adminTab === 'pricing' ? 'active' : ''} onClick={() => setAdminTab('pricing')}>الأسعار والعمولات</button>
-        <button type="button" className={adminTab === 'stores' ? 'active' : ''} onClick={() => setAdminTab('stores')}>إدارة المحلات</button>
-        <button type="button" className={adminTab === 'more' ? 'active' : ''} onClick={() => setAdminTab('more')}>المزيد</button>
-        <button type="button" className={adminTab === 'support' ? 'active' : ''} onClick={() => { setAdminTab('support'); setSupportTab('tickets'); setSupportTicketId(null); setSupportOrderSel(null) }}>الدعم 🎧</button>
-        <button type="button" className={adminTab === 'monitor' ? 'active' : ''} onClick={() => setAdminTab('monitor')}>👁️ المتابعة</button>
-      </div>
+        <h2>التحكم الكامل في المطاعم والأسعار والشبكة</h2>
+        {!state.admin.walletNumber && (
+          <div className="v79-adm-warn">
+            <div className="v79-adm-warn-line">
+              <AlertTriangle size={16} />
+              <p>محفظة الإدارة مش متحددة — فيه عمولات مستحقة على الكباتن ({money(adminStats.commissionsDue)}) ومفيش مكان يحوّلوا عليه.</p>
+            </div>
+            <button type="button" onClick={() => setAdminTab('pricing')}>حدّد محفظة الإدارة عشان الكباتن يحوّلوا العمولات ←</button>
+          </div>
+        )}
+      </header>
+      <div className="v79-adm-body">
       {adminTab === 'stats' && (<>
-      <h3><span className="icon-chip sm">📊</span>إحصائيات {statsPeriodLabel}</h3>
-      <div className="kh-admin-tabs">
+      <div className="v79-adm-pills">
         <button type="button" className={statsPeriod === 'today' ? 'active' : ''} onClick={() => setStatsPeriod('today')}>اليوم</button>
         <button type="button" className={statsPeriod === '7d' ? 'active' : ''} onClick={() => setStatsPeriod('7d')}>آخر 7 أيام</button>
         <button type="button" className={statsPeriod === '30d' ? 'active' : ''} onClick={() => setStatsPeriod('30d')}>آخر 30 يوم</button>
         <button type="button" className={statsPeriod === 'all' ? 'active' : ''} onClick={() => setStatsPeriod('all')}>الكل</button>
       </div>
-      <h3><span className="icon-chip sm">🗺️</span>المشاوير</h3>
-      <div className="kh-stat-grid">
-        <div className="kh-stat"><div className="lbl">إجمالي المشاوير</div><div className="val amber">{adminStats.ridesTotal}</div></div>
-        <div className="kh-stat"><div className="lbl">مكتملة</div><div className="val green">{adminStats.ridesCompleted}</div></div>
-        <div className="kh-stat"><div className="lbl">جارية دلوقتي</div><div className="val blue">{adminStats.ridesActive}</div></div>
-        <div className="kh-stat"><div className="lbl">ملغاة</div><div className="val red">{adminStats.ridesCancelled}</div></div>
-        <div className="kh-stat"><div className="lbl">مشاوير توكتوك</div><div className="val">{adminStats.ridesTuktuk}</div></div>
-        <div className="kh-stat"><div className="lbl">مشاوير موتوسيكل</div><div className="val">{adminStats.ridesMotorcycle}</div></div>
-        <div className="kh-stat"><div className="lbl">دليفري (طلب خاص)</div><div className="val">{adminStats.ridesDelivery}</div></div>
-        <div className="kh-stat"><div className="lbl">إجمالي أجرة المكتملة</div><div className="val green">{money(adminStats.ridesFaresTotal)}</div></div>
-        <div className="kh-stat"><div className="lbl">متوسط الأجرة</div><div className="val">{money(adminStats.ridesFareAvg)}</div></div>
+      <div className="v79-adm-counters">
+        <div className="v79-adm-counter red">
+          <div className="lbl">عمولات مستحقة</div>
+          <div className="val">{money(adminStats.commissionsDue)}</div>
+        </div>
+        <div className="v79-adm-counter">
+          <div className="lbl">إجمالي المشاوير</div>
+          <div className="val">{adminStats.ridesTotal}</div>
+        </div>
+        <div className="v79-adm-counter gold">
+          <div className="lbl">تنبيهات مفتوحة</div>
+          <div className="val">{state.monitoringAlerts.filter((a) => !a.resolved).length}</div>
+        </div>
+      </div>
+      <div className="v79-adm-duo">
+        <section className="v79-adm-card">
+          <div className="v79-adm-card-title">ملخص المشاوير</div>
+          <div className="v79-adm-kv"><span>إجمالي</span><b>{adminStats.ridesTotal}</b></div>
+          <div className="v79-adm-kv"><span>مكتملة</span><b>{adminStats.ridesCompleted}</b></div>
+        </section>
+        <section className="v79-adm-card">
+          <div className="v79-adm-card-head">
+            <span className="v79-adm-card-title">التنبيهات</span>
+            <span className="v79-adm-count-badge">{state.monitoringAlerts.filter((a) => !a.resolved).length}</span>
+          </div>
+          <p className="v79-adm-card-note">تنبيهات الشفت والاتصال والخمول قيد المتابعة.</p>
+          <button type="button" className="v79-adm-link" onClick={() => setAdminTab('monitor')}>فتح المتابعة ←</button>
+        </section>
+      </div>
+      <h3 className="v79-adm-sec"><Bike size={15} />المشاوير</h3>
+      <div className="v79-adm-statgrid">
+        <div className="v79-adm-stat"><div className="lbl">إجمالي المشاوير</div><div className="val amber">{adminStats.ridesTotal}</div></div>
+        <div className="v79-adm-stat"><div className="lbl">مكتملة</div><div className="val green">{adminStats.ridesCompleted}</div></div>
+        <div className="v79-adm-stat"><div className="lbl">جارية دلوقتي</div><div className="val blue">{adminStats.ridesActive}</div></div>
+        <div className="v79-adm-stat"><div className="lbl">ملغاة</div><div className="val red">{adminStats.ridesCancelled}</div></div>
+        <div className="v79-adm-stat"><div className="lbl">مشاوير توكتوك</div><div className="val">{adminStats.ridesTuktuk}</div></div>
+        <div className="v79-adm-stat"><div className="lbl">مشاوير موتوسيكل</div><div className="val">{adminStats.ridesMotorcycle}</div></div>
+        <div className="v79-adm-stat"><div className="lbl">دليفري (طلب خاص)</div><div className="val">{adminStats.ridesDelivery}</div></div>
+        <div className="v79-adm-stat"><div className="lbl">إجمالي أجرة المكتملة</div><div className="val green">{money(adminStats.ridesFaresTotal)}</div></div>
+        <div className="v79-adm-stat"><div className="lbl">متوسط الأجرة</div><div className="val">{money(adminStats.ridesFareAvg)}</div></div>
       </div>
       {adminStats.cancelReasons.length > 0 && (<>
         <p className="muted" style={{ marginTop: 8 }}>أكتر أسباب الإلغاء:</p>
@@ -11359,19 +11928,19 @@ export default function App() {
           <div key={reason} className="ride">• {reason} — <b>{n}</b></div>
         ))}
       </>)}
-      <h3><span className="icon-chip sm">🍽️</span>أوردرات المطاعم</h3>
-      <div className="kh-stat-grid">
-        <div className="kh-stat"><div className="lbl">إجمالي الأوردرات</div><div className="val amber">{adminStats.ordersTotal}</div></div>
-        <div className="kh-stat"><div className="lbl">بيتجهز</div><div className="val blue">{adminStats.ordersPreparing}</div></div>
-        <div className="kh-stat"><div className="lbl">جاهز</div><div className="val">{adminStats.ordersReady}</div></div>
-        <div className="kh-stat"><div className="lbl">استلمها الكابتن</div><div className="val">{adminStats.ordersPickedUp}</div></div>
-        <div className="kh-stat"><div className="lbl">اتوصلت ✅</div><div className="val green">{adminStats.ordersDelivered}</div></div>
-        <div className="kh-stat"><div className="lbl">ملغاة</div><div className="val red">{adminStats.ordersCancelled}</div></div>
-        <div className="kh-stat"><div className="lbl">إجمالي تمن الأكل</div><div className="val green">{money(adminStats.ordersFoodTotal)}</div></div>
-        <div className="kh-stat"><div className="lbl">رسوم التوصيل (للإدارة)</div><div className="val">{money(adminStats.ordersDeliveryFees)}</div></div>
-        <div className="kh-stat"><div className="lbl">عمولة المطاعم (اللي اتوصلت بس — {statsPeriodLabel})</div><div className="val purple">{money(adminStats.ordersCommission)}</div></div>
-        <div className="kh-stat"><div className="lbl">متوسط قيمة الأوردر</div><div className="val">{money(adminStats.ordersAvg)}</div></div>
-        <div className="kh-stat"><div className="lbl">تحويلات الكباتن</div><div className="val">{adminStats.transfersCount}</div></div>
+      <h3 className="v79-adm-sec"><Utensils size={15} />أوردرات المطاعم</h3>
+      <div className="v79-adm-statgrid">
+        <div className="v79-adm-stat"><div className="lbl">إجمالي الأوردرات</div><div className="val amber">{adminStats.ordersTotal}</div></div>
+        <div className="v79-adm-stat"><div className="lbl">بيتجهز</div><div className="val blue">{adminStats.ordersPreparing}</div></div>
+        <div className="v79-adm-stat"><div className="lbl">جاهز</div><div className="val">{adminStats.ordersReady}</div></div>
+        <div className="v79-adm-stat"><div className="lbl">استلمها الكابتن</div><div className="val">{adminStats.ordersPickedUp}</div></div>
+        <div className="v79-adm-stat"><div className="lbl">اتوصلت ✅</div><div className="val green">{adminStats.ordersDelivered}</div></div>
+        <div className="v79-adm-stat"><div className="lbl">ملغاة</div><div className="val red">{adminStats.ordersCancelled}</div></div>
+        <div className="v79-adm-stat"><div className="lbl">إجمالي تمن الأكل</div><div className="val green">{money(adminStats.ordersFoodTotal)}</div></div>
+        <div className="v79-adm-stat"><div className="lbl">رسوم التوصيل (للإدارة)</div><div className="val">{money(adminStats.ordersDeliveryFees)}</div></div>
+        <div className="v79-adm-stat"><div className="lbl">عمولة المطاعم (اللي اتوصلت بس — {statsPeriodLabel})</div><div className="val purple">{money(adminStats.ordersCommission)}</div></div>
+        <div className="v79-adm-stat"><div className="lbl">متوسط قيمة الأوردر</div><div className="val">{money(adminStats.ordersAvg)}</div></div>
+        <div className="v79-adm-stat"><div className="lbl">تحويلات الكباتن</div><div className="val">{adminStats.transfersCount}</div></div>
       </div>
       {/* (v40) الفلتر بيصفّر الأرقام — نوضّح إن الصفر طبيعي لما مفيش
           توصيلات في الفترة، بدل ما القارئ يفتكر الأرقام اختفت. */}
@@ -11393,16 +11962,16 @@ export default function App() {
           <div key={t.id} className="ride">• طلب #{t.no} — <b>{t.count} {t.count === 1 ? 'تحويلة' : 'تحويلات'}</b></div>
         ))}
       </>)}
-      <h3><span className="icon-chip sm">👥</span>الكباتن</h3>
-      <div className="kh-stat-grid">
-        <div className="kh-stat"><div className="lbl">إجمالي الكباتن</div><div className="val amber">{adminStats.driversTotal}</div></div>
-        <div className="kh-stat"><div className="lbl">متاحين دلوقتي 🟢</div><div className="val green">{adminStats.driversOnline}</div></div>
-        <div className="kh-stat"><div className="lbl">توكتوك 🛺</div><div className="val">{adminStats.driversTuktuk}</div></div>
-        <div className="kh-stat"><div className="lbl">موتوسيكل 🏍️</div><div className="val">{adminStats.driversMotorcycle}</div></div>
-        <div className="kh-stat"><div className="lbl">مناديب توصيل</div><div className="val">{adminStats.driversCouriers}</div></div>
-        <div className="kh-stat"><div className="lbl">كباتن مشاوير</div><div className="val">{adminStats.driversRiders}</div></div>
-        <div className="kh-stat"><div className="lbl">إجمالي مديونية محافظ الكباتن</div><div className="val red">{money(adminStats.driversDebt)}</div></div>
-        <div className="kh-stat"><div className="lbl">إجمالي ما سدّدوه</div><div className="val green">{money(adminStats.driversPaid)}</div></div>
+      <h3 className="v79-adm-sec"><Users size={15} />الكباتن</h3>
+      <div className="v79-adm-statgrid">
+        <div className="v79-adm-stat"><div className="lbl">إجمالي الكباتن</div><div className="val amber">{adminStats.driversTotal}</div></div>
+        <div className="v79-adm-stat"><div className="lbl">متاحين دلوقتي 🟢</div><div className="val green">{adminStats.driversOnline}</div></div>
+        <div className="v79-adm-stat"><div className="lbl">توكتوك 🛺</div><div className="val">{adminStats.driversTuktuk}</div></div>
+        <div className="v79-adm-stat"><div className="lbl">موتوسيكل 🏍️</div><div className="val">{adminStats.driversMotorcycle}</div></div>
+        <div className="v79-adm-stat"><div className="lbl">مناديب توصيل</div><div className="val">{adminStats.driversCouriers}</div></div>
+        <div className="v79-adm-stat"><div className="lbl">كباتن مشاوير</div><div className="val">{adminStats.driversRiders}</div></div>
+        <div className="v79-adm-stat"><div className="lbl">إجمالي مديونية محافظ الكباتن</div><div className="val red">{money(adminStats.driversDebt)}</div></div>
+        <div className="v79-adm-stat"><div className="lbl">إجمالي ما سدّدوه</div><div className="val green">{money(adminStats.driversPaid)}</div></div>
       </div>
       {adminStats.topDrivers.length > 0 && (<>
         <p className="muted" style={{ marginTop: 8 }}>🏆 أفضل 3 كباتن في {statsPeriodLabel} (مشاوير مكتملة):</p>
@@ -11410,26 +11979,26 @@ export default function App() {
           <div key={d.code} className="ride">{i + 1}. {d.name} ({d.code}) — <b>{d.count} مشوار</b> — {money(d.fares)}</div>
         ))}
       </>)}
-      <h3><span className="icon-chip sm">👥</span>العملاء والمطاعم</h3>
-      <div className="kh-stat-grid">
-        <div className="kh-stat"><div className="lbl">إجمالي العملاء المسجلين</div><div className="val amber">{adminStats.passengersTotal}</div></div>
-        <div className="kh-stat"><div className="lbl">إجمالي المطاعم</div><div className="val">{adminStats.restaurantsTotal}</div></div>
-        <div className="kh-stat"><div className="lbl">مطاعم معتمدة ✅</div><div className="val green">{adminStats.restaurantsApproved}</div></div>
-        <div className="kh-stat"><div className="lbl">مستنية الاعتماد ⏳</div><div className="val red">{adminStats.restaurantsPending}</div></div>
+      <h3 className="v79-adm-sec"><Store size={15} />العملاء والمطاعم</h3>
+      <div className="v79-adm-statgrid">
+        <div className="v79-adm-stat"><div className="lbl">إجمالي العملاء المسجلين</div><div className="val amber">{adminStats.passengersTotal}</div></div>
+        <div className="v79-adm-stat"><div className="lbl">إجمالي المطاعم</div><div className="val">{adminStats.restaurantsTotal}</div></div>
+        <div className="v79-adm-stat"><div className="lbl">مطاعم معتمدة ✅</div><div className="val green">{adminStats.restaurantsApproved}</div></div>
+        <div className="v79-adm-stat"><div className="lbl">مستنية الاعتماد ⏳</div><div className="val red">{adminStats.restaurantsPending}</div></div>
       </div>
-      <h3><span className="icon-chip sm">💰</span>الفلوس</h3>
-      <div className="kh-stat-grid">
-        <div className="kh-stat"><div className="lbl">كاش يتحصّل (أوردرات اتوصلت)</div><div className="val green">{money(adminStats.cashToCollect)}</div></div>
-        <div className="kh-stat"><div className="lbl">عمولات الفترة ({statsPeriodLabel})</div><div className="val purple">{money(adminStats.commissionsPeriod)}</div><div className="muted">مطاعم: {money(adminStats.commissionsPeriodRestaurants)} • مشاوير: {money(adminStats.commissionsPeriodRides)}</div></div>
+      <h3 className="v79-adm-sec"><Wallet size={15} />الفلوس</h3>
+      <div className="v79-adm-statgrid">
+        <div className="v79-adm-stat"><div className="lbl">كاش يتحصّل (أوردرات اتوصلت)</div><div className="val green">{money(adminStats.cashToCollect)}</div></div>
+        <div className="v79-adm-stat"><div className="lbl">عمولات الفترة ({statsPeriodLabel})</div><div className="val purple">{money(adminStats.commissionsPeriod)}</div><div className="muted">مطاعم: {money(adminStats.commissionsPeriodRestaurants)} • مشاوير: {money(adminStats.commissionsPeriodRides)}</div></div>
         {/* (v41) الرقمين دول مختلفين ومش لازم يطابقوا بعض — «عمولات
             مستحقة للتحصيل» = عمولة المطاعم اللي اتوصلت + عمولة المشاوير
             المكتملة (اللي لسه متحصلتش)، و«مديونية محافظ الكباتن» =
             الرصيد السالب في محافظ الكباتن من عمولة المشاوير. قبل كده
             التسميتين كانوا بيبانوا متناقضين (0 جنب 33). */}
-        <div className="kh-stat"><div className="lbl">عمولات مستحقة للتحصيل (كل الفترات)</div><div className="val purple">{money(adminStats.commissionsDue)}</div><div className="muted">مطاعم: {money(adminStats.commissionsDueRestaurants)} • مشاوير: {money(adminStats.commissionsDueRides)}</div><div className="muted">عمولة المطاعم اللي اتوصلت + عمولة المشاوير المكتملة — اللي لسه متحصلتش.</div></div>
-        <div className="kh-stat"><div className="lbl">مديونية محافظ الكباتن</div><div className="val red">{money(adminStats.driversDebt)}</div><div className="muted">رصيد سالب في محافظ الكباتن من عمولة المشاوير — غير عمولات التحصيل اللي جنبها.</div></div>
+        <div className="v79-adm-stat"><div className="lbl">عمولات مستحقة للتحصيل (كل الفترات)</div><div className="val purple">{money(adminStats.commissionsDue)}</div><div className="muted">مطاعم: {money(adminStats.commissionsDueRestaurants)} • مشاوير: {money(adminStats.commissionsDueRides)}</div><div className="muted">عمولة المطاعم اللي اتوصلت + عمولة المشاوير المكتملة — اللي لسه متحصلتش.</div></div>
+        <div className="v79-adm-stat"><div className="lbl">مديونية محافظ الكباتن</div><div className="val red">{money(adminStats.driversDebt)}</div><div className="muted">رصيد سالب في محافظ الكباتن من عمولة المشاوير — غير عمولات التحصيل اللي جنبها.</div></div>
       </div>
-      <h3><span className="icon-chip sm">🕐</span>سجل النشاط</h3>
+      <h3 className="v79-adm-sec"><History size={15} />سجل النشاط</h3>
       {adminActivity.length === 0 && <p className="muted">لسه مفيش نشاط.</p>}
       {adminActivity.map((e, i) => (
         <div key={`${e.at}-${i}`} className="ride">• {e.text}<br /><span className="muted">{fmtDate(e.at)} {fmtTime(e.at)}</span></div>
@@ -11439,276 +12008,485 @@ export default function App() {
       {/* (v73) التحصيل اليومي — مستحقات المناديب على صلاح من أوردرات
           النهاردة (عمولة 10% + رسوم التوصيل). المندوب بيسلمها كاش آخر
           الشيفت والأدمن بيعلّم «تم التحصيل». */}
-      <h3><span className="icon-chip sm">💰</span>التحصيل اليومي — {cairoDateStr(nowTick)}</h3>
-      <p className="muted">المندوب بيدفع للمطعم 90% بس من تمن الأكل وبيخصم العمولة (10%) ورسوم التوصيل لصالحك — بيسلمها كاش آخر الشيفت وعلّم هنا «تم التحصيل».</p>
-      {todayDues.length === 0 && <p className="muted">مفيش مستحقات النهاردة لسه — بتظهر أول ما مندوب يسلّم أول أوردر.</p>}
-      {todayDues.map((due) => (
-        <div key={due.id} className="ride">
-          {avatar(state.drivers.find((d) => d.code === due.driverCode)?.photoUrl, due.driverName)} <b>{due.driverName}</b>{(() => { const ph = state.drivers.find((d) => d.code === due.driverCode)?.phone; return ph ? <> — <a className="phone-chip" href={`tel:${ph}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {ph}</a></> : null })()}
-          <br />المستحق: <b>{money(due.total)}</b> — {due.lines.length} أوردر ({due.lines.map((l) => `#${displayNoFor(l.orderNo, '')}`).join('، ')})
-          <br /><span className="muted">عمولة: {money(due.totalCommission)} • رسوم توصيل: {money(due.totalDeliveryFees)}</span>
-          <br />{due.collected ? (
-            <span style={{ color: '#16a34a' }}>✅ اتحصّل {due.collectedAt ? fmtDateTime(due.collectedAt) : ''}</span>
-          ) : (
-            <button className="btn small" style={{ marginTop: 6 }} onClick={() => void collectCourierDue(due)}>تم التحصيل ✅</button>
-          )}
+      <section className="v79-adm-card">
+        <div className="v79-adm-card-head">
+          <h3 className="v79-adm-card-title"><Wallet size={15} />التحصيل اليومي — {cairoDateStr(nowTick)}</h3>
+          <span className="v79-adm-chip-gold">عمولة 10%</span>
         </div>
-      ))}
-      <h3><span className="icon-chip sm">💰</span>حسابات المطاعم — {monthLabelAr(accountsMonth)}</h3>
-      <p className="muted">حساب كل مطعم في الشهر — العمولة 10% من تمن الأكل للأوردرات اللي اتوصلت بس.</p>
-      {/* (v73) من النسخة دي العمولة مبقتش بتتجمع على المطعم — المندوب
-          بيخصمها من تمن الأكل ويدفع للمطعم 90% بس، وبيجمعها عليك في
-          «التحصيل اليومي» فوق. الأوردرات الجديدة عمولتها صفر هنا،
-          والقديم زي ما هو. */}
-      <p className="muted">📣 من v73: العمولة مبقتش بتتجمع على المطعم — المندوب بيخصمها عند الاستلام وبيدفع للمطعم 90% بس، وبتتجمع عليك في «التحصيل اليومي» فوق. الأوردرات اللي اتعملت قبل v73 عمولتها زي ما هي.</p>
-      <div className="kh-admin-tabs">
-        {accountsMonths.map((m) => (
-          <button key={m} type="button" className={accountsMonth === m ? 'active' : ''} onClick={() => { setAccountsMonth(m); setAccountsRestaurantId(null) }}>{monthLabelAr(m)}</button>
-        ))}
-      </div>
-      {accountsSelected ? (<>
-        <div className="row">
-          <button className="btn small" onClick={() => setAccountsRestaurantId(null)}>← كل المطاعم</button>
-        </div>
-        <h3>🍽️ {accountsSelected.name} — {monthLabelAr(accountsMonth)}</h3>
-        <div className="kh-stat-grid">
-          <div className="kh-stat"><div className="lbl">أوردرات الشهر</div><div className="val amber">{accountsSelected.totals.total}</div></div>
-          <div className="kh-stat"><div className="lbl">اتوصلت ✅</div><div className="val green">{accountsSelected.totals.delivered}</div></div>
-          <div className="kh-stat"><div className="lbl">ملغاة</div><div className="val red">{accountsSelected.totals.cancelled}</div></div>
-          <div className="kh-stat"><div className="lbl">لسه بيتجهز ⏳</div><div className="val blue">{accountsSelected.totals.pending}</div></div>
-          <div className="kh-stat"><div className="lbl">تمن الأكل (اللي اتوصل)</div><div className="val green">{money(accountsSelected.totals.foodDelivered)}</div></div>
-          <div className="kh-stat"><div className="lbl">أجرة التوصيل (للكباتن)</div><div className="val">{money(accountsSelected.totals.deliveryFees)}</div></div>
-          <div className="kh-stat"><div className="lbl">قيمة الملغي</div><div className="val red">{money(accountsSelected.totals.foodCancelled)}</div></div>
-          <div className="kh-stat"><div className="lbl">المستحق من المطعم (عمولة 10%)</div><div className="val purple">{money(accountsSelected.totals.commission)}</div></div>
-        </div>
-        <p className="muted" style={{ marginTop: 8 }}>العمولة 10% من تمن الأكل للأوردرات اللي اتوصلت بس — الملغي من غير عمولة، وأجرة التوصيل بتاعة الكابتن مش داخلة في حساب المطعم.</p>
-        {accountsSelectedOrders.length === 0 && <p className="muted">مفيش أوردرات للمطعم ده في الشهر ده.</p>}
-        {accountsSelectedOrders.map((o) => (
-          <div key={o.id} className="ride" style={o.status === 'cancelled' ? { background: 'rgba(239,68,68,.08)' } : undefined}>
-            <b>طلب #{displayNoFor(o.orderNo, o.id)}</b> — {fmtDateTime(o.createdAt)} — {o.status === 'cancelled' ? <span style={{ color: '#ef4444' }}>ملغى</span> : RESTAURANT_ORDER_LABELS[o.status]}
-            <br /><span className="muted">{o.items.map((i) => `${i.name} × ${i.qty}`).join('، ')} — الأكل: {money(o.foodTotal)} • التوصيل: {money(o.deliveryFee)}{o.status === 'cancelled' ? ' — من غير عمولة' : ''}</span>
-            <br /><span className="muted">العميل: {o.customerName} — {o.customerPhone}</span>
+        <p className="v79-adm-card-note">المندوب بيدفع للمطعم 90% بس من تمن الأكل وبيخصم العمولة (10%) ورسوم التوصيل لصالحك — بيسلمها كاش آخر الشيفت وعلّم هنا «تم التحصيل».</p>
+        {todayDues.length === 0 && <div className="v79-adm-empty">مفيش مستحقات النهاردة لسه — بتظهر أول ما مندوب يسلّم أول أوردر.</div>}
+        {todayDues.map((due) => (
+          <div key={due.id} className="v79-adm-due">
+            <div className="v79-adm-due-main">
+              <div className="v79-adm-due-top">
+                {avatar(state.drivers.find((d) => d.code === due.driverCode)?.photoUrl, due.driverName)} <b>{due.driverName}</b>{(() => { const ph = state.drivers.find((d) => d.code === due.driverCode)?.phone; return ph ? <> — <a className="phone-chip" href={`tel:${ph}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {ph}</a></> : null })()}
+              </div>
+              <div className="v79-adm-due-amount">{money(due.total)}</div>
+              <div className="muted">المستحق — {due.lines.length} أوردر ({due.lines.map((l) => `#${displayNoFor(l.orderNo, '')}`).join('، ')})</div>
+              <div className="muted">عمولة: {money(due.totalCommission)} • رسوم توصيل: {money(due.totalDeliveryFees)}</div>
+            </div>
+            {due.collected ? (
+              <span className="v79-adm-collected">✅ اتحصّل {due.collectedAt ? fmtDateTime(due.collectedAt) : ''}</span>
+            ) : (
+              <button type="button" className="v79-adm-save" onClick={() => void collectCourierDue(due)}>تم التحصيل ✅</button>
+            )}
           </div>
         ))}
-      </>) : (<>
-        {accountsRows.length === 0 && <p className="muted">مفيش أوردرات في الشهر ده.</p>}
-        {accountsRows.map((r) => (
-          <div key={r.id} className="ride" role="button" onClick={() => setAccountsRestaurantId(r.id)} style={{ cursor: 'pointer' }}>
-            {/* (v38) عدد اللي لسه بيتجهز باين — قبل كده كان مخفي،
-                فالتفصيلة مكنتش بتجمع للإجمالي. */}
-            <b>🍽️ {r.name}</b> — {r.totals.total} أوردر ({r.totals.delivered} اتوصل • {r.totals.cancelled} ملغى • {r.totals.pending} بيتجهز)
-            <br />تمن الأكل: {money(r.totals.foodDelivered)} • العمولة المستحقة: {money(r.totals.commission)}
-            <br /><span className="muted">دوس لعرض كشف الشهر ←</span>
+      </section>
+      <section className="v79-adm-card">
+        <h3 className="v79-adm-card-title"><Store size={15} />حسابات المطاعم — {monthLabelAr(accountsMonth)}</h3>
+        <p className="v79-adm-card-note">حساب كل مطعم في الشهر — العمولة 10% من تمن الأكل للأوردرات اللي اتوصلت بس.</p>
+        {/* (v73) من النسخة دي العمولة مبقتش بتتجمع على المطعم — المندوب
+            بيخصمها من تمن الأكل ويدفع للمطعم 90% بس، وبيجمعها عليك في
+            «التحصيل اليومي» فوق. الأوردرات الجديدة عمولتها صفر هنا،
+            والقديم زي ما هو. */}
+        <p className="v79-adm-card-note">📣 من v73: العمولة مبقتش بتتجمع على المطعم — المندوب بيخصمها عند الاستلام وبيدفع للمطعم 90% بس، وبتتجمع عليك في «التحصيل اليومي» فوق. الأوردرات اللي اتعملت قبل v73 عمولتها زي ما هي.</p>
+        <div className="v79-adm-pills">
+          {accountsMonths.map((m) => (
+            <button key={m} type="button" className={accountsMonth === m ? 'active' : ''} onClick={() => { setAccountsMonth(m); setAccountsRestaurantId(null) }}>{monthLabelAr(m)}</button>
+          ))}
+        </div>
+        {accountsSelected ? (<>
+          <div className="row">
+            <button className="btn small" onClick={() => setAccountsRestaurantId(null)}>← كل المطاعم</button>
           </div>
-        ))}
-      </>)}
-      </>)}
-      {adminTab === 'pricing' && (<>
-      <h3><span className="icon-chip sm"><IconWallet /></span>رقم محفظتي</h3>
-      <div className="grid">
-        <input placeholder="رقم المحفظة" value={state.admin.walletNumber} onChange={(e) => update({ admin: { ...state.admin, walletNumber: e.target.value } })} onBlur={saveAdminWallet} />
-        <input placeholder="الاسم على المحفظة" value={state.admin.walletName} onChange={(e) => update({ admin: { ...state.admin, walletName: e.target.value } })} onBlur={saveAdminWallet} />
-      </div>
-      <button className="btn small" onClick={saveAdminWallet}><IconCheck /> حفظ رقم المحفظة</button>
-      <h3><span className="icon-chip sm">💰</span>أسعار وعمولات التطبيق</h3>
-      <p className="muted">بتتطبق على كل الأجهزة فوراً من غير تحديث للتطبيق — السعر الافتراضي اللي يظهر للعميل، والعمولة اللي بتتخصم من السواق بعد كل رحلة.</p>
-      <div className="grid">
-        <div>
-          <label>فتحة عداد التوكتوك (جنيه)</label>
-          <input inputMode="numeric" value={String(state.admin.tuktukBaseFare)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, tuktukBaseFare: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
-        </div>
-        <div>
-          <label>فتحة عداد الموتوسيكل (جنيه)</label>
-          <input inputMode="numeric" value={String(state.admin.motorcycleBaseFare)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, motorcycleBaseFare: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
-        </div>
-        <div>
-          <label>عمولة المشاوير والدليفري (%)</label>
-          <input inputMode="numeric" value={String(Math.round(state.admin.rideCommissionRate * 100))} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, rideCommissionRate: v === '' ? 0 : parseInt(v, 10) / 100 } }) }} onBlur={saveAdminPricing} />
-        </div>
-        <div>
-          <label>عمولة المطاعم الافتراضية (%)</label>
-          <input inputMode="numeric" value={String(Math.round(state.admin.restaurantCommissionRate * 100))} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, restaurantCommissionRate: v === '' ? 0 : parseInt(v, 10) / 100 } }) }} onBlur={saveAdminPricing} />
-        </div>
-        <div>
-          <label>رسوم توصيل المطاعم الافتراضية (جنيه) — بس لو المطعم لسه محددش موقعه</label>
-          <input inputMode="numeric" value={String(state.admin.deliveryFee)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, deliveryFee: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
-        </div>
-        <div>
-          <label>رسوم الدليفري — القاعدة الثابتة (جنيه)</label>
-          <input inputMode="numeric" value={String(state.admin.deliveryBaseFee ?? 15)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, deliveryBaseFee: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
-        </div>
-        <div>
-          <label>رسوم الدليفري — جنيه لكل كيلومتر</label>
-          <input inputMode="numeric" value={String(state.admin.deliveryPerKm ?? 5)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, deliveryPerKm: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
-        </div>
-        <div>
-          <label>نطاق عرض المطاعم (كيلومتر) — العميل يشوف بس المطاعم اللي جوّه النطاق ده من مكانه</label>
-          <input inputMode="numeric" value={String(state.admin.restaurantRadiusKm ?? 10)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, restaurantRadiusKm: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
-        </div>
-        <div>
-          <label>السعر المقترح للمشاوير — القاعدة الثابتة (جنيه)</label>
-          <input inputMode="numeric" value={String(state.admin.suggestedBaseFare ?? 10)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, suggestedBaseFare: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
-        </div>
-        <div>
-          <label>السعر المقترح للمشاوير — جنيه لكل كيلومتر</label>
-          <input inputMode="numeric" value={String(state.admin.suggestedPerKm ?? 5)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, suggestedPerKm: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
-        </div>
-      </div>
-      <h3><span className="icon-chip sm">🚚</span>رسوم توصيل المطاعم — شرائح ثابتة</h3>
-      <p className="muted">بدل 15 + 5 لكل كم: الأجرة بقت ثابتة حسب المسافة من المطعم للعميل — أكتر من الحد الأقصى مفيش توصيل أصلاً.</p>
-      <div className="grid">
-        <div>
-          <label>الشريحة الأولى — حتى كم؟</label>
-          <input inputMode="numeric" value={String(state.admin.restaurantTier1Km ?? 5)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, restaurantTier1Km: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
-        </div>
-        <div>
-          <label>رسوم الشريحة الأولى (جنيه)</label>
-          <input inputMode="numeric" value={String(state.admin.restaurantTier1Fee ?? 20)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, restaurantTier1Fee: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
-        </div>
-        <div>
-          <label>الشريحة التانية — حتى كم؟</label>
-          <input inputMode="numeric" value={String(state.admin.restaurantTier2Km ?? 7)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, restaurantTier2Km: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
-        </div>
-        <div>
-          <label>رسوم الشريحة التانية (جنيه)</label>
-          <input inputMode="numeric" value={String(state.admin.restaurantTier2Fee ?? 25)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, restaurantTier2Fee: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
-        </div>
-        <div>
-          <label>أقصى مسافة توصيل (كم)</label>
-          <input inputMode="numeric" value={String(state.admin.restaurantTierMaxKm ?? 10)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, restaurantTierMaxKm: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
-        </div>
-        <div>
-          <label>رسوم الشريحة التالتة (جنيه)</label>
-          <input inputMode="numeric" value={String(state.admin.restaurantTier3Fee ?? 30)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, restaurantTier3Fee: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
-        </div>
-      </div>
-      <h3><span className="icon-chip sm">🕐</span>مواعيد الشفتات</h3>
-      <p className="muted">الكابتن بيبقى متاح بس في ساعات شفته — الشفت الأول 12 ظهراً لـ 12 بالليل، والتاني 3 عصراً لـ 3 فجراً (بيعدّي نص الليل).</p>
-      <div className="grid">
-        <div>
-          <label>الشفت الأول — بيبدأ الساعة (0–23)</label>
-          <input inputMode="numeric" value={String(state.admin.shift1Start ?? 12)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, shift1Start: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
-        </div>
-        <div>
-          <label>الشفت الأول — بيخلص الساعة (24 = نص الليل)</label>
-          <input inputMode="numeric" value={String(state.admin.shift1End ?? 24)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, shift1End: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
-        </div>
-        <div>
-          <label>الشفت التاني — بيبدأ الساعة (0–23)</label>
-          <input inputMode="numeric" value={String(state.admin.shift2Start ?? 15)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, shift2Start: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
-        </div>
-        <div>
-          <label>الشفت التاني — بيخلص الساعة (0–24)</label>
-          <input inputMode="numeric" value={String(state.admin.shift2End ?? 3)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, shift2End: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
-        </div>
-        <div>
-          <label>المرتب الشهري الافتراضي للكباتن الجداد (جنيه)</label>
-          <input inputMode="numeric" value={String(state.admin.defaultMonthlySalary ?? 8000)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, defaultMonthlySalary: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
-        </div>
-      </div>
-      <button className="btn small" onClick={saveAdminPricing}><IconCheck /> حفظ الأسعار والعمولات</button>
-      <h3><span className="icon-chip sm"><IconSettings /></span>تشغيل الخدمة للركاب 🚀</h3>
-      <p className="muted">
-        {launch.launched
-          ? 'الخدمة شغالة — الركاب يقدروا يطلبوا دلوقتي ✅'
-          : `لسه ما اشتغلناش — بنجمع ${launch.driversTarget} كابتن الأول ⏳`}
-      </p>
-      <p className="muted">مستنيين الإطلاق: {state.launchWaitlist.length} عميل سابوا أرقامهم عشان نبلغهم لما نبدأ.</p>
-      <button className="btn" disabled={launchBusy} onClick={() => void toggleLaunch()}>
-        {launch.launched ? 'وقّف الطلبات مؤقتاً ⏸️' : 'شغّل الخدمة للركاب 🚀'}
-      </button>
-      {state.launchWaitlist.length > 0 && (
-        <div>
-          {[...state.launchWaitlist].sort((a, b) => b.createdAt - a.createdAt).map((w) => (
-            <div key={w.id} className="ride">
-              {w.name} — <a className="phone-chip" href={`tel:${w.phone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {w.phone}</a>
-              <br />سجّل: {w.createdAt ? fmtTime(w.createdAt) : '—'}
+          <h3 className="v79-adm-sec">🍽️ {accountsSelected.name} — {monthLabelAr(accountsMonth)}</h3>
+          <div className="v79-adm-statgrid">
+            <div className="v79-adm-stat"><div className="lbl">أوردرات الشهر</div><div className="val amber">{accountsSelected.totals.total}</div></div>
+            <div className="v79-adm-stat"><div className="lbl">اتوصلت ✅</div><div className="val green">{accountsSelected.totals.delivered}</div></div>
+            <div className="v79-adm-stat"><div className="lbl">ملغاة</div><div className="val red">{accountsSelected.totals.cancelled}</div></div>
+            <div className="v79-adm-stat"><div className="lbl">لسه بيتجهز ⏳</div><div className="val blue">{accountsSelected.totals.pending}</div></div>
+            <div className="v79-adm-stat"><div className="lbl">تمن الأكل (اللي اتوصل)</div><div className="val green">{money(accountsSelected.totals.foodDelivered)}</div></div>
+            <div className="v79-adm-stat"><div className="lbl">أجرة التوصيل (للكباتن)</div><div className="val">{money(accountsSelected.totals.deliveryFees)}</div></div>
+            <div className="v79-adm-stat"><div className="lbl">قيمة الملغي</div><div className="val red">{money(accountsSelected.totals.foodCancelled)}</div></div>
+            <div className="v79-adm-stat"><div className="lbl">المستحق من المطعم (عمولة 10%)</div><div className="val purple">{money(accountsSelected.totals.commission)}</div></div>
+          </div>
+          <p className="muted" style={{ marginTop: 8 }}>العمولة 10% من تمن الأكل للأوردرات اللي اتوصلت بس — الملغي من غير عمولة، وأجرة التوصيل بتاعة الكابتن مش داخلة في حساب المطعم.</p>
+          {accountsSelectedOrders.length === 0 && <p className="muted">مفيش أوردرات للمطعم ده في الشهر ده.</p>}
+          {accountsSelectedOrders.map((o) => (
+            <div key={o.id} className="ride" style={o.status === 'cancelled' ? { background: 'rgba(239,68,68,.08)' } : undefined}>
+              <b>طلب #{displayNoFor(o.orderNo, o.id)}</b> — {fmtDateTime(o.createdAt)} — {o.status === 'cancelled' ? <span style={{ color: '#ef4444' }}>ملغى</span> : RESTAURANT_ORDER_LABELS[o.status]}
+              <br /><span className="muted">{o.items.map((i) => `${i.name} × ${i.qty}`).join('، ')} — الأكل: {money(o.foodTotal)} • التوصيل: {money(o.deliveryFee)}{o.status === 'cancelled' ? ' — من غير عمولة' : ''}</span>
+              <br /><span className="muted">العميل: {o.customerName} — {o.customerPhone}</span>
             </div>
           ))}
+        </>) : (<>
+          {accountsRows.length === 0 && <p className="muted">مفيش أوردرات في الشهر ده.</p>}
+          {accountsRows.length > 0 && (
+            <table className="v79-adm-table">
+              <thead>
+                <tr>
+                  <th>المطعم</th>
+                  <th style={{ textAlign: 'center' }}>الطلبات</th>
+                  <th style={{ textAlign: 'left' }}>المستحق</th>
+                </tr>
+              </thead>
+              <tbody>
+                {accountsRows.map((r) => (
+                  <tr key={r.id} onClick={() => setAccountsRestaurantId(r.id)} style={{ cursor: 'pointer' }}>
+                    <td>
+                      <div className="v79-adm-td-name">🍽️ {r.name}</div>
+                      <div className="muted">{r.totals.delivered} اتوصل • {r.totals.cancelled} ملغى • {r.totals.pending} بيتجهز — تمن الأكل: {money(r.totals.foodDelivered)}</div>
+                    </td>
+                    <td style={{ textAlign: 'center' }}><b>{r.totals.total}</b></td>
+                    <td style={{ textAlign: 'left' }}><b className="v79-adm-gold">{money(r.totals.commission)}</b></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {accountsRows.length > 0 && <p className="muted" style={{ marginTop: 8 }}>دوس على أي مطعم لعرض كشف الشهر ←</p>}
+        </>)}
+      </section>
+      </>)}
+      {adminTab === 'pricing' && (<>
+      <section className="v79-adm-hero">
+        <div className="v79-adm-kicker">ملخص الأثر المالي</div>
+        <div className="v79-adm-hero-row">
+          <span>عمولة المطاعم الحالية</span>
+          <span className="v79-adm-hero-badge">{Math.round(state.admin.restaurantCommissionRate * 100)}%</span>
         </div>
-      )}
+        <p>أي تعديل في الأسعار أو النسب ينعكس على احتساب المستحقات والعمولات.</p>
+      </section>
+      <section className="v79-adm-card">
+        <h3 className="v79-adm-card-title"><Wallet size={15} />رقم محفظتي</h3>
+        <div className="v79-adm-row">
+          <label>رقم المحفظة</label>
+          <div className="v79-adm-row-ctl">
+            <input placeholder="رقم المحفظة" value={state.admin.walletNumber} onChange={(e) => update({ admin: { ...state.admin, walletNumber: e.target.value } })} onBlur={saveAdminWallet} />
+            <button type="button" className="v79-adm-save" onClick={saveAdminWallet}><Save size={14} /><span>حفظ</span></button>
+          </div>
+        </div>
+        <div className="v79-adm-row">
+          <label>الاسم على المحفظة</label>
+          <div className="v79-adm-row-ctl">
+            <input placeholder="الاسم على المحفظة" value={state.admin.walletName} onChange={(e) => update({ admin: { ...state.admin, walletName: e.target.value } })} onBlur={saveAdminWallet} />
+            <button type="button" className="v79-adm-save" onClick={saveAdminWallet}><Save size={14} /><span>حفظ</span></button>
+          </div>
+        </div>
+        <button className="btn small" onClick={saveAdminWallet}><IconCheck /> حفظ رقم المحفظة</button>
+      </section>
+      <section className="v79-adm-card">
+        <h3 className="v79-adm-card-title"><Tag size={15} />أسعار وعمولات التطبيق</h3>
+        <p className="v79-adm-card-note">بتتطبق على كل الأجهزة فوراً من غير تحديث للتطبيق — السعر الافتراضي اللي يظهر للعميل، والعمولة اللي بتتخصم من السواق بعد كل رحلة.</p>
+        <div className="v79-adm-row">
+          <label>فتحة عداد التوكتوك (جنيه)</label>
+          <div className="v79-adm-row-ctl">
+            <input inputMode="numeric" value={String(state.admin.tuktukBaseFare)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, tuktukBaseFare: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
+            <button type="button" className="v79-adm-save" onClick={saveAdminPricing}><Save size={14} /><span>حفظ</span></button>
+          </div>
+        </div>
+        <div className="v79-adm-row">
+          <label>فتحة عداد الموتوسيكل (جنيه)</label>
+          <div className="v79-adm-row-ctl">
+            <input inputMode="numeric" value={String(state.admin.motorcycleBaseFare)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, motorcycleBaseFare: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
+            <button type="button" className="v79-adm-save" onClick={saveAdminPricing}><Save size={14} /><span>حفظ</span></button>
+          </div>
+        </div>
+        <div className="v79-adm-row">
+          <label>عمولة المشاوير والدليفري (%)</label>
+          <div className="v79-adm-row-ctl">
+            <input inputMode="numeric" value={String(Math.round(state.admin.rideCommissionRate * 100))} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, rideCommissionRate: v === '' ? 0 : parseInt(v, 10) / 100 } }) }} onBlur={saveAdminPricing} />
+            <button type="button" className="v79-adm-save" onClick={saveAdminPricing}><Save size={14} /><span>حفظ</span></button>
+          </div>
+        </div>
+        <div className="v79-adm-row">
+          <label>عمولة المطاعم الافتراضية (%)</label>
+          <div className="v79-adm-row-ctl">
+            <input inputMode="numeric" value={String(Math.round(state.admin.restaurantCommissionRate * 100))} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, restaurantCommissionRate: v === '' ? 0 : parseInt(v, 10) / 100 } }) }} onBlur={saveAdminPricing} />
+            <button type="button" className="v79-adm-save" onClick={saveAdminPricing}><Save size={14} /><span>حفظ</span></button>
+          </div>
+        </div>
+        <div className="v79-adm-row">
+          <label>رسوم توصيل المطاعم الافتراضية (جنيه) — بس لو المطعم لسه محددش موقعه</label>
+          <div className="v79-adm-row-ctl">
+            <input inputMode="numeric" value={String(state.admin.deliveryFee)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, deliveryFee: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
+            <button type="button" className="v79-adm-save" onClick={saveAdminPricing}><Save size={14} /><span>حفظ</span></button>
+          </div>
+        </div>
+        <div className="v79-adm-row">
+          <label>رسوم الدليفري — القاعدة الثابتة (جنيه)</label>
+          <div className="v79-adm-row-ctl">
+            <input inputMode="numeric" value={String(state.admin.deliveryBaseFee ?? 15)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, deliveryBaseFee: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
+            <button type="button" className="v79-adm-save" onClick={saveAdminPricing}><Save size={14} /><span>حفظ</span></button>
+          </div>
+        </div>
+        <div className="v79-adm-row">
+          <label>رسوم الدليفري — جنيه لكل كيلومتر</label>
+          <div className="v79-adm-row-ctl">
+            <input inputMode="numeric" value={String(state.admin.deliveryPerKm ?? 5)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, deliveryPerKm: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
+            <button type="button" className="v79-adm-save" onClick={saveAdminPricing}><Save size={14} /><span>حفظ</span></button>
+          </div>
+        </div>
+        <div className="v79-adm-row">
+          <label>نطاق عرض المطاعم (كيلومتر) — العميل يشوف بس المطاعم اللي جوّه النطاق ده من مكانه</label>
+          <div className="v79-adm-row-ctl">
+            <input inputMode="numeric" value={String(state.admin.restaurantRadiusKm ?? 10)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, restaurantRadiusKm: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
+            <button type="button" className="v79-adm-save" onClick={saveAdminPricing}><Save size={14} /><span>حفظ</span></button>
+          </div>
+        </div>
+        <div className="v79-adm-row">
+          <label>السعر المقترح للمشاوير — القاعدة الثابتة (جنيه)</label>
+          <div className="v79-adm-row-ctl">
+            <input inputMode="numeric" value={String(state.admin.suggestedBaseFare ?? 10)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, suggestedBaseFare: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
+            <button type="button" className="v79-adm-save" onClick={saveAdminPricing}><Save size={14} /><span>حفظ</span></button>
+          </div>
+        </div>
+        <div className="v79-adm-row">
+          <label>السعر المقترح للمشاوير — جنيه لكل كيلومتر</label>
+          <div className="v79-adm-row-ctl">
+            <input inputMode="numeric" value={String(state.admin.suggestedPerKm ?? 5)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, suggestedPerKm: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
+            <button type="button" className="v79-adm-save" onClick={saveAdminPricing}><Save size={14} /><span>حفظ</span></button>
+          </div>
+        </div>
+      </section>
+      <section className="v79-adm-card">
+        <h3 className="v79-adm-card-title"><Package size={15} />رسوم توصيل المطاعم — شرائح ثابتة</h3>
+        <p className="v79-adm-card-note">بدل 15 + 5 لكل كم: الأجرة بقت ثابتة حسب المسافة من المطعم للعميل — أكتر من الحد الأقصى مفيش توصيل أصلاً.</p>
+        <div className="v79-adm-row">
+          <label>الشريحة الأولى — حتى كم؟</label>
+          <div className="v79-adm-row-ctl">
+            <input inputMode="numeric" value={String(state.admin.restaurantTier1Km ?? 5)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, restaurantTier1Km: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
+            <button type="button" className="v79-adm-save" onClick={saveAdminPricing}><Save size={14} /><span>حفظ</span></button>
+          </div>
+        </div>
+        <div className="v79-adm-row">
+          <label>رسوم الشريحة الأولى (جنيه)</label>
+          <div className="v79-adm-row-ctl">
+            <input inputMode="numeric" value={String(state.admin.restaurantTier1Fee ?? 20)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, restaurantTier1Fee: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
+            <button type="button" className="v79-adm-save" onClick={saveAdminPricing}><Save size={14} /><span>حفظ</span></button>
+          </div>
+        </div>
+        <div className="v79-adm-row">
+          <label>الشريحة التانية — حتى كم؟</label>
+          <div className="v79-adm-row-ctl">
+            <input inputMode="numeric" value={String(state.admin.restaurantTier2Km ?? 7)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, restaurantTier2Km: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
+            <button type="button" className="v79-adm-save" onClick={saveAdminPricing}><Save size={14} /><span>حفظ</span></button>
+          </div>
+        </div>
+        <div className="v79-adm-row">
+          <label>رسوم الشريحة التانية (جنيه)</label>
+          <div className="v79-adm-row-ctl">
+            <input inputMode="numeric" value={String(state.admin.restaurantTier2Fee ?? 25)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, restaurantTier2Fee: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
+            <button type="button" className="v79-adm-save" onClick={saveAdminPricing}><Save size={14} /><span>حفظ</span></button>
+          </div>
+        </div>
+        <div className="v79-adm-row">
+          <label>أقصى مسافة توصيل (كم)</label>
+          <div className="v79-adm-row-ctl">
+            <input inputMode="numeric" value={String(state.admin.restaurantTierMaxKm ?? 10)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, restaurantTierMaxKm: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
+            <button type="button" className="v79-adm-save" onClick={saveAdminPricing}><Save size={14} /><span>حفظ</span></button>
+          </div>
+        </div>
+        <div className="v79-adm-row">
+          <label>رسوم الشريحة التالتة (جنيه)</label>
+          <div className="v79-adm-row-ctl">
+            <input inputMode="numeric" value={String(state.admin.restaurantTier3Fee ?? 30)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, restaurantTier3Fee: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
+            <button type="button" className="v79-adm-save" onClick={saveAdminPricing}><Save size={14} /><span>حفظ</span></button>
+          </div>
+        </div>
+      </section>
+      <section className="v79-adm-card">
+        <h3 className="v79-adm-card-title"><Clock size={15} />مواعيد الشفتات</h3>
+        <p className="v79-adm-card-note">الكابتن بيبقى متاح بس في ساعات شفته — الشفت الأول 12 ظهراً لـ 12 بالليل، والتاني 3 عصراً لـ 3 فجراً (بيعدّي نص الليل).</p>
+        <div className="v79-adm-row">
+          <label>الشفت الأول — بيبدأ الساعة (0–23)</label>
+          <div className="v79-adm-row-ctl">
+            <input inputMode="numeric" value={String(state.admin.shift1Start ?? 12)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, shift1Start: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
+            <button type="button" className="v79-adm-save" onClick={saveAdminPricing}><Save size={14} /><span>حفظ</span></button>
+          </div>
+        </div>
+        <div className="v79-adm-row">
+          <label>الشفت الأول — بيخلص الساعة (24 = نص الليل)</label>
+          <div className="v79-adm-row-ctl">
+            <input inputMode="numeric" value={String(state.admin.shift1End ?? 24)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, shift1End: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
+            <button type="button" className="v79-adm-save" onClick={saveAdminPricing}><Save size={14} /><span>حفظ</span></button>
+          </div>
+        </div>
+        <div className="v79-adm-row">
+          <label>الشفت التاني — بيبدأ الساعة (0–23)</label>
+          <div className="v79-adm-row-ctl">
+            <input inputMode="numeric" value={String(state.admin.shift2Start ?? 15)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, shift2Start: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
+            <button type="button" className="v79-adm-save" onClick={saveAdminPricing}><Save size={14} /><span>حفظ</span></button>
+          </div>
+        </div>
+        <div className="v79-adm-row">
+          <label>الشفت التاني — بيخلص الساعة (0–24)</label>
+          <div className="v79-adm-row-ctl">
+            <input inputMode="numeric" value={String(state.admin.shift2End ?? 3)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, shift2End: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
+            <button type="button" className="v79-adm-save" onClick={saveAdminPricing}><Save size={14} /><span>حفظ</span></button>
+          </div>
+        </div>
+        <div className="v79-adm-row">
+          <label>المرتب الشهري الافتراضي للكباتن الجداد (جنيه)</label>
+          <div className="v79-adm-row-ctl">
+            <input inputMode="numeric" value={String(state.admin.defaultMonthlySalary ?? 8000)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, defaultMonthlySalary: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
+            <button type="button" className="v79-adm-save" onClick={saveAdminPricing}><Save size={14} /><span>حفظ</span></button>
+          </div>
+        </div>
+        <button className="btn small" onClick={saveAdminPricing}><IconCheck /> حفظ الأسعار والعمولات</button>
+      </section>
+      <section className="v79-adm-card">
+        <h3 className="v79-adm-card-title"><Rocket size={15} />تشغيل الخدمة للركاب 🚀</h3>
+        <p className="v79-adm-card-note">
+          {launch.launched
+            ? 'الخدمة شغالة — الركاب يقدروا يطلبوا دلوقتي ✅'
+            : `لسه ما اشتغلناش — بنجمع ${launch.driversTarget} كابتن الأول ⏳`}
+        </p>
+        <p className="v79-adm-card-note">مستنيين الإطلاق: {state.launchWaitlist.length} عميل سابوا أرقامهم عشان نبلغهم لما نبدأ.</p>
+        <button className="btn" disabled={launchBusy} onClick={() => void toggleLaunch()}>
+          {launch.launched ? 'وقّف الطلبات مؤقتاً ⏸️' : 'شغّل الخدمة للركاب 🚀'}
+        </button>
+        {state.launchWaitlist.length > 0 && (
+          <div>
+            {[...state.launchWaitlist].sort((a, b) => b.createdAt - a.createdAt).map((w) => (
+              <div key={w.id} className="ride">
+                {w.name} — <a className="phone-chip" href={`tel:${w.phone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {w.phone}</a>
+                <br />سجّل: {w.createdAt ? fmtTime(w.createdAt) : '—'}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
       </>)}
       {adminTab === 'add-store' && (<>
-      <h3><span className="icon-chip sm">🍽️</span>إضافة مطعم أو محل جديد</h3>
-      <p className="muted">بمجرد الحفظ سيظهر المحل فوراً لجميع العملاء في قائمة المطاعم! عمولة المطاعم الافتراضية {Math.round(state.admin.restaurantCommissionRate * 100)}% من سعر الأكل — بتتغير لكل مطعم.</p>
-      <div className="grid">
-        <input placeholder="اسم المطعم" value={newRestaurantName} onChange={(e) => setNewRestaurantName(e.target.value)} />
-        <input placeholder="رقم تليفون صاحب المطعم" value={newRestaurantPhone} onChange={(e) => setNewRestaurantPhone(e.target.value)} />
-        <input placeholder="العنوان" value={newRestaurantAddress} onChange={(e) => setNewRestaurantAddress(e.target.value)} />
-        <select value={newRestaurantCategory} onChange={(e) => setNewRestaurantCategory(e.target.value as RestaurantCategory)} aria-label="تصنيف المطعم">
-          {(Object.keys(RESTAURANT_CATEGORY_LABELS) as RestaurantCategory[]).map((c) => (
-            <option key={c} value={c}>{RESTAURANT_CATEGORY_LABELS[c]}</option>
+      <section className="v79-adm-card">
+        <h3 className="v79-adm-card-title"><Store size={15} />إضافة مطعم أو محل جديد</h3>
+        <p className="v79-adm-card-note">بمجرد الحفظ سيظهر المحل فوراً لجميع العملاء في قائمة المطاعم! عمولة المطاعم الافتراضية {Math.round(state.admin.restaurantCommissionRate * 100)}% من سعر الأكل — بتتغير لكل مطعم.</p>
+        <div className="v79-adm-stages">
+          {[{ id: 1, label: 'البيانات' }, { id: 2, label: 'الموقع' }, { id: 3, label: 'العمولة' }, { id: 4, label: 'القائمة' }].map((st) => (
+            <button key={st.id} type="button" className={v79AddStage === st.id ? 'active' : ''} onClick={() => setV79AddStage(st.id)}>{st.label}</button>
           ))}
-        </select>
-      </div>
-      <p className="muted">صورة المطعم (اختياري):</p>
-      <div className="row">
-        <PhotoPicker onFail={showNotice} onPick={setNewRestaurantPhotoFile} label="صورة المطعم" />
-        {newRestaurantPhotoFile ? <span className="muted">📷 {newRestaurantPhotoFile.name}</span> : null}
-      </div>
-      <p className="muted">موقع المطعم على الخريطة (اختياري — صاحبه يقدر يحدده بعدين من «مطعمي»):</p>
-      <RestaurantLocationEditor
-        restaurant={null}
-        draft={locDraft['new'] ?? null}
-        picking={!!locPicking['new']}
-        onDraft={(loc) => setLocDraft((d) => ({ ...d, new: loc }))}
-        onPicking={(v) => setLocPicking((p) => ({ ...p, new: v }))}
-        onGpsError={() => showNotice('مش قادر أوصل للـ GPS — حدد النقطة على الخريطة.')}
-      />
-      <p className="muted">أصناف أولية (اختياري — عشان المطعم يظهر بمنيو جاهز من أول يوم):</p>
-      <div className="grid">
-        <input placeholder="اسم الوجبة الأولى" value={newItem1Name} onChange={(e) => setNewItem1Name(e.target.value)} />
-        <input placeholder="السعر (جنيه)" inputMode="numeric" value={newItem1Price} onChange={(e) => setNewItem1Price(e.target.value.replace(/[^0-9]/g, ''))} />
-        <input placeholder="اسم الوجبة الثانية" value={newItem2Name} onChange={(e) => setNewItem2Name(e.target.value)} />
-        <input placeholder="السعر (جنيه)" inputMode="numeric" value={newItem2Price} onChange={(e) => setNewItem2Price(e.target.value.replace(/[^0-9]/g, ''))} />
-      </div>
-      <button className="btn" onClick={() => void addRestaurant()}>أضف مطعم ✅</button>
+        </div>
+        {v79AddStage === 1 && (
+          <div className="v79-adm-stage-body">
+            <h3 className="v79-adm-sec">بيانات المطعم</h3>
+            <div className="v79-adm-form">
+              <input placeholder="اسم المطعم" value={newRestaurantName} onChange={(e) => setNewRestaurantName(e.target.value)} />
+              <input placeholder="رقم تليفون صاحب المطعم" value={newRestaurantPhone} onChange={(e) => setNewRestaurantPhone(e.target.value)} />
+              <input placeholder="العنوان" value={newRestaurantAddress} onChange={(e) => setNewRestaurantAddress(e.target.value)} />
+              <select value={newRestaurantCategory} onChange={(e) => setNewRestaurantCategory(e.target.value as RestaurantCategory)} aria-label="تصنيف المطعم">
+                {(Object.keys(RESTAURANT_CATEGORY_LABELS) as RestaurantCategory[]).map((c) => (
+                  <option key={c} value={c}>{RESTAURANT_CATEGORY_LABELS[c]}</option>
+                ))}
+              </select>
+            </div>
+            <p className="muted">صورة المطعم (اختياري):</p>
+            <div className="row">
+              <PhotoPicker onFail={showNotice} onPick={setNewRestaurantPhotoFile} label="صورة المطعم" />
+              {newRestaurantPhotoFile ? <span className="muted">📷 {newRestaurantPhotoFile.name}</span> : null}
+            </div>
+          </div>
+        )}
+        {v79AddStage === 2 && (
+          <div className="v79-adm-stage-body">
+            <h3 className="v79-adm-sec">الموقع على الخريطة</h3>
+            <p className="muted">موقع المطعم على الخريطة (اختياري — صاحبه يقدر يحدده بعدين من «مطعمي»):</p>
+            <RestaurantLocationEditor
+              restaurant={null}
+              draft={locDraft['new'] ?? null}
+              picking={!!locPicking['new']}
+              onDraft={(loc) => setLocDraft((d) => ({ ...d, new: loc }))}
+              onPicking={(v) => setLocPicking((p) => ({ ...p, new: v }))}
+              onGpsError={() => showNotice('مش قادر أوصل للـ GPS — حدد النقطة على الخريطة.')}
+            />
+          </div>
+        )}
+        {v79AddStage === 3 && (
+          <div className="v79-adm-stage-body">
+            <h3 className="v79-adm-sec">نسبة العمولة</h3>
+            <div className="v79-adm-comm">
+              <div className="v79-adm-comm-val">{Math.round(state.admin.restaurantCommissionRate * 100)}%</div>
+              <p className="muted">دي عمولة المطاعم الافتراضية من سعر الأكل — المطعم الجديد هيتسجّل بيها، وبتتغير لكل مطعم بعد الإضافة من «إدارة المحلات».</p>
+            </div>
+          </div>
+        )}
+        {v79AddStage === 4 && (
+          <div className="v79-adm-stage-body">
+            <h3 className="v79-adm-sec">أصناف القائمة</h3>
+            <p className="muted">أصناف أولية (اختياري — عشان المطعم يظهر بمنيو جاهز من أول يوم):</p>
+            <div className="v79-adm-form">
+              <input placeholder="اسم الوجبة الأولى" value={newItem1Name} onChange={(e) => setNewItem1Name(e.target.value)} />
+              <input placeholder="السعر (جنيه)" inputMode="numeric" value={newItem1Price} onChange={(e) => setNewItem1Price(e.target.value.replace(/[^0-9]/g, ''))} />
+              <input placeholder="اسم الوجبة الثانية" value={newItem2Name} onChange={(e) => setNewItem2Name(e.target.value)} />
+              <input placeholder="السعر (جنيه)" inputMode="numeric" value={newItem2Price} onChange={(e) => setNewItem2Price(e.target.value.replace(/[^0-9]/g, ''))} />
+            </div>
+          </div>
+        )}
+      </section>
+      <section className="v79-adm-card">
+        <div className="v79-adm-card-note">معاينة بطاقة المطعم</div>
+        <div className="v79-adm-preview">
+          <div className="v79-adm-preview-main">
+            <div className="v79-adm-preview-name">
+              <span>{newRestaurantName.trim() || 'اسم المطعم'}</span>
+              <span className="v79-adm-preview-approved"><CheckCircle2 size={10} /><span>معتمد</span></span>
+            </div>
+            <div className="v79-adm-preview-area"><MapPin size={12} /><span>{newRestaurantAddress.trim() || 'المنطقة'}</span></div>
+            <div className="v79-adm-preview-comm">عمولة: {Math.round(state.admin.restaurantCommissionRate * 100)}%</div>
+          </div>
+          <div className="v79-adm-preview-ic"><Store size={20} /></div>
+        </div>
+      </section>
+      <button className="btn v79-adm-submit" onClick={() => void addRestaurant()}>أضف مطعم ✅</button>
       </>)}
       {adminTab === 'stores' && (<>
-      <h3><span className="icon-chip sm">🍽️</span>المحلات المسجلة بالنظام حالياً</h3>
-      {state.restaurants.length === 0 && <p>لسه مفيش مطاعم.</p>}
-      {state.restaurants.map((r) => (
-        <div key={r.id} className="ride">
-          {r.photoUrl ? <img src={r.photoUrl} alt={r.name} className="kh-rest-thumb" /> : null}
-          <b>{r.name}</b> — {r.address} — صاحب المطعم: {r.ownerPhone} — {r.approved ? 'معتمد ✅' : 'مستني الاعتماد'}
-          <br />الموقع: {r.lat != null && r.lng != null ? 'محدد على الخريطة ✅' : 'لسه متحددش — الكابتن مش هيشوف زرار الاتجاهات'}
-          <br />عمولة: {Math.round(r.commissionRate * 100)}% — طلبات: {state.restaurantOrders.filter((o) => o.restaurantId === r.id).length} — عمولات مستحقة (اللي اتوصلت بس): {money(deliveredOrdersCommission(state.restaurantOrders.filter((o) => o.restaurantId === r.id), restaurantRateOf))}
-          <div className="row">
-            <button className="btn small" onClick={() => void saveRestaurant({ ...r, approved: !r.approved })}>{r.approved ? 'إخفاء المطعم' : 'اعتماد المطعم'}</button>
-            <PhotoPicker onFail={showNotice} onPick={(f) => void uploadRestaurantPhoto(r, f)} label="صورة المطعم" />
-            <button className="btn small" onClick={() => setLocEditOpen((o) => ({ ...o, [r.id]: !o[r.id] }))}>📍 {locEditOpen[r.id] ? 'إخفاء الموقع' : r.lat != null && r.lng != null ? 'تعديل الموقع' : 'تحديد الموقع'}</button>
-            <label>العمولة:
-              <select
-                value={String(Math.round(r.commissionRate * 100))}
-                onChange={(e) => {
-                  const updated = { ...r, commissionRate: parseInt(e.target.value, 10) / 100 }
-                  update({ restaurants: state.restaurants.map((x) => (x.id === r.id ? updated : x)) })
-                  void saveRestaurant(updated)
-                  showNotice(`عمولة ${r.name} بقت ${e.target.value}% من سعر الأكل.`)
-                }}
-              >
-                <option value="5">5%</option>
-                <option value="10">10%</option>
-                <option value="15">15%</option>
-              </select>
-            </label>
-          </div>
-          {locEditOpen[r.id] ? (
-            <RestaurantLocationEditor
-              restaurant={r}
-              draft={locDraft[r.id] ?? null}
-              picking={!!locPicking[r.id]}
-              onDraft={(loc) => setLocDraft((d) => ({ ...d, [r.id]: loc }))}
-              onPicking={(v) => setLocPicking((p) => ({ ...p, [r.id]: v }))}
-              onGpsError={() => showNotice('مش قادر أوصل للـ GPS — حدد النقطة على الخريطة.')}
-              onSave={() => void saveRestaurantLoc(r, r.id)}
-              onClear={() => void clearRestaurantLoc(r, r.id)}
-            />
-          ) : null}
+      <div className="v79-adm-search-row">
+        <div className="v79-adm-search">
+          <Search size={15} />
+          <input type="text" value={v79StoresQuery} onChange={(e) => setV79StoresQuery(e.target.value)} placeholder="ابحث عن محل..." />
         </div>
-      ))}
-      <h3><span className="icon-chip sm">🧾</span>طلبات المطاعم</h3>
-      <input placeholder="🔍 ابحث برقم الطلب أو رقم التليفون…" value={adminOrdersSearch} onChange={(e) => setAdminOrdersSearch(e.target.value)} />
+        <button type="button" className="v79-adm-add-btn" onClick={() => setAdminTab('add-store')}>
+          <Plus size={14} /><span>إضافة مطعم</span>
+        </button>
+      </div>
+      <div className="v79-adm-pills">
+        <button type="button" className={v79StoresFilter === 'all' ? 'active' : ''} onClick={() => setV79StoresFilter('all')}>الكل</button>
+        <button type="button" className={v79StoresFilter === 'approved' ? 'active' : ''} onClick={() => setV79StoresFilter('approved')}>معتمد</button>
+        <button type="button" className={v79StoresFilter === 'pending' ? 'active' : ''} onClick={() => setV79StoresFilter('pending')}>مستني الاعتماد</button>
+      </div>
+      <h3 className="v79-adm-sec"><Store size={15} />المحلات المسجلة بالنظام حالياً</h3>
+      {state.restaurants.length === 0 && <p>لسه مفيش مطاعم.</p>}
+      {(() => {
+        const q = v79StoresQuery.trim()
+        const filteredStores = state.restaurants.filter((r) => {
+          const matchesSearch = !q || r.name.includes(q) || (r.address ?? '').includes(q) || (r.ownerPhone ?? '').includes(q)
+          const matchesStatus = v79StoresFilter === 'all' || (v79StoresFilter === 'approved' ? r.approved : !r.approved)
+          return matchesSearch && matchesStatus
+        })
+        if (state.restaurants.length > 0 && filteredStores.length === 0) return <p className="muted">مفيش محلات مطابقة للبحث.</p>
+        return (
+          <div className="v79-adm-table-wrap">
+            <table className="v79-adm-table">
+              <thead>
+                <tr>
+                  <th>الاسم</th>
+                  <th style={{ textAlign: 'center' }}>العمولة</th>
+                  <th style={{ textAlign: 'center' }}>الأوردرات</th>
+                  <th style={{ textAlign: 'left' }}>المستحق</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredStores.map((r) => {
+                  const rOrders = state.restaurantOrders.filter((o) => o.restaurantId === r.id)
+                  return (
+                    <Fragment key={r.id}>
+                      <tr>
+                        <td>
+                          <div className="v79-adm-td-name">{r.photoUrl ? <img src={r.photoUrl} alt={r.name} className="kh-rest-thumb" /> : null}{r.name}</div>
+                          <div className="muted">{r.address} — {r.ownerPhone} — {r.approved ? 'معتمد ✅' : 'مستني الاعتماد'}</div>
+                          <div className="muted">الموقع: {r.lat != null && r.lng != null ? 'محدد على الخريطة ✅' : 'لسه متحددش — الكابتن مش هيشوف زرار الاتجاهات'}</div>
+                        </td>
+                        <td style={{ textAlign: 'center' }}><span className="v79-adm-chip-gold">{Math.round(r.commissionRate * 100)}%</span></td>
+                        <td style={{ textAlign: 'center' }}><b>{rOrders.length}</b></td>
+                        <td style={{ textAlign: 'left' }}><b className="v79-adm-gold">{money(deliveredOrdersCommission(rOrders, restaurantRateOf))}</b></td>
+                      </tr>
+                      <tr className="v79-adm-store-actions">
+                        <td colSpan={4}>
+                          <div className="row">
+                            <button className="btn small" onClick={() => void saveRestaurant({ ...r, approved: !r.approved })}>{r.approved ? 'إخفاء المطعم' : 'اعتماد المطعم'}</button>
+                            <PhotoPicker onFail={showNotice} onPick={(f) => void uploadRestaurantPhoto(r, f)} label="صورة المطعم" />
+                            <button className="btn small" onClick={() => setLocEditOpen((o) => ({ ...o, [r.id]: !o[r.id] }))}>📍 {locEditOpen[r.id] ? 'إخفاء الموقع' : r.lat != null && r.lng != null ? 'تعديل الموقع' : 'تحديد الموقع'}</button>
+                            <label>العمولة:
+                              <select
+                                value={String(Math.round(r.commissionRate * 100))}
+                                onChange={(e) => {
+                                  const updated = { ...r, commissionRate: parseInt(e.target.value, 10) / 100 }
+                                  update({ restaurants: state.restaurants.map((x) => (x.id === r.id ? updated : x)) })
+                                  void saveRestaurant(updated)
+                                  showNotice(`عمولة ${r.name} بقت ${e.target.value}% من سعر الأكل.`)
+                                }}
+                              >
+                                <option value="5">5%</option>
+                                <option value="10">10%</option>
+                                <option value="15">15%</option>
+                              </select>
+                            </label>
+                          </div>
+                          {locEditOpen[r.id] ? (
+                            <RestaurantLocationEditor
+                              restaurant={r}
+                              draft={locDraft[r.id] ?? null}
+                              picking={!!locPicking[r.id]}
+                              onDraft={(loc) => setLocDraft((d) => ({ ...d, [r.id]: loc }))}
+                              onPicking={(v) => setLocPicking((p) => ({ ...p, [r.id]: v }))}
+                              onGpsError={() => showNotice('مش قادر أوصل للـ GPS — حدد النقطة على الخريطة.')}
+                              onSave={() => void saveRestaurantLoc(r, r.id)}
+                              onClear={() => void clearRestaurantLoc(r, r.id)}
+                            />
+                          ) : null}
+                        </td>
+                      </tr>
+                    </Fragment>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )
+      })()}
+      <h3 className="v79-adm-sec"><Package size={15} />طلبات المطاعم</h3>
+      <input className="v79-adm-search-input" placeholder="🔍 ابحث برقم الطلب أو رقم التليفون…" value={adminOrdersSearch} onChange={(e) => setAdminOrdersSearch(e.target.value)} />
       {state.restaurantOrders.length === 0 && <p>مفيش طلبات مطاعم لسه.</p>}
       {state.restaurantOrders.length > 0 && filteredAdminOrders.length === 0 && <p className="muted">مفيش طلبات مطابقة للبحث.</p>}
       {filteredAdminOrders.sort((a, b) => b.createdAt - a.createdAt).slice(0, 50).map((o) => {
@@ -11768,7 +12546,25 @@ export default function App() {
       })}
       </>)}
       {adminTab === 'more' && (<>
-      <h3><span className="icon-chip sm"><IconWallet /></span>طلبات التحويل الواردة</h3>
+      <div className="v79-adm-tiles">
+        {[
+          { id: 'v79-more-transfers', title: 'طلبات تحويل', Icon: ArrowLeftRight },
+          { id: 'v79-more-cards', title: 'مراجعة بطاقات', Icon: IdCard },
+          { id: 'v79-more-users', title: 'مستخدمين', Icon: Users },
+          { id: 'v79-more-salaries', title: 'رواتب مناديب', Icon: Banknote },
+          { id: 'v79-more-promos', title: 'أكواد خصم', Icon: TicketPercent },
+          { id: 'v79-more-staff', title: 'موظفي دعم', Icon: Headset },
+          { id: 'v79-more-applications', title: 'طلبات انضمام كمندوب', Icon: UserPlus },
+          { id: 'v79-more-waitlist', title: 'قايمة انتظار', Icon: ListOrdered },
+        ].map((t) => (
+          <button key={t.id} type="button" className="v79-adm-tile" onClick={() => document.getElementById(t.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+            <span className="v79-adm-tile-ic"><t.Icon size={17} /></span>
+            <span className="v79-adm-tile-lbl">{t.title}</span>
+          </button>
+        ))}
+      </div>
+      <section id="v79-more-transfers" className="v79-adm-more-sec">
+      <h3 className="v79-adm-sec"><Wallet size={15} />طلبات التحويل الواردة</h3>
       {state.payments.length === 0 && <p>مفيش طلبات تحويل دلوقتي.</p>}
       {state.payments.map((p) => (
         <div key={p.id} className="ride">
@@ -11782,7 +12578,9 @@ export default function App() {
           )}
         </div>
       ))}
-      <h3><span className="icon-chip sm"><IconShield /></span>صور بطاقات السواقين للمراجعة</h3>
+      </section>
+      <section id="v79-more-cards" className="v79-adm-more-sec">
+      <h3 className="v79-adm-sec"><IdCard size={15} />صور بطاقات السواقين للمراجعة</h3>
       {pendingIdCards.length === 0 && <p>مفيش بطاقات مستنية المراجعة.</p>}
       {pendingIdCards.map((d) => (
         <div key={d.code} className="ride">
@@ -11794,7 +12592,9 @@ export default function App() {
           </div>
         </div>
       ))}
-      <h3><span className="icon-chip sm"><IconUser /></span>المستخدمون</h3>
+      </section>
+      <section id="v79-more-users" className="v79-adm-more-sec">
+      <h3 className="v79-adm-sec"><User size={15} />المستخدمون</h3>
       <p className="muted">👥 السواقين: {state.drivers.length} • 👤 العملاء: {state.passengers.length} • 🆕 جدد آخر 7 أيام: {newDriversCount + newPassengersCount}</p>
       <div className="row">
         <button className={adminUserTab === 'drivers' ? 'btn' : 'btn small'} onClick={() => setAdminUserTab('drivers')}>👥 السواقين ({state.drivers.length})</button>
@@ -11851,8 +12651,10 @@ export default function App() {
           {p.lastRegisterIp ? <><br />🌐 آخر IP اتسجّل منه: {p.lastRegisterIp}{ipShareCount(p.lastRegisterIp) > 1 ? ` — ${ipShareCount(p.lastRegisterIp)} حسابات بنفس الـ IP` : ''}</> : null}
         </div>
       ))}
-      {courierApplicationsSection}
-      <h3><span className="icon-chip sm"><IconBell /></span>قايمة انتظار 🔔</h3>
+      </section>
+      <div id="v79-more-applications" className="v79-adm-more-sec">{courierApplicationsSection}</div>
+      <section id="v79-more-waitlist" className="v79-adm-more-sec">
+      <h3 className="v79-adm-sec"><Bell size={15} />قايمة انتظار 🔔</h3>
       <p className="muted">أرقام سابها عملاء عشان نبلغهم (قايمة قديمة من قبل التوسع): {state.waitlist.length}</p>
       {state.waitlist.length === 0 && <p>مفيش حد في القايمة.</p>}
       {[...state.waitlist].sort((a, b) => b.createdAt - a.createdAt).map((w) => (
@@ -11862,7 +12664,9 @@ export default function App() {
           <br />سجّل: {w.createdAt ? fmtTime(w.createdAt) : '—'}
         </div>
       ))}
-      <h3><span className="icon-chip sm"><IconShield /></span>موظفين الدعم 🎧</h3>
+      </section>
+      <section id="v79-more-staff" className="v79-adm-more-sec">
+      <h3 className="v79-adm-sec"><Headset size={15} />موظفين الدعم 🎧</h3>
       <p className="muted">أرقام موظفين الدعم — كل رقم في القايمة دي يقدر يدخل بدور «موظف دعم» (برقمه وكود التحقق) ويشوف التذاكر والمحادثات والطلبات ويحل المشاكل: يتصل بالعميل والكابتن والمطعم، يحوّل الطلب لكابتن تاني، يلغي الطلب، ويغيّر حالته. الأسعار والعمولات والإحصائيات وإضافة المطاعم بتفضل معاك أنت بس.</p>
       <div className="row">
         <input placeholder="رقم تليفون موظف الدعم — 015xxxxxxxxx" inputMode="tel" value={newSupportPhone} onChange={(e) => setNewSupportPhone(e.target.value)} style={{ flex: 1 }} />
@@ -11876,7 +12680,9 @@ export default function App() {
           <button className="btn small danger" onClick={() => void removeSupportPhone(p)}>حذف ❌</button>
         </div>
       ))}
-      <h3><span className="icon-chip sm">👁️</span>موظفو المتابعة</h3>
+      </section>
+      <section className="v79-adm-more-sec">
+      <h3 className="v79-adm-sec"><Eye size={15} />موظفو المتابعة</h3>
       <p className="muted">أرقام موظفي المتابعة — كل رقم في القايمة دي يقدر يدخل بدور «موظف متابعة» (برقمه وكود التحقق) ويشوف شاشة المتابعة: الخريطة الحية للمناديب، الأوردرات المستنية، التنبيهات والتقارير، ويحوّل الأوردرات عند الحاجة. الإعدادات والمرتبات بتفضل معاك أنت بس.</p>
       <div className="row">
         <input placeholder="رقم تليفون موظف المتابعة — 015xxxxxxxxx" inputMode="tel" value={newMonitoringPhone} onChange={(e) => setNewMonitoringPhone(e.target.value)} style={{ flex: 1 }} />
@@ -11890,7 +12696,9 @@ export default function App() {
           <button className="btn small danger" onClick={() => void removeMonitoringPhone(p)}>حذف ❌</button>
         </div>
       ))}
-      <h3><span className="icon-chip sm">💰</span>مرتبات الكباتن</h3>
+      </section>
+      <section id="v79-more-salaries" className="v79-adm-more-sec">
+      <h3 className="v79-adm-sec"><Banknote size={15} />مرتبات الكباتن</h3>
       <p className="muted">المرتب الشهري الثابت لمناديب التوصيل — سجّل مرتب الشهر الحالي لكل مندوب، وعلّمه مدفوع لما تدفعه. كابتن المشاوير مالوش مرتب (عمولة 10%). الشهر الحالي: {monthLabelAr(monthKeyOf(Date.now()))}</p>
       {state.drivers.length === 0 && <p>مفيش كباتن لسه.</p>}
       {state.drivers.map((d) => {
@@ -11910,7 +12718,9 @@ export default function App() {
           </div>
         )
       })}
-      <h3><span className="icon-chip sm">🎟️</span>أكواد الخصم</h3>
+      </section>
+      <section id="v79-more-promos" className="v79-adm-more-sec">
+      <h3 className="v79-adm-sec"><TicketPercent size={15} />أكواد الخصم</h3>
       <p className="muted">كود خصم لأول طلب مطعم — الخصم على تمن الأكل بس (التوصيل بتاع الكابتن مبيتخصمش)، والعمولة بتتحسب على تمن الأكل الكامل (أنت بتتحمّل الخصم). الكود بيتاخد مرة واحدة على كل جهاز — مسح الحساب أو رقم جديد على نفس الجهاز مبيفتحش العرض تاني.</p>
       <div className="box">
         <b>➕ كود جديد</b>
@@ -11936,7 +12746,9 @@ export default function App() {
           {c.active ? <><br /><button className="btn small danger" onClick={() => void savePromoCode({ ...c, active: false })}>إيقاف الكود ⏸️</button></> : <><br /><button className="btn small" onClick={() => void savePromoCode({ ...c, active: true })}>تشغيل الكود 🟢</button></>}
         </div>
       ))}
-      <h3><span className="icon-chip sm"><IconChat /></span>الدعم 💬</h3>
+      </section>
+      <section className="v79-adm-more-sec">
+      <h3 className="v79-adm-sec"><MessageSquare size={15} />الدعم 💬</h3>
       <p className="muted">محادثات العملاء والسواقين — {state.supportChats.length} محادثة.{hasUnreadSupportChats ? ' اللي عليها 🔴 فيها رسالة جديدة مستنية رد.' : ''}</p>
       {state.supportChats.length === 0 && <p>مفيش محادثات دعم لسه.</p>}
       {supportChatListJSX('أنت', '⚠️ محتاجة تدخلك', (c) => { setAdminSupportThreadId(c.id); setAdminSupportDraft(''); markSupportChatSeen(c.id) })}
@@ -11970,7 +12782,9 @@ export default function App() {
           </div>
         </div>
       )}
-      <h3><span className="icon-chip sm"><IconList /></span>كل الرحلات</h3>
+      </section>
+      <section className="v79-adm-more-sec">
+      <h3 className="v79-adm-sec"><Car size={15} />كل الرحلات</h3>
       <input placeholder="🔍 ابحث برقم الطلب أو الكود أو الاسم أو الرقم…" value={search} onChange={(e) => setSearch(e.target.value)} />
       {filteredRides.map((r) => (
         <div key={r.orderNo} className="ride">
@@ -11981,6 +12795,7 @@ export default function App() {
           <br />تقييم الراكب للكابتن: {r.passengerRatingForDriver ?? '—'} — تقييم الكابتن للراكب: {r.driverRatingForPassenger ?? '—'}
         </div>
       ))}
+      </section>
       {/* (v40) زرار مسح البيانات التجريبية مخفي من لوحة الاستخدام
           اليومي — بيظهر بس للمطوّر (?dev=1 أو otlobna-dev=1).
           (v42) البوابة بتتقيم مرة واحدة عند التحميل (devTools) +
@@ -11989,8 +12804,6 @@ export default function App() {
       {devTools && (
       <button className="btn danger" onClick={() => void (async () => { if (!devToolsEnabled()) return; const ok = await askConfirm({ title: 'مسح البيانات التجريبية؟', message: 'متأكد؟ هيمسح كل البيانات المحلية التجريبية.', confirmLabel: 'امسحها', danger: true }); if (ok) { update(defaultState()); setCart({}); setPromoApplied(null); setPromoInput(''); setPromoMsg(''); clearAllPersistedCarts() } })()}><IconTrash /> مسح البيانات التجريبية</button>
       )}
-      {/* (v49) تذييل الإصدار — اللوحة بتغطي الشاشة كلها ومكانش فيها إصدار. */}
-      <p className="muted" style={{ textAlign: 'center', marginTop: 16 }}>اطلبنا — الإصدار {APP_VERSION}</p>
       </>)}
       {/* (v63) تبويب الدعم للأدمن — نفس كونسول موظف الدعم كاملاً
           (التذاكر/المحادثات/الطلبات بكل إجراءاتها) جوه لوحة الإدارة:
@@ -12001,6 +12814,19 @@ export default function App() {
           الحالي متغيّرش. */}
       {adminTab === 'support' && supportConsoleView}
       {adminTab === 'monitor' && monitorContent}
+      </div>
+      {/* (v49) تذييل الإصدار — اللوحة بتغطي الشاشة كلها ومكانش فيها إصدار. */}
+      <p className="v79-adm-foot">اطلبنا — الإصدار {APP_VERSION}</p>
+      <nav className="v79-adm-tabs" aria-label="تبويبات الإدارة">
+        <button type="button" className={adminTab === 'stats' ? 'active' : ''} onClick={() => setAdminTab('stats')}><BarChart3 size={16} /><span>البيانات</span></button>
+        <button type="button" className={adminTab === 'accounts' ? 'active' : ''} onClick={() => { setAdminTab('accounts'); setAccountsRestaurantId(null) }}><Wallet size={16} /><span>الحسابات</span></button>
+        <button type="button" className={adminTab === 'add-store' ? 'active' : ''} onClick={() => setAdminTab('add-store')}><PlusCircle size={16} /><span>إضافة مطعم</span></button>
+        <button type="button" className={adminTab === 'pricing' ? 'active' : ''} onClick={() => setAdminTab('pricing')}><Tag size={16} /><span>الأسعار</span></button>
+        <button type="button" className={adminTab === 'stores' ? 'active' : ''} onClick={() => setAdminTab('stores')}><Store size={16} /><span>المحلات</span></button>
+        <button type="button" className={adminTab === 'more' ? 'active' : ''} onClick={() => setAdminTab('more')}><LayoutGrid size={16} /><span>المزيد</span></button>
+        <button type="button" className={adminTab === 'support' ? 'active' : ''} onClick={() => { setAdminTab('support'); setSupportTab('tickets'); setSupportTicketId(null); setSupportOrderSel(null) }}><Headset size={16} /><span>الدعم</span></button>
+        <button type="button" className={adminTab === 'monitor' ? 'active' : ''} onClick={() => setAdminTab('monitor')}><Eye size={16} /><span>المتابعة</span></button>
+      </nav>
     </div>
   )
 
@@ -12010,39 +12836,44 @@ export default function App() {
   // شاشات الدخول (v4) — تصميم من الصفر خاص بالتطبيق ده بس:
   // شريط علوي + عنوان كبير + حقل بارز + زر مثبت تحت (مش كارت أبيض في نص الصفحة)
   const phoneAuthForm = !otpSent ? (
-    <div className="auth-screen v78-auth" dir="rtl">
-      <div className="auth-topbar">
-        <button className="auth-back" onClick={() => { setAppRole(null); localStorage.removeItem('deliverykafrhakim-app-role'); setRole('passenger') }}><IconBack /> تغيير الدور</button>
-        <div className="auth-steps"><i className="on" /><i /><b dir="ltr">1 من 2</b></div>
+    <div className="auth-screen v79-auth" dir="rtl">
+      <div className="v79-auth-hero">
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <span className="v79-brand">اطلبنا</span>
+          <button className="auth-back" onClick={() => { setAppRole(null); localStorage.removeItem('deliverykafrhakim-app-role'); setRole('passenger') }}><IconBack /> تغيير الدور</button>
+        </div>
+        <h2>تسجيل الدخول برقم الهاتف</h2>
+        <p>أدخل رقم هاتفك ثم اكتب رمز التحقق المكوّن من 6 أرقام.</p>
       </div>
-      <div className="auth-body">
-        <img src={logoUrl} alt="اطلبنا" className="auth-mini-logo" />
-        <h2 className="auth-title">رقم تليفونك؟</h2>
-        <p className="auth-sub">هنبعتلك كود تحقق في رسالة SMS على رقمك — اكتبه صح عشان تدخل {appRole === 'driver' ? 'ككابتن' : 'كعميل'}.</p>
+      <div className="v79-auth-card">
+        <label className="v79-auth-label" htmlFor="v79-login-phone"><Phone size={15} /><span>رقم الهاتف</span></label>
         <div className="phone-field">
           <span className="phone-prefix">+20</span>
-          <input className="phone-input" placeholder="1XXXXXXXXX" inputMode="tel" value={regPhone} onChange={(e) => setRegPhone(e.target.value)} aria-label="رقم التليفون" />
+          <input id="v79-login-phone" className="v79-phone-input" placeholder="1XXXXXXXXX" inputMode="tel" value={regPhone} onChange={(e) => setRegPhone(e.target.value)} aria-label="رقم التليفون" />
         </div>
         <div className="auth-hint">📩 الكود صالح لمرة واحدة، وبيوصلك من رقم التطبيق — من غير باسورد ومن غير ما تسجّل بحساب جوجل.</div>
         {/* reCAPTCHA مخفي — Firebase Phone Auth بيحتاجه على الويب */}
         <div id="recaptcha-container" />
-      </div>
-      <div className="auth-action">
-        <button className="btn big" onClick={requestOtp} disabled={otpBusy}>{otpBusy ? 'بيبعت الكود…' : 'ابعت كود التحقق'}</button>
+        <button className="v79-auth-submit" onClick={requestOtp} disabled={otpBusy} style={{ marginTop: 16 }}>{otpBusy ? 'بيبعت الكود…' : <><span>ابعت كود التحقق</span><span className="v79-gold-dot" /></>}</button>
       </div>
     </div>
   ) : (
-    <div className="auth-screen v78-auth" dir="rtl">
-      <div className="auth-topbar">
-        <button className="auth-back" onClick={() => { setOtpSent(false); setOtpInput('') }}><IconBack /> تغيير الرقم</button>
-        <div className="auth-steps"><i className="on" /><i className="on" /><b dir="ltr">2 من 2</b></div>
+    <div className="auth-screen v79-auth" dir="rtl">
+      <div className="v79-auth-hero">
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <span className="v79-brand">اطلبنا</span>
+          <button className="auth-back" onClick={() => { setOtpSent(false); setOtpInput('') }}><IconBack /> تغيير الرقم</button>
+        </div>
+        <h2>اكتب الكود</h2>
+        <p>الكود اتبعت في رسالة SMS — اكتب الـ 6 أرقام اللي وصلوك.</p>
       </div>
-      <div className="auth-body">
-        <img src={logoUrl} alt="اطلبنا" className="auth-mini-logo" />
-        <h2 className="auth-title">اكتب الكود</h2>
-        <p className="auth-sub">الكود اتبعت في رسالة SMS — اكتب الـ 6 أرقام اللي وصلوك.</p>
+      <div className="v79-auth-card">
         <p className="auth-phone-line">{toE164Phone(regPhone) ?? regPhone}</p>
-        <div className="otp-boxes" onPaste={(e) => { e.preventDefault(); const digits = e.clipboardData.getData('text').replace(/[^0-9]/g, '').slice(0, 6); if (digits) { setOtpInput(digits); otpBoxRefs.current[Math.min(digits.length, 5)]?.focus() } }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 12 }}>
+          <span className="v79-auth-label" style={{ marginBottom: 0 }}><ShieldCheck size={15} /><span>رمز التحقق</span></span>
+          <span style={{ fontSize: 11, fontWeight: 700, color: '#64748B' }}>6 خانات</span>
+        </div>
+        <div className="otp-boxes v79-otp-boxes" onPaste={(e) => { e.preventDefault(); const digits = e.clipboardData.getData('text').replace(/[^0-9]/g, '').slice(0, 6); if (digits) { setOtpInput(digits); otpBoxRefs.current[Math.min(digits.length, 5)]?.focus() } }}>
           {[0, 1, 2, 3, 4, 5].map((i) => (
             <input
               key={i}
@@ -12057,9 +12888,7 @@ export default function App() {
           ))}
         </div>
         <p className="muted auth-resend">حد إرسال الكود: {OTP_MAX_PER_HOUR} أكواد في الساعة لكل رقم.</p>
-      </div>
-      <div className="auth-action">
-        <button className="btn big" onClick={verifyOtp} disabled={otpBusy || otpInput.length < 6}>{otpBusy ? 'بيتأكد…' : 'تأكيد الكود'}</button>
+        <button className="v79-auth-submit" onClick={verifyOtp} disabled={otpBusy || otpInput.length < 6}>{otpBusy ? 'بيتأكد…' : <><span>تأكيد الكود</span><span className="v79-gold-dot" /></>}</button>
       </div>
     </div>
   )
@@ -12300,35 +13129,39 @@ export default function App() {
   if (!isVerified) {
     if (appRole === null) {
       return (
-        <div className="auth-screen v78-welcome" dir="rtl">
-          <div className="auth-hero">
-            <img src={logoUrl} alt="اطلبنا" className="auth-hero-logo" />
-            <h1 className="auth-hero-title">اطلبنا</h1>
-            <p className="auth-hero-slogan">توصيل ركاب وطلبات.. من أي مكان!</p>
-            <div className="auth-svc-strip">
-              <span>🛺 توكتوك</span>
-              <span>🏍️ موتوسيكل</span>
-              <span>📦 دليفري</span>
-              <span>🍽️ مطاعم</span>
+        <div className="auth-screen v79-welcome" dir="rtl">
+          <header style={{ position: 'relative', zIndex: 1, paddingTop: 24 }}>
+            <span className="v79-badge"><Sparkles size={14} /><span>اطلبنا</span></span>
+            <div className="v79-hero-title">اطلبنا</div>
+            <h1 className="v79-hero-h1">توصيل ومشاوير في منطقتك بخطوات واضحة</h1>
+            <p className="v79-hero-sub">اختر وضع الاستخدام للبدء فوراً على حسابك.</p>
+          </header>
+          <main style={{ position: 'relative', zIndex: 1, paddingBottom: 16 }}>
+            <div className="v79-role-label">اختر دورك للمتابعة</div>
+            <div className="v79-role-grid">
+              <button type="button" className="v79-role-card" onClick={() => chooseRole('passenger')}>
+                <span className="v79-role-top">
+                  <span className="v79-role-ic"><User size={20} /></span>
+                  <ArrowLeft size={18} className="v79-role-arrow" />
+                </span>
+                <span>
+                  <b>أنا راكب</b>
+                  <span className="v79-role-sub">طلب أكل، مشوار، أو توصيل غرض</span>
+                </span>
+              </button>
+              <button type="button" className="v79-role-card dark" onClick={() => chooseRole('driver')}>
+                <span className="v79-role-top">
+                  <span className="v79-role-ic"><Bike size={20} /></span>
+                  <ArrowLeft size={18} className="v79-role-arrow" />
+                </span>
+                <span>
+                  <b>أنا سواق</b>
+                  <span className="v79-role-sub">استقبال المشاوير وأوردرات التوصيل</span>
+                </span>
+              </button>
             </div>
-            <div className="auth-sheet">
-              <h2>أهلاً بيك في اطلبنا</h2>
-              <p className="muted auth-sub">اختار هتستخدم التطبيق إزاي</p>
-              <div className="role-tiles">
-                <button className="role-tile" onClick={() => chooseRole('passenger')}>
-                  <span className="role-ic"><IconUser /></span>
-                  <b>أنا عميل</b>
-                  <span>أطلب توكتوك أو موتوسيكل أو دليفري أو أكل</span>
-                </button>
-                <button className="role-tile driver" onClick={() => chooseRole('driver')}>
-                  <span className="role-ic"><IconDriver /></span>
-                  <b>أنا كابتن</b>
-                  <span>اشتغل بتوكتوك أو موتوسيكل واكسب من كل مشوار</span>
-                </button>
-              </div>
-              <p className="muted auth-ver">اطلبنا — الإصدار {APP_VERSION} — مشاوير • دليفري • مطاعم</p>
-            </div>
-          </div>
+            <p className="muted auth-ver">اطلبنا — الإصدار {APP_VERSION} — مشاوير • دليفري • مطاعم</p>
+          </main>
           {noticeModal}
           {updateModal}
         </div>
@@ -12432,7 +13265,7 @@ export default function App() {
       {role === 'admin' && isAdmin && (<><button className="btn small" onClick={() => setRole('driver')}><IconBack /> رجوع للسواق</button>{adminView}</>)}
       {role === 'admin' && !isAdmin && driverView}
       {appRole === 'passenger' && role !== 'passenger' && passengerBottomNav}
-      {appRole === 'driver' && !isSupport && !(isMonitor && !monitorViewOff) && !fullMapMode && driverBottomNav}
+      {appRole === 'driver' && role !== 'admin' && !isSupport && !(isMonitor && !monitorViewOff) && !fullMapMode && driverBottomNav}
       {/* (v68) شريط المشرف — زي شريط «بتتصفح كعميل» بتاع الدعم: بيظهر
           فوق شاشة المتابعة، وزرار «عرض عادي» بيرجّعه لشاشته العادية. */}
       {isMonitor && !monitorViewOff && (role === 'passenger' || role === 'driver') && (
