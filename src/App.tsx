@@ -13,6 +13,35 @@ import type { NavDisplay, NavDisplayState } from './nav'
 import type { NavRoute } from './nav'
 import { IconBack, IconBell, IconChat, IconCheck, IconDriver, IconEdit, IconHistory, IconList, IconMic, IconMicOff, IconNav, IconPhone, IconPhoneOff, IconPin, IconSettings, IconShield, IconSwap, IconTrash, IconUser, IconVolume, IconWallet } from './icons'
 import logoUrl from './assets/icon-1024.png'
+import coverAbuIslamImg from './assets/cover-abu-islam.jpg'
+import coverZizoImg from './assets/cover-zizo.jpg'
+import kosharyMediumImg from './assets/koshary-medium.jpg'
+import kosharyLargeImg from './assets/koshary-large.jpg'
+
+/** (v76) صور Gemini البديلة — fallback محلي بالاسم فقط، وبيشتغل بس لما
+ *  مفيش صورة حقيقية في Firestore. أي photoUrl حقيقي ليه الأولوية
+ *  دايماً، والـ fallback عمره ما بيغطي عليه. الصور الأربع مولّدة من
+ *  Gemini بنفس الستايل (خلفية خشبية دافئة) وبهوية اطلبنا الكحلي/الدهبي. */
+const V76_REST_COVER_FALLBACK: Record<string, string> = {
+  'كشري ابو اسلام': coverAbuIslamImg,
+  'كشري زيزو': coverZizoImg,
+}
+const V76_ITEM_PHOTO_FALLBACK: Record<string, string> = {
+  'علبة وسط': kosharyMediumImg,
+  'علبة كبيرة': kosharyLargeImg,
+}
+/** (v76) وصف الصنف البديل — نص Gemini حرفياً؛ بيظهر بس لو الصنف
+ *  مفيهوش وصف مخزّن في البيانات. */
+const V76_ITEM_DESC_FALLBACK: Record<string, string> = {
+  'علبة وسط': 'خلطة مصرية أصيلة من الأرز والعدس والمكرونة، غرقانة في الصلصة المسبكة ومغطاة بالحمص والبصل المقرمش الطازج.',
+  'علبة كبيرة': 'وجبة مشبعة تكفي وتزيد، غنية بطبقات الأرز والعدس والمكرونة، مع دبل صلصة وحمص وكمية وافرة من الورد (البصل المحمر).',
+}
+/** (v76) صورة غلاف المطعم — الحقيقية من Firestore أو البديل المحلي بالاسم. */
+const restaurantCoverSrc = (r: Restaurant): string | null => r.photoUrl ?? V76_REST_COVER_FALLBACK[r.name] ?? null
+/** (v76) صورة الصنف — الحقيقية من Firestore أو البديل المحلي بالاسم. */
+const menuItemPhotoSrc = (m: MenuItem): string | null => m.photoUrl ?? V76_ITEM_PHOTO_FALLBACK[m.name] ?? null
+/** (v76) وصف الصنف — المخزّن أو البديل بالاسم. */
+const menuItemDesc = (m: MenuItem): string => m.description || V76_ITEM_DESC_FALLBACK[m.name] || ''
 import { APP_VERSION, VERSION_URL } from './version'
 import { DRIVER_ROLE_LABELS, SHIFT_LABELS } from './types'
 import { absentShiftAlertMessage, BREAK_BUDGET_MINUTES, breakElapsedMinutes, breakRemainingForShift, breakRemainingMinutes, breakShiftKeyFor, breakUsedInShift, cairoDateStr, calcPromoDiscount, calcRestaurantDeliveryFee, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, commissionDeductedFor, courierApplicationDecision, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverPayKind, driverRoleOf, driverTitle, hasPendingApplication, isCourierDeductOrder, isDriverOnBreak, isDriverReachable, isDriverVanished, isStageLate, lateShiftAlertMessage, lateStatusForShift, monthKeyOf, monthLabelAr, newCourierApplication, payToRestaurantFor, promoTotalAfterDiscount, registrationRoleForNewDriver, restaurantMonthTotals, restoreDriverServerFields, returnAmountFor, roleAllowsService, roleToWorkMode, shiftActiveAt, shiftRemainingMinutes, shiftStartDate, vehiclePickReady, type ShiftHours } from './pricing'
@@ -7206,7 +7235,9 @@ export default function App() {
     const { itemId, sizeId, addonIds } = parseCartLineKey(key)
     const m = state.menuItems.find((x) => x.id === itemId && x.available)
     if (!m) return []
-    return [{ ...m, lineKey: key, qty, unitPrice: lineUnitPrice(m, sizeId, addonIds), details: lineDetails(m, sizeId, addonIds), sizeId, addonIds }]
+    // (v76) سطر السلة بياخد صورة الصنف البديلة (Gemini) لو مفيش صورة
+    // حقيقية — عشان صف السلة يظهر الصورة مش أيقونة 🍽️.
+    return [{ ...m, photoUrl: menuItemPhotoSrc(m), lineKey: key, qty, unitPrice: lineUnitPrice(m, sizeId, addonIds), details: lineDetails(m, sizeId, addonIds), sizeId, addonIds }]
   })
   const cartRestaurant = cartItems.length > 0 ? state.restaurants.find((r) => r.id === cartItems[0].restaurantId) ?? null : null
   // (v42) مطعم الطلب = مطعم السلة لو فيه سلة، وإلا المطعم المختار —
@@ -7264,6 +7295,14 @@ export default function App() {
     if (q <= 0) delete next[key]
     else next[key] = q
     setCart(next)
+  }
+  /** (v76) ناقص على صنف من صف القايمة — بينقّص السطر العادي (من غير
+   *  حجم/إضافات) لو موجود، وإلا أول سطر للصنف ده. من غير ده زرار
+   *  الناقص في العدّاد كان هيسكت لما الكمية جاية من سطر بخيارات. */
+  const decCartItem = (itemId: string) => {
+    const lines = cartItems.filter((i) => i.id === itemId)
+    const plain = lines.find((i) => i.lineKey === itemId) ?? lines[0]
+    if (plain) decCartLine(plain.lineKey)
   }
   /** (v75) إجمالي كمية صنف في السلة بكل سطوره — للشارة على صف القايمة. */
   const cartQtyForItem = (itemId: string) => cartItems.filter((i) => i.id === itemId).reduce((s, i) => s + i.qty, 0)
@@ -7954,10 +7993,12 @@ export default function App() {
     const feeInfo = d != null ? calcRestaurantDeliveryFee(d, restaurantTiers) : null
     const fee = feeInfo && !feeInfo.blocked ? feeInfo.fee : null
     const catIc = r.category === 'pharmacy' ? '💊' : r.category === 'grill' ? '🥩' : r.category === 'pizza' ? '🍕' : r.category === 'ful' ? '🧆' : '🍽️'
+    // (v76) غلاف المطعم — الصورة الحقيقية أو بديل Gemini بالاسم.
+    const cover = restaurantCoverSrc(r)
     return (
       <button key={r.id} type="button" className="v75-rest-card" onClick={() => { if (!open) { showNotice('المطعم مقفول مؤقتاً — جرّب مطعم تاني.'); return } setSelectedRestaurantId(r.id); setMenuTab('الأكثر مبيعاً'); setMenuModalOpen(true) }}>
         <span className="v75-rest-cover">
-          {r.photoUrl ? <img src={r.photoUrl} alt={r.name} /> : <span className="v75-rest-cover-ic">{catIc}</span>}
+          {cover ? <img src={cover} alt={r.name} /> : <span className="v75-rest-cover-ic">{catIc}</span>}
           <span className={`v75-rest-badge${open ? '' : ' closed'}`}>{open ? '🟢 مفتوح' : '⏸️ مقفول مؤقتاً'}</span>
         </span>
         <span className="v75-rest-body">
@@ -7966,6 +8007,7 @@ export default function App() {
           <span className="v75-rest-meta">
             {d != null ? <span className="v75-rest-dist"><MapPin size={14} /> على بعد {d.toFixed(1)} كم</span> : null}
             <span className="v75-rest-fee"><Bike size={14} /> التوصيل: <b>{fee != null ? money(fee) : 'حسب المسافة'}</b></span>
+            <span className="v75-rest-cash">الدفع كاش 💵</span>
           </span>
           {r.description ? <span className="v75-rest-desc">{r.description}</span> : null}
         </span>
@@ -8050,7 +8092,7 @@ export default function App() {
       <div className="kh-sheet v75-menu-sheet" onClick={(e) => e.stopPropagation()}>
         <div className="v75-menu-scroll">
           <div className="v75-menu-cover">
-            {selectedRestaurant.photoUrl ? <img src={selectedRestaurant.photoUrl} alt={selectedRestaurant.name} /> : <span className="v75-menu-cover-ic">{selectedRestaurant.category === 'pharmacy' ? '💊' : selectedRestaurant.category === 'grill' ? '🥩' : selectedRestaurant.category === 'pizza' ? '🍕' : selectedRestaurant.category === 'ful' ? '🧆' : '🍽️'}</span>}
+            {(() => { const cover = restaurantCoverSrc(selectedRestaurant); return cover ? <img src={cover} alt={selectedRestaurant.name} /> : <span className="v75-menu-cover-ic">{selectedRestaurant.category === 'pharmacy' ? '💊' : selectedRestaurant.category === 'grill' ? '🥩' : selectedRestaurant.category === 'pizza' ? '🍕' : selectedRestaurant.category === 'ful' ? '🧆' : '🍽️'}</span> })()}
             <div className="v75-menu-cover-shade" />
             <button type="button" className="v75-menu-back" onClick={() => setMenuModalOpen(false)} aria-label="رجوع"><ArrowRight size={20} /></button>
           </div>
@@ -8078,17 +8120,27 @@ export default function App() {
             {menuTabItems.length === 0 && <p className="muted">المنيو لسه فاضي — صاحب المطعم لسه مضافش أصناف.</p>}
             {menuTabItems.map((m) => {
               const inCart = cartQtyForItem(m.id)
+              // (v76) صورة ووصف الصنف — الحقيقي أو بديل Gemini بالاسم.
+              const photo = menuItemPhotoSrc(m)
+              const desc = menuItemDesc(m)
               return (
                 <div key={m.id} className="v75-menu-item" onClick={() => openItemDetail(m)}>
                   <div className="v75-mi-info">
                     <h3>{m.name}</h3>
-                    {m.description ? <p>{m.description}</p> : null}
+                    {desc ? <p>{desc}</p> : null}
                     <span className="v75-mi-price">{money(m.price)}</span>
-                    {inCart > 0 ? <span className="v75-mi-in-cart">في السلة × {inCart}</span> : null}
                   </div>
                   <div className="v75-mi-photo">
-                    {m.photoUrl ? <img src={m.photoUrl} alt={m.name} /> : <span className="v75-mi-photo-ic">🍽️</span>}
-                    <button type="button" aria-label="إضافة سريعة" onClick={(e) => { e.stopPropagation(); addCartItem(m) }}><Plus size={18} /></button>
+                    {photo ? <img src={photo} alt={m.name} /> : <span className="v75-mi-photo-ic">🍽️</span>}
+                    {inCart > 0 ? (
+                      <span className="v75-mi-stepper" onClick={(e) => e.stopPropagation()}>
+                        <button type="button" aria-label="ناقص" onClick={(e) => { e.stopPropagation(); decCartItem(m.id) }}><Minus size={15} /></button>
+                        <span>{inCart}</span>
+                        <button type="button" className="plus" aria-label="زائد" onClick={(e) => { e.stopPropagation(); addCartItem(m) }}><Plus size={15} /></button>
+                      </span>
+                    ) : (
+                      <button type="button" aria-label="إضافة سريعة" onClick={(e) => { e.stopPropagation(); addCartItem(m) }}><Plus size={18} /></button>
+                    )}
                   </div>
                 </div>
               )
@@ -8123,7 +8175,7 @@ export default function App() {
       <div className="kh-sheet v75-item-sheet" onClick={(e) => e.stopPropagation()}>
         <div className="v75-item-scroll">
           <div className="v75-item-photo">
-            {itemDetail.photoUrl ? <img src={itemDetail.photoUrl} alt={itemDetail.name} /> : <span className="v75-item-photo-ic">🍽️</span>}
+            {(() => { const photo = menuItemPhotoSrc(itemDetail); return photo ? <img src={photo} alt={itemDetail.name} /> : <span className="v75-item-photo-ic">🍽️</span> })()}
             <button type="button" className="v75-item-close" onClick={() => setItemDetail(null)} aria-label="إغلاق"><X size={20} /></button>
           </div>
           <div className="v75-item-info">
@@ -8131,7 +8183,7 @@ export default function App() {
               <h1>{itemDetail.name}</h1>
               <span className="v75-item-price">{money(itemDetail.price)}</span>
             </div>
-            {itemDetail.description ? <p className="v75-item-desc">{itemDetail.description}</p> : null}
+            {(() => { const desc = menuItemDesc(itemDetail); return desc ? <p className="v75-item-desc">{desc}</p> : null })()}
             {(itemDetail.sizes ?? []).length > 0 && (
               <div className="v75-opt-section">
                 <div className="v75-opt-head">
@@ -8250,7 +8302,7 @@ export default function App() {
                     {upsellItems.map((u) => (
                       <div key={u.id} className="v75-upsell-card">
                         <div className="v75-upsell-photo">
-                          {u.photoUrl ? <img src={u.photoUrl} alt={u.name} /> : <span className="v75-upsell-photo-ic">🍽️</span>}
+                          {(() => { const photo = menuItemPhotoSrc(u); return photo ? <img src={photo} alt={u.name} /> : <span className="v75-upsell-photo-ic">🍽️</span> })()}
                           <button type="button" aria-label="أضف" onClick={() => addCartItem(u)}><Plus size={15} /></button>
                         </div>
                         <h4>{u.name}</h4>

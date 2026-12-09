@@ -747,7 +747,8 @@ button.kh-addr-card { font-family: inherit; color: inherit; text-align: start; w
 .v75-rest-body { display: flex; flex-direction: column; padding: 14px; gap: 4px; }
 .v75-rest-name { font-size: 16px; font-weight: 800; color: #0f172a; }
 .v75-rest-cat { font-size: 12px; color: #64748b; }
-.v75-rest-meta { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding-top: 10px; margin-top: 6px; border-top: 1px solid #f1f5f9; font-size: 12px; color: #475569; }
+.v75-rest-meta { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 8px 10px; margin-top: 8px; background: #fef3c7; border: 1px solid #fde68a; border-radius: 10px; font-size: 12px; color: #475569; }
+.v75-rest-cash { font-weight: 800; color: #92400e; }
 .v75-rest-meta span { display: inline-flex; align-items: center; gap: 4px; }
 .v75-rest-meta svg { color: #d97706; }
 .v75-rest-fee b { color: #0f172a; }
@@ -784,7 +785,13 @@ button.kh-addr-card { font-family: inherit; color: inherit; text-align: start; w
 .v75-mi-photo { position: relative; width: 112px; height: 112px; flex-shrink: 0; }
 .v75-mi-photo img { width: 100%; height: 100%; object-fit: cover; border-radius: 12px; display: block; }
 .v75-mi-photo-ic { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; font-size: 40px; background: #f1f5f9; border-radius: 12px; }
-.v75-mi-photo button { position: absolute; bottom: -8px; left: -8px; width: 36px; height: 36px; border-radius: 12px; background: #0f172a; color: #fbbf24; border: 2px solid #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 4px 10px rgba(15, 23, 42, 0.3); }
+.v75-mi-photo > button { position: absolute; bottom: -8px; left: -8px; width: 36px; height: 36px; border-radius: 12px; background: #0f172a; color: #fbbf24; border: 2px solid #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 4px 10px rgba(15, 23, 42, 0.3); }
+/* (v76) عدّاد كمية مدمج في صف الصنف — بيظهر مكان زر + لما الصنف
+   يبقى في السلة: ناقص/العدد/زائد في حبّة كحلي واحدة. */
+.v75-mi-stepper { position: absolute; bottom: -8px; left: -8px; display: flex; align-items: center; gap: 2px; background: #0f172a; border: 2px solid #fff; border-radius: 12px; padding: 2px; box-shadow: 0 4px 10px rgba(15, 23, 42, 0.3); }
+.v75-mi-stepper button { width: 30px; height: 30px; border-radius: 9px; background: transparent; color: #fff; border: none; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.v75-mi-stepper button.plus { background: #d97706; color: #fff; }
+.v75-mi-stepper > span { min-width: 22px; text-align: center; font-size: 13px; font-weight: 800; color: #fbbf24; }
 .v75-cart-bar { padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: #f8f9fa; }
 .v75-cart-bar button { width: 100%; background: #0f172a; color: #fff; border: 1px solid rgba(217, 119, 6, 0.4); padding: 14px 16px; border-radius: 16px; display: flex; align-items: center; justify-content: space-between; font-family: inherit; font-size: 14px; font-weight: 700; cursor: pointer; box-shadow: 0 10px 24px rgba(15, 23, 42, 0.3); }
 .v75-cart-bar-count { background: #d97706; color: #fff; font-size: 12px; font-weight: 800; width: 28px; height: 28px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; }
