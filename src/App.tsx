@@ -11,7 +11,7 @@ import type { MapMode } from './MapView'
 import { bearingDeg, distanceToPolylineM, fetchOsrmRoute, formatNavDistance, navChooserTargetForOrder, navChooserTargetForRide, nextManeuver, nextNavDisplay } from './nav'
 import type { NavDisplay, NavDisplayState } from './nav'
 import type { NavRoute } from './nav'
-import { IconBack, IconCheck, IconDriver, IconEdit, IconHistory, IconMic, IconMicOff, IconNav, IconPhone, IconPhoneOff, IconPin, IconShield, IconSwap, IconTrash, IconUser, IconVolume, IconWallet } from './icons'
+import { IconBack, IconCheck, IconEdit, IconHistory, IconMic, IconMicOff, IconNav, IconPhone, IconPhoneOff, IconPin, IconShield, IconSwap, IconTrash, IconUser, IconVolume, IconWallet } from './icons'
 import coverAbuIslamImg from './assets/cover-abu-islam.jpg'
 import coverZizoImg from './assets/cover-zizo.jpg'
 import coverGrillImg from './assets/cover-grill.jpg'
@@ -13248,10 +13248,6 @@ export default function App() {
           كان بيسرّب تحت اللوحة. (v68) ولا لما شاشة المتابعة مفتوحة. */}
       {!(isSupport && !isAdmin && !supportAsCustomer && (role === 'passenger' || role === 'driver')) && !(isMonitor && !monitorViewOff && (role === 'passenger' || role === 'driver')) && role !== 'admin' && (
       <footer className="footer">
-        {/* (v46) سطر «آخر رحلة» بقى في لوحة عمل السائقين جوه الملف
-            الشخصي للسواق — الفوتر بيوريه للراكب بس دلوقتي. */}
-        {appRole === 'passenger' && <p>آخر رحلة: {lastRide ? `${lastRide.orderNo} — ${rideStatusLabel(lastRide.status)}` : 'لسه مفيش رحلات'}</p>}
-        {appRole === 'passenger' && <button className="btn small" onClick={() => { if (myPhoneIsSupport) setSupportAsCustomer(false); switchRoleDirect('driver') }}><IconDriver /> أنا كابتن — دخول السواقين</button>}
         {appRole === 'driver' && (
           <div className="footer-links">
             {isAdmin && <button className="btn small" onClick={() => setRole('admin')}><IconShield /> الإدارة{pendingAdminCount > 0 ? ` (${pendingAdminCount} 🆕)` : ''}</button>}
@@ -13262,7 +13258,13 @@ export default function App() {
             <button className="btn small soft" onClick={() => { if (myPhoneIsSupport) setSupportAsCustomer(true); switchRoleDirect('passenger') }}><IconSwap /> تبديل — أنا راكب</button>
           </div>
         )}
-        <p className="muted">اطلبنا — com.delivery.kafrhakim — نسخة مستقلة (Capacitor + Firebase) — الإصدار {APP_VERSION}</p>
+        {/* (v82) العميل يشوف رقم الإصدار بس — من غير «آخر رحلة» ولا زرار
+            «أنا كابتن»؛ تغيير الدور من العميل للسواق بقى للأدمن/المتابعة بس. */}
+        {appRole === 'passenger' ? (
+          <p className="muted">اطلبنا — الإصدار {APP_VERSION}</p>
+        ) : (
+          <p className="muted">اطلبنا — com.delivery.kafrhakim — نسخة مستقلة (Capacitor + Firebase) — الإصدار {APP_VERSION}</p>
+        )}
         {isMonitor && monitorViewOff && <button className="btn small" onClick={() => setMonitorViewOff(false)}>👁️ المتابعة</button>}
       </footer>
       )}
