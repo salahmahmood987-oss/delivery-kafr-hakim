@@ -884,3 +884,333 @@ button.kh-addr-card { font-family: inherit; color: inherit; text-align: start; w
 .v75-checkout-label { display: inline-flex; align-items: center; gap: 8px; }
 .v75-checkout-label svg { color: #fbbf24; }
 .v75-checkout-total { color: #fbbf24; font-size: 16px; font-weight: 800; }
+
+/* ===== v78 — التجديد الكامل (Gemini): هوية v75 على كل الشاشات — كحلي #0F172A / دهبي #D97706 / #FEF3C7 / #F8F9FA ===== */
+/* صفحات فاتحة: إعادة ضبط مشتركة لكل شاشة v78 (اللي كانت .card.kh-dark أو .card) */
+.v78-page { background: #F8F9FA; border: none; box-shadow: none; color: #0F172A; }
+.v78-page h2, .v78-page h3 { color: #0F172A; }
+.v78-page .muted { color: #64748B; }
+.v78-page .kh-card-head { border-bottom: 4px solid #D97706; }
+.v78-page .kh-card-head .lbl { color: #FBBF24; }
+.v78-page input, .v78-page select, .v78-page textarea { background: #fff !important; border-color: #E2E8F0 !important; color: #0F172A !important; }
+.v78-page input::placeholder, .v78-page textarea::placeholder { color: #94A3B8; }
+.v78-page input:focus, .v78-page textarea:focus { border-color: #D97706 !important; outline: none; box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.15); }
+.v78-page .kh-veh { background: #F1F5F9; }
+.v78-page .kh-veh button { color: #64748B; }
+.v78-page .kh-veh button.active { background: #D97706; color: #0F172A; box-shadow: 0 4px 10px rgba(217, 119, 6, 0.4); }
+.v78-page .kh-veh-only { background: #D97706; color: #0F172A; box-shadow: 0 4px 10px rgba(217, 119, 6, 0.4); }
+.v78-page .kh-order-card { background: #fff; border: 1px solid #E2E8F0; border-radius: 24px; color: #0F172A; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06); }
+.v78-page .kh-order-card .muted { color: #64748B; }
+.v78-page .kh-order-card .kh-ord-price { color: #D97706; }
+.v78-page .kh-ord-ic { background: #FEF3C7; color: #D97706; box-shadow: none; }
+.v78-page .kh-ord-ic.green { background: #DCFCE7; color: #16A34A; }
+.v78-page .kh-ord-ic.red { background: #FEE2E2; color: #DC2626; }
+.v78-page .kh-ord-ic.navy { background: #0F172A; color: #D97706; }
+.v78-page .kh-money-box { background: rgba(254, 243, 199, 0.6); border: 1px solid rgba(217, 119, 6, 0.5); color: #0F172A; border-radius: 16px; }
+.v78-page .kh-money-box b { color: #0F172A; }
+.v78-page .kh-money-box .kh-money-main { color: #0F172A; }
+.v78-page .kh-window-code { background: #FEF3C7; color: #0F172A; }
+.v78-page .kh-status { background: #FEF3C7; border-color: #FDE68A; color: #92400E; }
+.v78-page .kh-status.green { background: #F0FDF4; border-color: #86EFAC; color: #166534; }
+.v78-page .kh-status.red { background: #FEF2F2; border-color: #FCA5A5; color: #991B1B; }
+.v78-page .kh-items-toggle { color: #D97706; }
+.v78-page .kh-sec-head h3 { color: #0F172A; }
+.v78-page .kh-sec-head button { color: #D97706; }
+.v78-page .saved-bar { background: #fff; border: 1px solid #E2E8F0; color: #0F172A; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06); }
+.v78-page .profile-box { background: #fff; border: 1px solid #E2E8F0; color: #0F172A; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06); }
+.v78-page .profile-box .muted { color: #64748B; }
+.v78-page .ride-times { background: #F8F9FA; border: 1px solid #E2E8F0; }
+.v78-page .ride-times span { color: #475569; }
+.v78-page .request-card { background: #fff; border: 1px solid #E2E8F0; color: #0F172A; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06); }
+.v78-page .request-card::before { background: #D97706; box-shadow: none; }
+.v78-page .request-route .route-row { background: #F8F9FA; border: 1px solid #E2E8F0; }
+.v78-page .route-label { color: #64748B; }
+.v78-page .route-value { color: #0F172A; }
+.v78-page .request-fare { background: #fff; border: 1.5px solid #D97706; box-shadow: none; }
+.v78-page .request-fare .fare-label { color: #0F172A; }
+.v78-page .request-fare .fare-value { color: #D97706; text-shadow: none; }
+.v78-page .request-head .who .code { color: #64748B; }
+.v78-page .request-head .who .stars-line { color: #D97706; }
+.v78-page .order-badge { background: #FEF3C7; border: 1px solid rgba(217, 119, 6, 0.4); color: #0F172A; box-shadow: none; }
+.v78-page .warn { background: #FFFBEB; border: 1px solid #FDE68A; color: #92400E; }
+.v78-page .box { background: #F8F9FA; border: 1px solid #E2E8F0; color: #0F172A; }
+.v78-page .ride { background: #fff; border: 1px solid #E2E8F0; border-radius: 16px; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06); }
+
+/* --- 1. شاشة الترحيب واختيار الدور --- */
+.v78-welcome .auth-hero { background: #0F172A; }
+.v78-welcome .auth-hero::after { border-color: rgba(217, 119, 6, 0.14); }
+.v78-welcome .auth-hero-logo { border-color: #D97706; box-shadow: 0 0 0 8px rgba(217, 119, 6, 0.18), 0 22px 44px rgba(0, 0, 0, 0.45); }
+.v78-welcome .auth-hero-title { color: #D97706; }
+.v78-welcome .auth-svc-strip span { background: #1E293B; border-color: #334155; color: #E2E8F0; }
+.v78-welcome .auth-sheet { border-radius: 28px 28px 0 0; }
+.v78-welcome .role-tile { border-color: #E2E8F0; color: #0F172A; }
+.v78-welcome .role-tile .role-ic { background: #FEF3C7; color: #D97706; box-shadow: none; border: 1px solid rgba(217, 119, 6, 0.4); }
+.v78-welcome .role-tile.driver .role-ic { background: #0F172A; color: #D97706; box-shadow: none; border: 1px solid rgba(217, 119, 6, 0.4); }
+
+/* --- 2. شاشة تسجيل الدخول (الرقم + الكود) --- */
+.v78-auth { background: #F8F9FA; color: #0F172A; }
+.v78-auth .auth-back { border-color: #E2E8F0; color: #0F172A; box-shadow: none; }
+.v78-auth .auth-steps i.on { background: #D97706; box-shadow: 0 2px 6px rgba(217, 119, 6, 0.5); }
+.v78-auth .auth-steps b { color: #64748B; }
+.v78-auth .auth-mini-logo { border-color: #D97706; }
+.v78-auth .auth-title { color: #0F172A; }
+.v78-auth .auth-sub { color: #64748B; }
+.v78-auth .phone-prefix { background: #0F172A; color: #D97706; box-shadow: none; }
+.v78-auth .phone-field input.phone-input { border: 2px solid #E2E8F0; }
+.v78-auth .phone-field input.phone-input:focus { border-color: #D97706; outline: none; box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.15); }
+.v78-auth .auth-hint { background: #FEF3C7; border-color: rgba(217, 119, 6, 0.4); color: #78350F; }
+.v78-auth .otp-box { border-color: #E2E8F0; background: #fff; color: #0F172A; box-shadow: none; }
+.v78-auth .otp-box:focus { border-color: #D97706; box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.2); }
+.v78-auth .otp-box.filled { border-color: #D97706; background: #FEF3C7; }
+.v78-auth .auth-action .btn.big { background: #0F172A; color: #fff; box-shadow: 0 10px 24px rgba(15, 23, 42, 0.3); text-shadow: none; }
+
+/* --- الشريط العلوي للعميل + شريطا التنقل السفلي --- */
+.v78-topbar { background: #0F172A; border-bottom: 1px solid rgba(217, 119, 6, 0.3); box-shadow: 0 10px 24px rgba(15, 23, 42, 0.25); }
+.v78-topbar .kh-topbar-logo { border-color: #D97706; }
+.v78-topbar .kh-topbar-title span { color: #94A3B8; }
+.v78-topbar .kh-icon-btn { background: #1E293B; border: 1px solid #334155; color: #D97706; }
+.v78-topbar .kh-icon-btn.amber { background: #D97706; color: #0F172A; border-color: #D97706; }
+.v78-nav button.active { color: #D97706; }
+.v78-nav.dark { background: #0F172A; border-top: 1px solid #1E293B; }
+.v78-nav.dark button { color: #94A3B8; }
+.v78-nav.dark button.active { color: #D97706; }
+
+/* --- 3. الرئيسية (عميل) --- */
+.v78-home .kh-hero { background: #0F172A; color: #fff; border: 1px solid rgba(217, 119, 6, 0.4); border-radius: 24px; }
+.v78-home .kh-hero-tag { background: #FEF3C7; color: #0F172A; }
+.v78-home .kh-hero h2 { color: #fff; }
+.v78-home .kh-hero p { color: #CBD5E1; }
+.v78-home .kh-hero .btn.small { background: #D97706; color: #0F172A; box-shadow: none; text-shadow: none; }
+.v78-home .kh-svc-tile, .v78-home .kh-svc-tile.amber, .v78-home .kh-svc-tile.blue, .v78-home .kh-svc-tile.green, .v78-home .kh-svc-tile.purple { background: #fff; border-color: #E2E8F0; }
+.v78-home .kh-svc-tile .ic { background: #0F172A; color: #D97706; box-shadow: none; }
+.v78-home .kh-svc-tile b { color: #0F172A; }
+.v78-home .kh-svc-tile span { color: #64748B; }
+.v78-home .kh-addr-card { background: #fff; border: 1px solid #E2E8F0; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06); }
+.v78-home .kh-addr-card b { color: #D97706; }
+.v78-home .kh-addr-card.empty { background: #F8FAFC; }
+.v78-home .kh-sec-head h3 { color: #0F172A; }
+.v78-home .kh-sec-head button { color: #D97706; }
+
+/* --- 4. طلباتي + 5. تفاصيل الأوردر (كارت OrderCard المشترك) --- */
+.v78-orders .kh-order-card { border-radius: 24px; padding: 16px; }
+.v78-orders .kh-order-card-num { color: #0F172A; }
+.v78-orders .kh-order-card-rest { color: #0F172A; }
+.v78-orders .kh-items-toggle { color: #D97706; }
+.v78-orders .box { background: #F8F9FA; border: 1px solid #E2E8F0; border-radius: 16px; }
+
+/* --- 6. طلب مشوار (خريطة + شيت سفلي) --- */
+.v78-rides .kh-tab-map .map-hero-full { margin: 0 0 12px; border-radius: 24px; overflow: hidden; border: 1px solid #E2E8F0; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06); }
+.v78-rides .card.bottom-sheet { border-radius: 28px 28px 16px 16px; border: 1px solid #E2E8F0; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.12); }
+.v78-rides .card.bottom-sheet h2 { color: #0F172A; }
+.v78-rides .icon-chip { background: #0F172A; color: #D97706; box-shadow: none; }
+.v78-rides .kh-veh button.active { background: #D97706; color: #0F172A; box-shadow: 0 4px 10px rgba(217, 119, 6, 0.4); }
+.v78-rides .kh-loc-card { border-radius: 24px; border-color: #E2E8F0; }
+.v78-rides .kh-loc-ic.orange { background: #0F172A; color: #D97706; box-shadow: none; }
+.v78-rides .kh-loc-ic.green { background: #16A34A; color: #fff; box-shadow: none; }
+.v78-rides .kh-loc-swap { background: #D97706; border-color: #D97706; color: #0F172A; box-shadow: none; }
+.v78-rides .field-input { border: 1.5px solid #E2E8F0; border-radius: 12px; }
+.v78-rides .field-input:focus { border-color: #D97706; outline: none; }
+.v78-rides .fare-stepper { background: #F8F9FA; border: 1px solid #E2E8F0; border-radius: 16px; box-shadow: none; }
+.v78-rides .stepper-btn { border-color: #E2E8F0; background: #fff; color: #0F172A; box-shadow: none; }
+.v78-rides .fare-stepper .stepper-btn:last-child { background: #0F172A; color: #D97706; border-color: #0F172A; }
+.v78-rides .fare-number { border-color: #0F172A !important; color: #0F172A !important; background: #fff !important; box-shadow: none !important; }
+.v78-rides .kh-chip { border-color: rgba(217, 119, 6, 0.5); color: #92400E; background: #FEF3C7; }
+.v78-rides .btn.big { background: #0F172A; color: #D97706; box-shadow: 0 10px 24px rgba(15, 23, 42, 0.3); text-shadow: none; border-radius: 16px; }
+
+/* --- 7. طلب خاص (دليفري) — الأجرة 15 + 5/كم كما هي، بلا أزرار 20/25/30 --- */
+.v78-errand { border-top: 4px solid #D97706; }
+.v78-errand h2 { color: #0F172A; }
+.v78-errand .icon-chip { background: #0F172A; color: #D97706; box-shadow: none; }
+.v78-errand .kh-loc-card { border-radius: 24px; border-color: #E2E8F0; }
+.v78-errand .kh-loc-ic.orange { background: #0F172A; color: #D97706; box-shadow: none; }
+.v78-errand .kh-loc-ic.green { background: #16A34A; color: #fff; box-shadow: none; }
+.v78-errand textarea { background: #F8F9FA; border: 1px solid #E2E8F0; border-radius: 16px; }
+.v78-errand textarea:focus { border-color: #D97706; outline: none; box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.15); background: #fff; }
+.v78-errand .map-box { border-radius: 16px; }
+.v78-errand .btn.big { background: #0F172A; color: #D97706; box-shadow: 0 10px 24px rgba(15, 23, 42, 0.3); text-shadow: none; border-radius: 16px; }
+
+/* --- 8. قايمة الدعم + 9. شات الدعم --- */
+.v78-support .kh-support-card { border-radius: 24px; border-color: #E2E8F0; }
+.v78-support .kh-support-card-ic { background: #FEF3C7; border: 1px solid rgba(217, 119, 6, 0.4); color: #D97706; box-shadow: none; }
+.v78-support .chat-list { padding: 8px 0; }
+.v78-support .chat-msg.mine { background: #0F172A; color: #fff; box-shadow: none; }
+.v78-support .chat-msg.theirs { background: #fff; border: 1px solid #E2E8F0; color: #0F172A; }
+.v78-support .btn.amber { background: #D97706; color: #0F172A; box-shadow: none; text-shadow: none; }
+.v78-support .v78-order-chip { background: rgba(254, 243, 199, 0.6); border: 1px solid rgba(217, 119, 6, 0.4); border-radius: 16px; padding: 12px; color: #0F172A; font-weight: 700; }
+
+/* --- 10. الملف الشخصي (عميل) --- */
+.v78-profile .kh-hero { background: #0F172A; color: #fff; border: 1px solid rgba(217, 119, 6, 0.4); border-radius: 24px; }
+.v78-profile .kh-hero h2 { color: #fff; }
+.v78-profile .kh-hero p { color: #CBD5E1; }
+.v78-profile .kh-prof-id .avatar { border-color: #D97706; }
+.v78-profile .kh-prof-id h2 { color: #fff; }
+.v78-profile .kh-prof-id p { color: #CBD5E1; }
+.v78-profile .kh-prof-code { background: #1E293B; color: #D97706; border: 1px solid rgba(217, 119, 6, 0.4); }
+
+/* --- 11. خريطة الكابتن --- */
+.v78-driver .map-hero-full:not(.full-map) { margin: 0 0 12px; border-radius: 24px; overflow: hidden; border: 1px solid #E2E8F0; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06); }
+.v78-driver .kh-map-pill { border: 1px solid #E2E8F0; }
+.v78-driver .kh-map-fab { border: 1px solid #E2E8F0; }
+.v78-driver .kh-hotzone-tip { background: #0F172A; color: #FBBF24; border: 1px solid rgba(217, 119, 6, 0.3); border-radius: 24px; padding: 16px; margin: 12px 0; text-align: center; }
+.v78-driver .kh-hotzone-info { border-color: #FBBF24; background: transparent; color: #FBBF24; }
+.v78-driver .kh-searching { color: #D97706; }
+.v78-driver .kh-break-bar { background: #fff; border: 1px solid rgba(217, 119, 6, 0.5); border-radius: 16px; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06); }
+.v78-driver .kh-order-sheet { border-radius: 28px; border: 1px solid #E2E8F0; }
+.v78-driver .kh-order-sheet .kh-black-btn { background: #0F172A; color: #fff; }
+.v78-driver .kh-arrival-card { border-color: #D97706; }
+
+/* --- 12. لوحة عمل السواق --- */
+.v78-workboard .kh-drv-head .lbl { color: #D97706; }
+.v78-workboard .kh-drv-head b { color: #0F172A; }
+.v78-workboard .kh-drv-earn { background: #0F172A; border: 1px solid rgba(217, 119, 6, 0.4); }
+.v78-workboard .kh-drv-earn .lbl { color: #94A3B8; }
+.v78-workboard .kh-drv-earn .val { color: #D97706; }
+.v78-workboard .kh-drv-earn .val.green { color: #34D399; }
+.v78-workboard .request-card { border-radius: 24px; }
+.v78-workboard .request-fare .fare-value { color: #D97706; }
+.v78-workboard .kh-arrival-card { border-color: #D97706; }
+
+/* --- 13. رحلاتي + 14. توصيل مطاعم مُسلَّمة (داخل رحلاتي) --- */
+.v78-trips .kh-card-head { border-bottom: 4px solid #D97706; }
+.v78-trips .kh-pill { background: rgba(217, 119, 6, 0.15); color: #D97706; border-color: rgba(217, 119, 6, 0.4); }
+
+/* --- 15. محفظة الكابتن --- */
+.v78-wallet .wallet-hero { background: #059669; box-shadow: 0 10px 24px rgba(5, 150, 105, 0.35); }
+.v78-wallet .stat-card { border-radius: 16px; border-color: #E2E8F0; }
+.v78-wallet .kh-pill { background: rgba(217, 119, 6, 0.15); color: #D97706; border-color: rgba(217, 119, 6, 0.4); }
+
+/* --- 16. الملف الشخصي (كابتن) --- */
+.v78-captain-profile .kh-card-head { border-bottom: 4px solid #D97706; }
+.v78-captain-profile .kh-sec-head h3 { color: #0F172A; }
+
+/* ===== v78 — الموجة 2 (دفعات 3–6 Gemini): إدارة + متابعة + دعم + شيت حي + بريك ===== */
+
+/* --- مشترك: أزرار مسطّحة كحلي/دهبي بدل التدرج ثلاثي الأبعاد داخل الإدارة والمتابعة --- */
+.v78-admin .btn, .v78-monitor .btn { background: #0F172A; box-shadow: none; text-shadow: none; }
+.v78-admin .btn.soft, .v78-monitor .btn.soft { background: #fff; color: #0F172A; border: 1px solid #E2E8F0; box-shadow: none; text-shadow: none; }
+.v78-admin .btn.danger, .v78-monitor .btn.danger { background: #DC2626; box-shadow: none; text-shadow: none; }
+.v78-admin .btn.amber, .v78-monitor .btn.amber { background: #D97706; color: #0F172A; box-shadow: none; text-shadow: none; }
+.v78-admin .icon-chip, .v78-monitor .icon-chip { background: #0F172A; color: #D97706; box-shadow: none; }
+
+/* --- 17. لوحة الإدارة (AdminChrome + 5 شاشات: البيانات/الحسابات/المحلات/الدعم/المزيد) --- */
+.v78-admin .kh-drv-head { background: #0F172A; border-radius: 16px; padding: 14px 16px; margin-bottom: 12px; border: 1px solid rgba(217,119,6,0.4); }
+.v78-admin .kh-drv-head .lbl { color: #D97706; }
+.v78-admin .kh-drv-head b { color: #fff; }
+.v78-admin .kh-drv-head .kh-pill { background: #1E293B; color: #D97706; border-color: rgba(217,119,6,0.4); }
+.v78-admin .warn { background: #FEF2F2; border: 2px solid #FCA5A5; border-radius: 16px; color: #991B1B; }
+.v78-admin .warn .btn.small { display: block; width: 100%; margin-top: 10px; background: #0F172A; color: #fff; box-shadow: none; text-shadow: none; }
+.v78-admin .kh-admin-tabs button { background: #0F172A; color: #fff; }
+.v78-admin .kh-admin-tabs button.active { background: #D97706; color: #0F172A; }
+.v78-admin .kh-stat { background: #fff; border: 1px solid #E2E8F0; border-radius: 16px; box-shadow: 0 2px 10px rgba(15,23,42,0.06); }
+.v78-admin .kh-stat .lbl { color: #64748B; }
+.v78-admin .kh-stat .val { color: #0F172A; }
+.v78-admin .kh-stat .val.amber { color: #D97706; }
+.v78-admin .kh-stat .val.green { color: #16A34A; }
+.v78-admin .kh-stat .val.blue { color: #0F172A; }
+.v78-admin .kh-stat .val.red { color: #DC2626; }
+.v78-admin .kh-stat .val.purple { color: #D97706; }
+.v78-admin .ride { border-radius: 16px; }
+.v78-admin .kh-rest-thumb { border-radius: 12px; }
+
+/* --- 18. كونسول المتابعة (شاشة واحدة طويلة: عدّادات + خريطة حية + مستنية + مناديب + تنبيهات) --- */
+.v78-monitor .monitor-counters { background: #fff; border: 1px solid #E2E8F0; border-radius: 16px; padding: 12px 14px; box-shadow: 0 2px 10px rgba(15,23,42,0.06); color: #475569; }
+.v78-monitor .monitor-counters b { color: #D97706; }
+.v78-monitor .map-box { border-radius: 24px; overflow: hidden; border: 1px solid #E2E8F0; box-shadow: 0 2px 10px rgba(15,23,42,0.06); }
+.v78-monitor .v78-alert-crit { background: #FEF2F2; border: 1px solid #FCA5A5; }
+.v78-monitor .v78-alert-crit b { color: #991B1B; }
+.v78-monitor .v78-alert-warn { background: rgba(254,243,199,0.6); border: 1px solid rgba(217,119,6,0.5); }
+.v78-monitor .v78-alert-warn b { color: #0F172A; }
+.v78-monitor .v78-alert-crit .btn.small, .v78-monitor .v78-alert-warn .btn.small { background: #059669; color: #fff; box-shadow: none; text-shadow: none; }
+.v78-monitor .btn.small.kh-open-shift-btn { background: #059669; color: #fff; box-shadow: none; text-shadow: none; }
+.v78-monitor .kh-tl-step.active { background: #D97706; color: #0F172A; }
+.v78-monitor .kh-tl-step.done { background: #0F172A; color: #fff; }
+.v78-monitor .chat .msg { background: #fff; border: 1px solid #E2E8F0; color: #0F172A; border-radius: 16px; padding: 10px 14px; margin: 6px 0; }
+.v78-monitor .chat .msg.mine { background: #0F172A; color: #fff; border-color: #0F172A; }
+.v78-monitor .chat .msg b { display: block; font-size: 12px; margin-bottom: 2px; }
+
+/* --- 19+20. كونسول الدعم (موظف دعم) + تبويب الدعم في الإدارة — نفس المكوّن، هوية كحلية داكنة --- */
+.v78-support-console { border-radius: 24px; border: 1px solid rgba(217,119,6,0.4); }
+.v78-support-console .kh-card-head { border-bottom: 4px solid #D97706; }
+.v78-support-console .kh-card-head .kh-pill { background: #450A0A; color: #FCA5A5; border: 1px solid rgba(239,68,68,0.5); }
+.v78-support-console .row .kh-pill { background: #1E293B; color: #D97706; border-color: rgba(217,119,6,0.4); }
+.v78-support-console .kh-admin-tabs button { background: #1E293B; color: #E2E8F0; }
+.v78-support-console .kh-admin-tabs button.active { background: #D97706; color: #0F172A; }
+.v78-support-console .kh-chip { background: #fff; color: #0F172A; border-color: #E2E8F0; }
+.v78-support-console .kh-chip.active { background: #D97706; color: #0F172A; border-color: #D97706; }
+.v78-support-console input { background: #1E293B !important; border-color: #334155 !important; color: #fff !important; }
+.v78-support-console input::placeholder { color: #94A3B8; }
+.v78-support-console input:focus { border-color: #D97706 !important; outline: none; box-shadow: 0 0 0 3px rgba(217,119,6,0.2); }
+.v78-support-console .ride { background: #1E293B; border: 1px solid #334155; color: #fff; border-radius: 24px; }
+.v78-support-console .ride.chat-unread { background: #1E293B; border-color: rgba(217,119,6,0.6); }
+.v78-support-console .ride .muted { color: #94A3B8; }
+.v78-support-console .box { background: #1E293B; border: 1px solid #334155; color: #fff; border-radius: 24px; }
+.v78-support-console .box .muted { color: #94A3B8; }
+.v78-support-console .chat-msg.mine { background: #D97706; color: #0F172A; box-shadow: none; }
+.v78-support-console .chat-msg.theirs { background: #1E293B; border: 1px solid #334155; color: #fff; }
+.v78-support-console .btn { background: #1E293B; color: #fff; box-shadow: none; text-shadow: none; border: 1px solid #334155; }
+.v78-support-console .btn.small { background: #1E293B; color: #fff; box-shadow: none; text-shadow: none; border: 1px solid #334155; }
+.v78-support-console .btn.small.soft { background: #fff; color: #DC2626; border-color: #E2E8F0; box-shadow: none; text-shadow: none; }
+.v78-support-console .btn.amber { background: #D97706; color: #0F172A; box-shadow: none; text-shadow: none; border-color: #D97706; }
+.v78-support-console .kh-order-card { background: #0F172A; border: 1px solid #334155; color: #fff; border-radius: 24px; }
+.v78-support-console .kh-order-card .muted { color: #94A3B8; }
+.v78-support-console .kh-order-card .kh-money-box { background: rgba(254,243,199,0.1); border-color: rgba(217,119,6,0.5); color: #fff; }
+.v78-support-console .kh-order-card .kh-money-box b { color: #fff; }
+.v78-support-console .kh-order-card .kh-money-box .muted { color: #CBD5E1; }
+.v78-support-console .kh-tl-step { background: #1E293B; color: #94A3B8; }
+.v78-support-console .kh-tl-step.active { background: #D97706; color: #0F172A; }
+.v78-support-console .kh-tl-step.done { background: #fff; color: #0F172A; }
+
+/* --- 21. شيت الأوردر الحي للكابتن (شكل Gemini — الفلوس المرحلية + إخفاء العميل + بوابة 200م) --- */
+.v78-driver .kh-order-sheet.v78-live-sheet { border-radius: 28px; border-top: 2px solid #D97706; }
+.v78-driver .kh-order-sheet.v78-live-sheet .kh-order-head { background: #0F172A; color: #fff; border-radius: 16px; padding: 12px 14px; margin: 0 0 10px; }
+.v78-driver .kh-order-sheet.v78-live-sheet .kh-order-head .muted { color: #CBD5E1; }
+.v78-driver .kh-order-sheet.v78-live-sheet .kh-black-btn { color: #FBBF24; }
+.v78-driver .kh-order-sheet.v78-live-sheet .kh-black-btn.kh-deliver-btn { background: #059669; color: #fff; }
+.v78-driver .kh-order-sheet.v78-live-sheet .kh-black-btn.kh-deliver-btn:disabled { background: #E2E8F0; color: #64748B; opacity: 1; }
+.v78-driver .kh-order-sheet.v78-live-sheet .kh-money-box div + div { border-top: 1px solid rgba(217,119,6,0.25); padding-top: 6px; margin-top: 6px; }
+.v78-driver .kh-order-sheet.v78-live-sheet .kh-breakdown-btn { background: #FEF2F2; color: #B91C1C; border: 1px solid #FCA5A5; box-shadow: none; text-shadow: none; }
+
+/* --- 22. زرار البريك ☕ (الحالات التلاتة من Gemini: مقفول / متاح / نشط) --- */
+.v78-driver .kh-break-bar .btn.small { background: #0F172A; color: #FBBF24; box-shadow: none; text-shadow: none; border: 1px solid #0F172A; }
+.v78-driver .kh-break-bar .btn.small:disabled { background: #E2E8F0; color: #94A3B8; border-color: #E2E8F0; opacity: 1; }
+.v78-driver .kh-break-bar.on-break { background: #0F172A; color: #fff; border: 2px solid #D97706; }
+.v78-driver .kh-break-bar.on-break .muted { color: #CBD5E1; }
+.v78-driver .kh-break-bar.on-break .btn.small { background: #D97706; color: #0F172A; border-color: #D97706; }
+
+/* --- نافذة اختيار الملاحة «اتجه للموقع» (خريطة التطبيق / خريطة خارجية) --- */
+.v78-nav-chooser .kh-sheet { border-radius: 24px 24px 0 0; border: 1px solid #E2E8F0; }
+.v78-nav-chooser .kh-sheet-head { background: #0F172A; }
+.v78-nav-chooser .kh-sheet-head h3 { color: #D97706; }
+.v78-nav-chooser button.kh-nav-choice, .v78-nav-chooser a.kh-nav-choice { display: flex; align-items: center; gap: 10px; width: 100%; padding: 14px; border-radius: 14px; border: 2px solid #0F172A; background: #fff; color: #0F172A; font-size: 16px; font-weight: 800; font-family: inherit; cursor: pointer; text-align: start; text-decoration: none; }
+.v78-nav-chooser a.kh-nav-choice { background: #FEF3C7; border-color: rgba(217,119,6,0.5); }
+.v78-nav-chooser .kh-nav-choice .info small { display: block; font-size: 12px; font-weight: 600; color: #64748B; }
+
+/* ===== v78 — إصلاحات تدقيق بصري (2026-12-09): شكل فقط، بدون تغيير منطق ===== */
+/* 1) زر «ابعت كود التحقق» — نص دهبي على كحلي زي أزرار Gemini الرئيسية (كان أبيض باهت في حالة التعطيل) */
+.v78-auth .auth-action .btn.big { color: #D97706; }
+.v78-auth .auth-action .btn.big:disabled { opacity: .8; }
+/* 2) الرئيسية — شريط العنوان المحفوظ طلع من رأس القسم (كان بيضغط العنوان والزرار) + منع لف «عرض الكل» */
+.v78-home .kh-sec-head button { white-space: nowrap; flex-shrink: 0; }
+.v78-home .kh-sec-head h3 { min-width: 0; }
+/* 3) قائمة الدعم — جسم البطاقة يملا عرضها (كان مضغوط في الثلث الأيمن على الشاشات الواسعة) */
+.v78-support .kh-support-card-body { flex: 1; }
+/* 4) مدخلات الملفات — كلاس احتياطي مخفي بصرياً (الستايل الإنلاين الأصلي يبقى زي ما هو — ممنوع display:none) */
+.v78-photo-picker { position: relative; }
+.v78-file-input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; pointer-events: none; }
+/* 5) «حدّد على الخريطة» في المشاوير والطلب الخاص — دهبي فاتح زي تصميم Gemini (كان أخضر من .btn.active) — الكلاس map-pick على زراري الركوب/الوجهة في الحالتين النشطة وغير النشطة (الإصلاح السابق غطّى .active بس فالزرار التاني فضل كحلي) */
+.v78-rides .btn.small.map-pick, .v78-errand .btn.small.map-pick { background: #FEF3C7; color: #0F172A; border: 1px solid rgba(217,119,6,.4); box-shadow: none; text-shadow: none; }
+/* 6) نقطة تنبيه الدعم — شارة حمرا فوق الأيقونة (كانت إيموجي 🔴 تحت النص) */
+.v78-dot-badge { position: absolute; top: -4px; inset-inline-end: -4px; width: 11px; height: 11px; border-radius: 50%; background: #DC2626; border: 2px solid #0F172A; pointer-events: none; }
+.v78-ic-wrap { position: relative; display: inline-flex; }
+/* 7) الإدارة — كروت بيضا قابلة للقراءة على الخلفية الداكنة (زي تصميم Gemini الفاتح للأدمن) */
+.v78-admin .ride, .v78-admin .box { background: #fff; color: #0F172A; border-color: #E2E8F0; }
+.v78-admin .ride .muted, .v78-admin .box .muted { color: #64748B; }
+/* الفقرات التمهيدية في الإدارة على الخلفية الفاتحة (#F8F9FA) — كانت #CBD5E1 ثم #64748B ولسه التدقيق شايفها باهتة؛ #334155 داكن صريح. مفيش نص muted في الإدارة على خلفية داكنة برّه الكروت (الهيدر الكحلي مفيهوش muted، وكونسول الدعم ليه استثناء تحته، وداخل .ride/.box ليهم #64748B بأولوية أعلى) */
+.v78-admin .muted { color: #334155; }
+/* الفقرات العادية بلا كلاس في أقسام الإدارة (زي «مفيش طلبات تحويل دلوقتي.») — لون داكن صريح بدل الاعتماد على الوراثة */
+.v78-admin > p { color: #334155; }
+/* استثناء: كروت وحدة الدعم المتداخلة تفضل داكنة زي تصميمها */
+.v78-admin .v78-support-console .ride, .v78-admin .v78-support-console .box { background: #1E293B; color: #E2E8F0; border-color: #334155; }
+.v78-admin .v78-support-console .ride .muted, .v78-admin .v78-support-console .box .muted, .v78-admin .v78-support-console .muted { color: #94A3B8; }
+/* 9) تنقّل الكابتن السفلي — منع لف التسميات («الطلبات» و«متاح أولًا») */
+.v78-nav button span { white-space: nowrap; }

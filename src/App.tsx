@@ -535,12 +535,15 @@ function PhotoPicker({ onPick, label, onFail }: { onPick: (file: File) => void; 
     }
   }
   return (
-    <div>
+    <div className="v78-photo-picker">
       <button className="btn small" onClick={pick}>📷 {label}</button>
       <input
         ref={inputRef}
+        className="v78-file-input"
         type="file"
         accept="image/*"
+        aria-hidden="true"
+        tabIndex={-1}
         // (v67) لازم الحقل يفضل مرسوم عشان كروم يقبل الـ .click() البرمجي —
         // `display: 'none'` كان بيخلي كروم يتجاهل الفتح بصمت، فالزرار كان
         // يبدو ميتاً حتى بعد إصلاح v65. النمط ده بيخفيه تماماً عن العين
@@ -5890,7 +5893,7 @@ export default function App() {
       const bd = o.breakdown
       const distToBroken = bd.lat != null && bd.lng != null && driverPos ? distanceKm(driverPos, { lat: bd.lat, lng: bd.lng }) : null
       return (
-        <div key={o.id} className="kh-order-sheet" style={{ border: '2px solid #dc2626' }}>
+        <div key={o.id} className="kh-order-sheet v78-live-sheet" style={{ border: '2px solid #dc2626' }}>
           <div className="sheet-handle" />
           <div className="kh-order-head">
             <div>
@@ -5949,7 +5952,7 @@ export default function App() {
     // على زرار 💬 (مفيش شات في مرحلة «جاهز للاستلام» لسه — الطلب مش مسند ليّا)
     const chatUnread = stage !== 'claimable' ? orderChatUnread(orderChatThreadId('restaurant', o.id), 'driver') : 0
     return (
-      <div key={o.id} className="kh-order-sheet">
+      <div key={o.id} className="kh-order-sheet v78-live-sheet">
         <div className="sheet-handle" />
         <div className="kh-order-head">
           <div>
@@ -6011,7 +6014,7 @@ export default function App() {
         {driverOrderMoneyBox(o, stage === 'claimable' ? 'full' : stage)}
         <div className="muted">الدفع: كاش عند الاستلام 💵</div>
         {stage === 'assigned' && o.status === 'ready' && (
-          <button className="kh-black-btn" disabled={pickupBusyId === o.id} onClick={() => void confirmPickupOrder(o)}>{pickupBusyId === o.id ? 'بيتأكد…' : 'تأكيد الاستلام'}</button>
+          <button className="kh-black-btn kh-pickup-btn" disabled={pickupBusyId === o.id} onClick={() => void confirmPickupOrder(o)}>{pickupBusyId === o.id ? 'بيتأكد…' : 'تأكيد الاستلام'}</button>
         )}
         {stage === 'pickedUp' && (
           <>
@@ -6025,7 +6028,7 @@ export default function App() {
                 (askConfirm — أبداً confirm() الأصلية)، والتأكيد بس هو
                 اللي يكمّل الكتابة. بوابة الـ 200 متر زي ما هي
                 (الزرار مقفول أصلاً لو بعيد). */}
-            <button className="kh-black-btn" disabled={deliveredBlocked || deliveredBusyId === o.id} onClick={() => void (async () => { if (deliveredBusyId) return; const ok = await askConfirm({ title: 'سلّمت الطلب؟', message: `متأكد إنك سلّمت طلب #${orderDisplayNo(o)} للعميل واستلمت الكاش؟`, confirmLabel: 'أيوه، سلّمته ✅' }); if (!ok) return; await deliverRestaurantOrder(o) })()}>{deliveredBusyId === o.id ? 'بيتسلّم…' : 'تم التوصيل ✅ — استلمت الكاش'}</button>
+            <button className="kh-black-btn kh-deliver-btn" disabled={deliveredBlocked || deliveredBusyId === o.id} onClick={() => void (async () => { if (deliveredBusyId) return; const ok = await askConfirm({ title: 'سلّمت الطلب؟', message: `متأكد إنك سلّمت طلب #${orderDisplayNo(o)} للعميل واستلمت الكاش؟`, confirmLabel: 'أيوه، سلّمته ✅' }); if (!ok) return; await deliverRestaurantOrder(o) })()}>{deliveredBusyId === o.id ? 'بيتسلّم…' : 'تم التوصيل ✅ — استلمت الكاش'}</button>
             {deliveredBlocked && custPos && driverPos && (
               <p className="warn">📍 لازم توصل لمكان العميل الأول — على بعد {distToCustomerM < 1000 ? `${Math.round(distToCustomerM)} متر` : `${distanceKm(driverPos, custPos)} كم`} منك</p>
             )}
@@ -6039,7 +6042,7 @@ export default function App() {
           o.breakdown ? (
             <p className="notice" style={{ marginTop: 10 }}>🛠️ بلاغ العطل اتبعت ✅ — الأدمن والمشرف شايفين مكانك، استنى التحويل.</p>
           ) : (
-            <button type="button" className="btn soft" style={{ width: '100%', marginTop: 10 }} onClick={() => void reportBreakdown(o)}>🛠️ عطلت بالمكنة</button>
+            <button type="button" className="btn soft kh-breakdown-btn" style={{ width: '100%', marginTop: 10 }} onClick={() => void reportBreakdown(o)}>🛠️ عطلت بالمكنة</button>
           )
         )}
         {stage === 'claimable' && (
@@ -6177,7 +6180,7 @@ export default function App() {
     const expanded = expandedItemsOrderId === o.id
     const toggleItems = () => setExpandedItemsOrderId(expanded ? null : o.id)
     return (
-      <div key={o.id} className="kh-order-sheet kh-return-pinned">
+      <div key={o.id} className="kh-order-sheet kh-return-pinned v78-live-sheet">
         <div className="sheet-handle" />
         <div className="kh-order-head">
           <div>
@@ -6219,7 +6222,7 @@ export default function App() {
   // وزرار التنبيه ووضع الشغل وإحصائيات اليوم وقوايم الطلبات الواردة
   // و«آخر رحلة») بقى هنا. نفس الأزرار ونفس الأفعال، من غير أي تغيير.
   const driverDashboardSection = (
-    <>
+    <div className="v78-workboard">
       <div className="kh-drv-head">
         <div>
           <span className="lbl">لوحة عمل السائقين {effectiveDriver.vehicleType === 'motorcycle' ? '🏍️' : '🛺'}</span>
@@ -6364,7 +6367,7 @@ export default function App() {
           مبيظهرش سطرها للسواق (للراكب بس)، والملف الشخصي تبويب منفصل
           عن لوحة الإدارة والكونسول فمش هتسرّب تحتهم أبداً. */}
       <p>آخر رحلة: {lastRide ? `${lastRide.orderNo} — ${rideStatusLabel(lastRide.status)}` : 'لسه مفيش رحلات'}</p>
-    </>
+    </div>
   )
 
   // (v46) كارت تنبيه الوصول الجديد على الرئيسية — بيعرض الأحدث في
@@ -6443,7 +6446,7 @@ export default function App() {
   const myBreakElapsedSec = isDriverOnBreak(state.driver) ? Math.max(0, Math.floor((nowTick - (state.driver.breakStartedAt ?? nowTick)) / 1000)) : 0
 
   const driverView = (
-    <div className="card kh-dark">
+    <div className="card kh-dark v78-page v78-driver">
       {/* (v21) الصفحة الرئيسية للكابتن بقت خريطة أولاً — موقعه الحي، ولو
           فيه طلب مطعم شغال معاه بتظهر علامة المطعم (برتقالي بغطا طبق)
           وعنوان العميل (شخص أزرق) على نفس الخريطة. */}
@@ -6579,7 +6582,7 @@ export default function App() {
           المشاوير مالوش بريك — بيقفل براحته زي دلوقتي). تحت الخريطة
           وقبل شيتات الأوردرات. مخفي في وضع الخريطة الكاملة زي الشيتات. */}
       {isCourier && state.driver.online && myShiftActiveNow && !fullMapMode && (
-        <div className="kh-break-bar">
+        <div className={isDriverOnBreak(state.driver) ? 'kh-break-bar on-break' : 'kh-break-bar'}>
           {isDriverOnBreak(state.driver) ? (
             <>
               <span>☕ إنت في بريك — بقالك <b>{Math.floor(myBreakElapsedSec / 60)}:{String(myBreakElapsedSec % 60).padStart(2, '0')}</b>{myBreakRemaining != null ? <> • متبقي في الشفت: <b>{myBreakRemaining}</b> دقيقة</> : null}</span>
@@ -6641,7 +6644,7 @@ export default function App() {
 
   // رحلات الكابتن: الحالية + السابقة (مكتملة أو ملغاة) (v10: شريط كحلي + كروت طلبات موحّدة)
   const driverTripsView = (
-    <div className="card kh-dark">
+    <div className="card kh-dark v78-page v78-trips">
       <div className="kh-card-head">
         <div>
           <span className="lbl">رحلتك الحالية واللي خلصت</span>
@@ -6822,7 +6825,7 @@ export default function App() {
 
   // الملف الشخصي للكابتن: بياناته وبطاقته وصورته (v10: لوحة داكنة + شريط كحلي + مختار مركبة زي الرئيسية)
   const driverProfileView = (
-    <div className="card kh-dark">
+    <div className="card kh-dark v78-page v78-captain-profile">
       <div className="kh-card-head">
         <div>
           <span className="lbl">بياناتك وبطاقتك وصورتك</span>
@@ -8597,7 +8600,7 @@ export default function App() {
 
   // طلبات العميل: كل طلباته بحالتها وأوقاتها (v10: كروت طلبات موحّدة زي كروت المطاعم في الرئيسية)
   const passengerTripsView = (
-    <div className="card">
+    <div className="card v78-page v78-orders">
       <div className="kh-card-head">
         <div>
           <span className="lbl">مشاويرك وطلبات أكلك في مكان واحد</span>
@@ -8679,7 +8682,7 @@ export default function App() {
 
   // الشريط العلوي الداكن للعميل (v6) — شعار + اسم + موقع + أزرار (سلة/دعم/ملف)
   const passengerHeader = (
-    <header className="kh-topbar">
+    <header className="kh-topbar v78-topbar">
       <div className="kh-topbar-row">
         <img src={logoUrl} alt="اطلبنا" className="kh-topbar-logo" />
         <div className="kh-topbar-title">
@@ -8688,7 +8691,7 @@ export default function App() {
         </div>
         <div className="kh-topbar-actions">
           {myRestaurants.length > 0 && <button type="button" className="kh-icon-btn" onClick={() => setRole('restaurant')} aria-label="مطعمي">🍽️</button>}
-          <button type="button" className="kh-icon-btn" onClick={() => setRole('support')} aria-label="الدعم">💬{hasSupportReply ? ' 🔴' : ''}</button>
+          <button type="button" className="kh-icon-btn" onClick={() => setRole('support')} aria-label="الدعم">💬{hasSupportReply ? <span className="v78-dot-badge" aria-hidden="true" /> : null}</button>
           <button type="button" className="kh-icon-btn" onClick={() => setRole('profile')} aria-label="الملف الشخصي">👤</button>
           <button type="button" className="kh-icon-btn amber" onClick={() => setCartOpen(true)} aria-label="السلة">🧺{cartCount > 0 && <span className="kh-cart-badge">{cartCount}</span>}</button>
         </div>
@@ -8701,7 +8704,7 @@ export default function App() {
   // بدل صف التبويبات المنسوخ من ind toktok — الأيقونات في الشريط العلوي
   // هي اللي بتودي للدعم والملف الشخصي، زي الرئيسية.
   const passengerBottomNav = (
-    <nav className="kh-bottomnav">
+    <nav className="kh-bottomnav v78-nav">
       <button type="button" className={role === 'passenger' && custTab === 'home' ? 'active' : ''} onClick={() => { setRole('passenger'); setCustTab('home') }}><span className="kh-nav-ic">🏠</span><span>الرئيسية</span></button>
       <button type="button" className={role === 'passenger' && custTab === 'rides' ? 'active' : ''} onClick={() => { setRole('passenger'); if (serviceKind === 'delivery' || serviceKind === 'restaurant') setServiceKind('ride_tuktuk'); setCustTab('rides') }}><span className="kh-nav-ic">🏍️</span><span>مشوار</span></button>
       <button type="button" className={role === 'passenger' && custTab === 'food' ? 'active' : ''} onClick={() => { setRole('passenger'); setCustTab('food') }}><span className="kh-nav-ic">🍔</span><span>مطاعم</span></button>
@@ -8712,11 +8715,11 @@ export default function App() {
 
   // (v10) شريط التنقل السفلي للسواق — نفس لغة الرئيسية بس على الغامق
   const driverBottomNav = (
-    <nav className="kh-bottomnav dark">
+    <nav className="kh-bottomnav dark v78-nav">
       <button type="button" className={role === 'driver' ? 'active' : ''} onClick={() => setRole('driver')}><span className="kh-nav-ic">{effectiveDriver.vehicleType === 'motorcycle' ? '🏍️' : '🛺'}</span><span>الطلبات</span>{!state.driver.online && <span style={{ fontSize: 9, color: '#f59e0b' }}>متاح أولًا</span>}</button>
       <button type="button" className={role === 'trips' ? 'active' : ''} onClick={() => setRole('trips')}><span className="kh-nav-ic">🕐</span><span>رحلاتي</span></button>
       <button type="button" className={role === 'wallet' ? 'active' : ''} onClick={() => setRole('wallet')}><span className="kh-nav-ic">💰</span><span>المحفظة</span></button>
-      <button type="button" className={role === 'support' ? 'active' : ''} onClick={() => setRole('support')}><span className="kh-nav-ic">💬</span><span>الدعم{hasSupportReply ? ' 🔴' : ''}</span></button>
+      <button type="button" className={role === 'support' ? 'active' : ''} onClick={() => setRole('support')}><span className="kh-nav-ic v78-ic-wrap">💬{hasSupportReply ? <span className="v78-dot-badge" aria-hidden="true" /> : null}</span><span>الدعم</span></button>
       <button type="button" className={role === 'profile' ? 'active' : ''} onClick={() => setRole('profile')}><span className="kh-nav-ic">👤</span><span>الملف الشخصي</span></button>
     </nav>
   )
@@ -8829,7 +8832,7 @@ export default function App() {
         <>
           {passengerHeader}
           {custTab === 'home' && (
-            <>
+            <div className="v78-home">
               <div className="kh-hero">
                 <span className="kh-hero-tag">خدمة سريعة في أي مكان ⚡</span>
                 <h2>عايز مشوار توكتوك أو موتوسيكل؟</h2>
@@ -8850,18 +8853,18 @@ export default function App() {
                   <span className="ic">📦</span><b>دليفري خاص</b><span>شراء من أي صيدلية أو محل</span>
                 </button>
               </div>
+              {savedAddressBar()}
               <div className="kh-sec-head">
-                {savedAddressBar()}
                 <h3>مطاعم ومحلات متاحة قريب منك</h3>
                 <button type="button" onClick={() => setCustTab('food')}>عرض الكل ←</button>
               </div>
               {approvedRestaurants.length === 0 && <p className="muted">لسه مفيش مطاعم متعاقد معاها — الأدمن بيضيف المطاعم من لوحة الإدارة.</p>}
               {approvedRestaurants.length > 0 && nearbyRestaurants.length === 0 && (passengerSynced ? <p className="muted">مفيش مطاعم قريبة من مكانك دلوقتي.</p> : <p className="muted">جارٍ تحميل عنوانك والمطاعم القريبة…</p>)}
               {nearbyRestaurants.slice(0, 3).map((r) => restaurantRow(r))}
-            </>
+            </div>
           )}
           {custTab === 'rides' && (
-            <>
+            <div className="v78-rides">
           <div className="kh-tab-map">
           <div className="map-hero-full">
             <MapView
@@ -8901,7 +8904,7 @@ export default function App() {
                 </div>
                 <div className="row">
                   <button className="btn small" onClick={() => useMyLocation('pickup')}><IconPin /> موقعي الحالي</button>
-                  <button className={pickMode === 'pickup' ? 'btn small active' : 'btn small'} onClick={() => setPickMode('pickup')}>حدّد على الخريطة</button>
+                  <button className={pickMode === 'pickup' ? 'btn small active map-pick' : 'btn small map-pick'} onClick={() => setPickMode('pickup')}>حدّد على الخريطة</button>
                 </div>
               </div>
             </div>
@@ -8919,7 +8922,7 @@ export default function App() {
                 </div>
                 <div className="row">
                   <button className="btn small" onClick={() => useMyLocation('destination')}><IconPin /> موقعي الحالي</button>
-                  <button className={pickMode === 'destination' ? 'btn small active' : 'btn small'} onClick={() => setPickMode('destination')}>حدّد على الخريطة</button>
+                  <button className={pickMode === 'destination' ? 'btn small active map-pick' : 'btn small map-pick'} onClick={() => setPickMode('destination')}>حدّد على الخريطة</button>
                   {state.passenger?.savedAddress && !destination && (
                     <button type="button" className="btn small soft" onClick={applySavedAddress}>🏠 عنواني المحفوظ</button>
                   )}
@@ -8960,11 +8963,11 @@ export default function App() {
           )}
           <button className="btn big" onClick={requestRide} disabled={requestBusy}>{requestBusy ? 'بيحدد الأماكن…' : <><IconPin /> {serviceKind === 'ride_motorcycle' ? 'اطلب موتوسيكل' : 'اطلب توكتوك'} — {money(fare)}</>}</button>
           </div>
-            </>
+            </div>
           )}
           {custTab === 'food' && restaurantList}
           {custTab === 'errand' && (
-            <div className="card kh-errand">
+            <div className="card kh-errand v78-errand">
               <h2><span className="icon-chip">📦</span>طلب خاص (دليفري من أي مكان)</h2>
               <p className="muted">عايز حاجة من صيدلية معينة؟ سوبرماركت، مكتبة، أو محل؟ اكتبها هنا وسائق الموتوسيكل هيجيبها لحد عندك!</p>
               {/* (v26) كروت «منين/التوصيل فين» زي تبويب المشوار */}
@@ -8981,7 +8984,7 @@ export default function App() {
                   </div>
                   <div className="row">
                     <button className="btn small" onClick={() => useMyLocation('pickup')}><IconPin /> موقعي الحالي</button>
-                    <button className={pickMode === 'pickup' ? 'btn small active' : 'btn small'} onClick={() => setPickMode('pickup')}>حدّد على الخريطة</button>
+                    <button className={pickMode === 'pickup' ? 'btn small active map-pick' : 'btn small map-pick'} onClick={() => setPickMode('pickup')}>حدّد على الخريطة</button>
                   </div>
                 </div>
               </div>
@@ -8998,7 +9001,7 @@ export default function App() {
                   </div>
                   <div className="row">
                     <button className="btn small" onClick={() => useMyLocation('destination')}><IconPin /> موقعي الحالي</button>
-                    <button className={pickMode === 'destination' ? 'btn small active' : 'btn small'} onClick={() => setPickMode('destination')}>حدّد على الخريطة</button>
+                    <button className={pickMode === 'destination' ? 'btn small active map-pick' : 'btn small map-pick'} onClick={() => setPickMode('destination')}>حدّد على الخريطة</button>
                     {state.passenger?.savedAddress && !destination && (
                       <button type="button" className="btn small soft" onClick={applySavedAddress}>🏠 عنواني المحفوظ</button>
                     )}
@@ -9043,7 +9046,7 @@ export default function App() {
 
   // الملف الشخصي للعميل: بياناته وصورته وكوده وتقييمه (v10: بطل كهرماني زي الرئيسية + أقسام)
   const passengerProfileView = (
-    <div className="card">
+    <div className="card v78-page v78-profile">
       <div className="kh-card-head">
         <div>
           <span className="lbl">حسابك في اطلبنا</span>
@@ -9138,7 +9141,7 @@ export default function App() {
   // — بتظهر بس في إحصائيات الأدمن (عمولة المطاعم 10% على الأكل).
 
   const walletView = (
-    <div className="card">
+    <div className="card v78-page v78-wallet">
       <div className="kh-card-head">
         <div>
           <span className="lbl">{isCourier ? 'مرتبك والمستحق عليك في مكان واحد' : 'مكسبك وعمولتك في مكان واحد'}</span>
@@ -10095,7 +10098,7 @@ export default function App() {
   }, [supportMenu.view, myActiveThreadHasReply, mySupportPhone, myActiveSupportThreadId])
 
   const supportChatView = (
-    <div className={appRole === 'driver' ? 'card kh-dark' : 'card'}>
+    <div className={appRole === 'driver' ? 'card kh-dark v78-page v78-support' : 'card v78-page v78-support'}>
       <div className="kh-card-head">
         <div>
           <span className="lbl">فريق اطلبنا معاك في أي وقت</span>
@@ -10107,7 +10110,7 @@ export default function App() {
       {/* (v64) الخيط المفتوح: خيط الطلب أو الشات العام — عشان العميل
           يعرف رسايله رايحة لأنهو طلب. */}
       {supportChatOrder ? (
-        <p className="muted">📦 {supportChatOrder.label} — {supportChatOrder.sub}</p>
+        <p className="muted v78-order-chip">📦 {supportChatOrder.label} — {supportChatOrder.sub}</p>
       ) : (
         <p className="muted">💬 محادثة عامة — مشكلة شخصية</p>
       )}
@@ -10204,7 +10207,7 @@ export default function App() {
   // مشكلة شخصية، وبعدين خيارات المشكلة حسب مرحلة الطلب. كارت «كلم الدعم»
   // (الشات الحي) بيظهر بس لما يكون معاك طلب حالي — غير كده سطر باهت.
   const supportView = supportMenu.view === 'chat' ? supportChatView : (
-    <div className={appRole === 'driver' ? 'card kh-dark' : 'card'}>
+    <div className={appRole === 'driver' ? 'card kh-dark v78-page v78-support' : 'card v78-page v78-support'}>
       <div className="kh-card-head">
         <div>
           <span className="lbl">فريق اطلبنا معاك في أي وقت</span>
@@ -10669,7 +10672,7 @@ export default function App() {
   }
 
   const supportConsoleView = (
-    <div className="card kh-dark">
+    <div className="card kh-dark v78-support-console">
       <div className="kh-card-head">
         <div>
           {/* (v38) المسافة قبل الرقم مضمونة — قبل كده العنوان كان
@@ -11108,9 +11111,9 @@ export default function App() {
     const transferOrder = state.restaurantOrders.find((o) => o.id === monitorTransferOrderId) ?? null
     const chatDriver = monitorChatPhone ? state.drivers.find((d) => d.phone === monitorChatPhone) ?? null : null
     return (
-      <div>
+      <div className="v78-monitor">
         <h3><span className="icon-chip sm">👁️</span>المتابعة — المناديب دلوقتي</h3>
-        <p className="muted">
+        <p className="muted monitor-counters">
           🟢 شغال بأوردر • 🟡 فاضي • 🔴 متأخر • ⚪ أوفلاين • 📵 مختفي • ☕ في بريك — أوردرات مستنية: <b>{waitingOrders.length}</b> • فاضيين: <b>{idleCouriers.length}</b> • تنبيهات مفتوحة: <b>{unresolvedAlerts.length}</b>
         </p>
         <MapView height={300} pickup={null} destination={null} driver={null} pickMode="view" onPick={() => {}} driverMarkers={markers} />
@@ -11192,7 +11195,7 @@ export default function App() {
                 {/* (v69) فتح/قفل الشفت للمناديب بس — المندوب نفسه مبيقدرش
                     يقفلها؛ الأدمن/المشرف بيفتحها أو يقفلها من هنا. */}
                 {driverRoleOf(d) === 'courier' && !d.online && (
-                  <button className="btn small" onClick={() => void openDriverShift(d)}>▶️ افتح الشفت</button>
+                  <button className="btn small kh-open-shift-btn" onClick={() => void openDriverShift(d)}>▶️ افتح الشفت</button>
                 )}
                 {driverRoleOf(d) === 'courier' && d.online && (
                   <button className="btn small" onClick={() => void requestDriverShiftClose(d)}>{d.shiftCloseRequested != null ? '⏳ قفل الشفت مطلوب — إلغاء الطلب' : '🔒 اقفل الشفت'}</button>
@@ -11219,7 +11222,7 @@ export default function App() {
         <h3><span className="icon-chip sm">🚨</span>التنبيهات ({unresolvedAlerts.length} مفتوحة)</h3>
         {unresolvedAlerts.length === 0 && <p>مفيش تنبيهات مفتوحة ✅</p>}
         {unresolvedAlerts.map((a) => (
-          <div key={a.id} className="ride">
+          <div key={a.id} className={`ride ${['vanished', 'breakdown', 'lateShift', 'absentShift', 'offlineMidShift'].includes(a.kind) ? 'v78-alert-crit' : 'v78-alert-warn'}`}>
             <b>{a.message}</b>
             <br /><span className="muted">{fmtTime(a.createdAt)}{a.lat != null && a.lng != null ? ` — 📍 ${a.lat.toFixed(4)}، ${a.lng.toFixed(4)}` : ''}</span>
             <div className="row" style={{ marginTop: 6 }}>
@@ -11300,13 +11303,13 @@ export default function App() {
   // supportAsCustomer بتاع موظف الدعم).
   const [monitorViewOff, setMonitorViewOff] = useState(false)
   const monitorView = (
-    <div className="card">
+    <div className="card v78-page v78-monitor-view">
       {monitorContent}
     </div>
   )
 
   const adminView = (
-    <div className="card kh-dark">
+    <div className="card kh-dark v78-page v78-admin">
       <div className="kh-drv-head">
         <div>
           <span className="lbl">👑 لوحة تحكم الإدارة</span>
@@ -11917,7 +11920,7 @@ export default function App() {
           <input placeholder="أقصى خصم ج.م — مثال: 25" inputMode="numeric" value={promoFormCap} onChange={(e) => setPromoFormCap(e.target.value)} style={{ width: 130 }} />
         </div>
         <div className="row" style={{ marginTop: 8 }}>
-          <label className="muted">ينتهي يوم: <input type="date" value={promoFormExpiry} onChange={(e) => setPromoFormExpiry(e.target.value)} style={{ width: 150 }} /></label>
+          <label className="muted">ينتهي يوم (يوم/شهر/سنة): <input type="date" value={promoFormExpiry} onChange={(e) => setPromoFormExpiry(e.target.value)} style={{ width: 150 }} /></label>
           <input placeholder="أقصى مرات استخدام (فاضي = غير محدود)" inputMode="numeric" value={promoFormMaxUses} onChange={(e) => setPromoFormMaxUses(e.target.value)} style={{ flex: 1 }} />
         </div>
         <div className="row" style={{ marginTop: 8 }}>
@@ -12007,7 +12010,7 @@ export default function App() {
   // شاشات الدخول (v4) — تصميم من الصفر خاص بالتطبيق ده بس:
   // شريط علوي + عنوان كبير + حقل بارز + زر مثبت تحت (مش كارت أبيض في نص الصفحة)
   const phoneAuthForm = !otpSent ? (
-    <div className="auth-screen" dir="rtl">
+    <div className="auth-screen v78-auth" dir="rtl">
       <div className="auth-topbar">
         <button className="auth-back" onClick={() => { setAppRole(null); localStorage.removeItem('deliverykafrhakim-app-role'); setRole('passenger') }}><IconBack /> تغيير الدور</button>
         <div className="auth-steps"><i className="on" /><i /><b dir="ltr">1 من 2</b></div>
@@ -12029,7 +12032,7 @@ export default function App() {
       </div>
     </div>
   ) : (
-    <div className="auth-screen" dir="rtl">
+    <div className="auth-screen v78-auth" dir="rtl">
       <div className="auth-topbar">
         <button className="auth-back" onClick={() => { setOtpSent(false); setOtpInput('') }}><IconBack /> تغيير الرقم</button>
         <div className="auth-steps"><i className="on" /><i className="on" /><b dir="ltr">2 من 2</b></div>
@@ -12152,7 +12155,7 @@ export default function App() {
    *  (اتجاهات جوجل في المتصفح/التطبيق). لو الهدف مفيهوش إحداثيات،
    *  الخيار الخارجي بيتقفل بملحوظة والخيار الداخلي بيشتغل زي دلوقتي. */
   const navChooserModal = navChooser ? (
-    <div className="kh-sheet-overlay" onClick={() => setNavChooser(null)}>
+    <div className="kh-sheet-overlay v78-nav-chooser" onClick={() => setNavChooser(null)}>
       <div className="kh-sheet" onClick={(e) => e.stopPropagation()}>
         <div className="kh-sheet-head">
           <h3>{navChooser.title}</h3>
@@ -12297,7 +12300,7 @@ export default function App() {
   if (!isVerified) {
     if (appRole === null) {
       return (
-        <div className="auth-screen" dir="rtl">
+        <div className="auth-screen v78-welcome" dir="rtl">
           <div className="auth-hero">
             <img src={logoUrl} alt="اطلبنا" className="auth-hero-logo" />
             <h1 className="auth-hero-title">اطلبنا</h1>
