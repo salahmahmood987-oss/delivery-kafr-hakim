@@ -15,6 +15,7 @@ import { IconBack, IconBell, IconChat, IconCheck, IconDriver, IconEdit, IconHist
 import logoUrl from './assets/icon-1024.png'
 import coverAbuIslamImg from './assets/cover-abu-islam.jpg'
 import coverZizoImg from './assets/cover-zizo.jpg'
+import coverGrillImg from './assets/cover-grill.jpg'
 import kosharyMediumImg from './assets/koshary-medium.jpg'
 import kosharyLargeImg from './assets/koshary-large.jpg'
 
@@ -25,6 +26,9 @@ import kosharyLargeImg from './assets/koshary-large.jpg'
 const V76_REST_COVER_FALLBACK: Record<string, string> = {
   'كشري ابو اسلام': coverAbuIslamImg,
   'كشري زيزو': coverZizoImg,
+  // (v77) غلاف مشويات حماده — صورته المخزّنة كانت رسمة التوكتوك
+  // التوضيحية بتاعة التطبيق، فاتمسحت من Firestore والبديل ده هو اللي بيظهر.
+  'مشويات حماده': coverGrillImg,
 }
 const V76_ITEM_PHOTO_FALLBACK: Record<string, string> = {
   'علبة وسط': kosharyMediumImg,
