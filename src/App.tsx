@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
-import { AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, Banknote, BarChart3, Bell, Bike, Car, Check, CheckCircle2, ChevronLeft, Clock, Coffee, Crosshair, Eye, FileText, Headset, History, IdCard, LayoutGrid, ListOrdered, LogOut, MapPin, MessageSquare, Minus, Package, PackageCheck, Pencil, Phone, Play, Plus, PlusCircle, Rocket, Save, Search, Send, ShieldCheck, ShoppingBag, Sparkles, Square, Store, Tag, Ticket, TicketPercent, Trash2, User, UserPlus, Users, Utensils, Wallet, Wrench, X, Zap } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, Banknote, BarChart3, Bell, Bike, Car, CarFront, Check, CheckCircle2, ChevronDown, ChevronLeft, Clock, Coffee, Crosshair, Eye, FileText, Headset, History, Home, IdCard, LayoutGrid, ListOrdered, LogOut, MapPin, MessageSquare, Minus, Package, PackageCheck, Pencil, Phone, Play, Plus, PlusCircle, Rocket, Save, Search, Send, ShieldCheck, ShoppingBag, ShoppingBasket, Sparkles, Square, Store, Tag, Ticket, TicketPercent, Trash2, User, UserPlus, Users, Utensils, UtensilsCrossed, Wallet, Wrench, X, Zap } from 'lucide-react'
 import { Geolocation } from '@capacitor/geolocation'
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera'
 import { Capacitor } from '@capacitor/core'
@@ -12,7 +12,6 @@ import { bearingDeg, distanceToPolylineM, fetchOsrmRoute, formatNavDistance, nav
 import type { NavDisplay, NavDisplayState } from './nav'
 import type { NavRoute } from './nav'
 import { IconBack, IconCheck, IconDriver, IconEdit, IconHistory, IconMic, IconMicOff, IconNav, IconPhone, IconPhoneOff, IconPin, IconShield, IconSwap, IconTrash, IconUser, IconVolume, IconWallet } from './icons'
-import logoUrl from './assets/icon-1024.png'
 import coverAbuIslamImg from './assets/cover-abu-islam.jpg'
 import coverZizoImg from './assets/cover-zizo.jpg'
 import coverGrillImg from './assets/cover-grill.jpg'
@@ -5520,7 +5519,7 @@ export default function App() {
             {savedDetails ? <div className="muted">{savedDetails}</div> : null}
           </div>
           <button type="button" className="btn small" onClick={applySavedAddress}>✓ استخدم ده</button>
-          <button type="button" className="btn small soft" onClick={() => openAddressSheet('edit')}>✏️ تغيير</button>
+          <button type="button" className="btn small soft" onClick={() => openAddressSheet('edit')}><Pencil size={13} /> تغيير</button>
         </div>
       )
     }
@@ -5543,7 +5542,7 @@ export default function App() {
           <div>{cleanAddressLabel(destination.label)}</div>
           {details ? <div className="muted">{details}</div> : null}
         </div>
-        <button type="button" className="btn small soft" onClick={() => openAddressSheet('edit')}>✏️ تغيير</button>
+        <button type="button" className="btn small soft" onClick={() => openAddressSheet('edit')}><Pencil size={13} /> تغيير</button>
       </div>
     )
   }
@@ -5601,7 +5600,7 @@ export default function App() {
           <div>{savedAddressLabel(saved)}</div>
           {details ? <div className="muted">{details}</div> : null}
         </div>
-        <button type="button" className="btn small soft" onClick={() => openAddressSheet('edit')}>✏️ تغيير</button>
+        <button type="button" className="btn small soft" onClick={() => openAddressSheet('edit')}><Pencil size={13} /> تغيير</button>
       </div>
     )
   }
@@ -8926,20 +8925,26 @@ export default function App() {
     </div>
   )
 
-  // الشريط العلوي الداكن للعميل (v6) — شعار + اسم + موقع + أزرار (سلة/دعم/ملف)
+  // الشريط العلوي للعميل (v80) — زي طلبات: صف عنوان التوصيل + أزرار
+  // (سلة/دعم/ملف) دائرية بأيقونات lucide، بهوية اطلبنا الكحلي/الدهبي.
+  // على الرئيسية بيلتحم مع الهيرو الكحلي تحته من غير فاصل (v79-topbar-merged).
   const passengerHeader = (
-    <header className="kh-topbar v78-topbar v79-topbar">
-      <div className="kh-topbar-row">
-        <img src={logoUrl} alt="اطلبنا" className="kh-topbar-logo" />
-        <div className="kh-topbar-title">
-          <b>اطلبنا</b>
-          <span>📍 {pickup && pickup.label !== 'موقعي الحالي' ? pickup.label : 'مشاوير • دليفري • مطاعم'}</span>
-        </div>
+    <header className={`kh-topbar v78-topbar v79-topbar${role === 'passenger' && custTab === 'home' && !activeRide ? ' v79-topbar-merged' : ''}`}>
+      <div className="v79-topbar-row">
+        <button type="button" className="v79-addr-btn" onClick={() => openAddressSheet('edit')} aria-label="عنوان التوصيل">
+          <MapPin size={16} />
+          {(() => {
+            const saved = state.passenger?.savedAddress
+            const label = saved ? savedAddressLabel(saved) : (pickup && pickup.label && pickup.label !== 'موقعي الحالي' ? pickup.label : null)
+            return label ? (<><span className="v79-addr-label">التوصيل إلى</span><span className="v79-addr-value">{label}</span></>) : (<span className="v79-addr-value">حدّد عنوان التوصيل</span>)
+          })()}
+          <ChevronDown size={15} />
+        </button>
         <div className="kh-topbar-actions">
-          {myRestaurants.length > 0 && <button type="button" className="kh-icon-btn" onClick={() => setRole('restaurant')} aria-label="مطعمي">🍽️</button>}
-          <button type="button" className="kh-icon-btn" onClick={() => setRole('support')} aria-label="الدعم">💬{hasSupportReply ? <span className="v78-dot-badge" aria-hidden="true" /> : null}</button>
-          <button type="button" className="kh-icon-btn" onClick={() => setRole('profile')} aria-label="الملف الشخصي">👤</button>
-          <button type="button" className="kh-icon-btn amber" onClick={() => setCartOpen(true)} aria-label="السلة">🧺{cartCount > 0 && <span className="kh-cart-badge">{cartCount}</span>}</button>
+          {myRestaurants.length > 0 && <button type="button" className="kh-icon-btn" onClick={() => setRole('restaurant')} aria-label="مطعمي"><Store size={18} /></button>}
+          <button type="button" className="kh-icon-btn" onClick={() => setRole('support')} aria-label="الدعم"><MessageSquare size={18} />{hasSupportReply ? <span className="v78-dot-badge" aria-hidden="true" /> : null}</button>
+          <button type="button" className="kh-icon-btn" onClick={() => setRole('profile')} aria-label="الملف الشخصي"><User size={18} /></button>
+          <button type="button" className="kh-icon-btn amber" onClick={() => setCartOpen(true)} aria-label="السلة"><ShoppingBasket size={18} />{cartCount > 0 && <span className="kh-cart-badge">{cartCount}</span>}</button>
         </div>
       </div>
     </header>
@@ -8949,13 +8954,14 @@ export default function App() {
   // الرئيسية وكل صفحات العميل التانية (طلباتي/الدعم/الملف الشخصي/مطعمي)
   // بدل صف التبويبات المنسوخ من ind toktok — الأيقونات في الشريط العلوي
   // هي اللي بتودي للدعم والملف الشخصي، زي الرئيسية.
+  // (v80) كحلي/دهبي بأيقونات lucide زي شريط الكابتن — بدل الإيموجي.
   const passengerBottomNav = (
-    <nav className="kh-bottomnav v78-nav">
-      <button type="button" className={role === 'passenger' && custTab === 'home' ? 'active' : ''} onClick={() => { setRole('passenger'); setCustTab('home') }}><span className="kh-nav-ic">🏠</span><span>الرئيسية</span></button>
-      <button type="button" className={role === 'passenger' && custTab === 'rides' ? 'active' : ''} onClick={() => { setRole('passenger'); if (serviceKind === 'delivery' || serviceKind === 'restaurant') setServiceKind('ride_tuktuk'); setCustTab('rides') }}><span className="kh-nav-ic">🏍️</span><span>مشوار</span></button>
-      <button type="button" className={role === 'passenger' && custTab === 'food' ? 'active' : ''} onClick={() => { setRole('passenger'); setCustTab('food') }}><span className="kh-nav-ic">🍔</span><span>مطاعم</span></button>
-      <button type="button" className={role === 'passenger' && custTab === 'errand' ? 'active' : ''} onClick={() => { setRole('passenger'); setServiceKind('delivery'); setCustTab('errand') }}><span className="kh-nav-ic">📦</span><span>طلب خاص</span></button>
-      <button type="button" className={role === 'myRequests' ? 'active' : ''} onClick={() => setRole('myRequests')}><span className="kh-nav-ic">🕐</span><span>طلباتي</span></button>
+    <nav className="kh-bottomnav dark v78-nav v79-nav">
+      <button type="button" className={role === 'passenger' && custTab === 'home' ? 'active' : ''} onClick={() => { setRole('passenger'); setCustTab('home') }}><span className="kh-nav-ic"><Home size={19} /></span><span>الرئيسية</span></button>
+      <button type="button" className={role === 'passenger' && custTab === 'rides' ? 'active' : ''} onClick={() => { setRole('passenger'); if (serviceKind === 'delivery' || serviceKind === 'restaurant') setServiceKind('ride_tuktuk'); setCustTab('rides') }}><span className="kh-nav-ic"><Bike size={19} /></span><span>مشوار</span></button>
+      <button type="button" className={role === 'passenger' && custTab === 'food' ? 'active' : ''} onClick={() => { setRole('passenger'); setCustTab('food') }}><span className="kh-nav-ic"><UtensilsCrossed size={19} /></span><span>مطاعم</span></button>
+      <button type="button" className={role === 'passenger' && custTab === 'errand' ? 'active' : ''} onClick={() => { setRole('passenger'); setServiceKind('delivery'); setCustTab('errand') }}><span className="kh-nav-ic"><Package size={19} /></span><span>طلب خاص</span></button>
+      <button type="button" className={role === 'myRequests' ? 'active' : ''} onClick={() => setRole('myRequests')}><span className="kh-nav-ic"><Clock size={19} /></span><span>طلباتي</span></button>
     </nav>
   )
 
@@ -13249,7 +13255,25 @@ export default function App() {
         </div>
       )}
       {supportLandingPending || monitorLandingPending ? (
-        <div className="card"><p>جارٍ تحميل حسابك…</p></div>
+        <div dir="rtl" className="v80-splash">
+          <div className="v80-splash-inner">
+            {/* مربع مدوّر دهبي فيه أيقونة توكتوك بيضاء */}
+            <div className="v80-splash-logo">
+              <CarFront size={40} strokeWidth={2.2} />
+            </div>
+            {/* كلمة اطلبنا بخط أبيض عريض وتحتها سطر دهبي صغير */}
+            <div className="v80-splash-text">
+              <div className="v80-splash-title">اطلبنا</div>
+              <div className="v80-splash-sub">توصيل ومشاوير ومطاعم</div>
+            </div>
+            {/* 3 نقط دهبية بتنبض */}
+            <div className="v80-splash-dots" aria-hidden="true">
+              <span className="v80-splash-dot" />
+              <span className="v80-splash-dot v80-splash-dot-2" />
+              <span className="v80-splash-dot v80-splash-dot-3" />
+            </div>
+          </div>
+        </div>
       ) : vehiclePick ? (
         vehiclePickView
       ) : (

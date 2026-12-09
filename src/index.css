@@ -1259,6 +1259,16 @@ button.kh-addr-card { font-family: inherit; color: inherit; text-align: start; w
 /* 3) الشريط العلوي للعميل — كحلي صريح */
 .v79-topbar { background: #0F172A; border-radius: 0 0 28px 28px; }
 .v79-topbar .kh-topbar-title span { color: #94A3B8; }
+/* v80 — الشريط العلوي زي طلبات: صف عنوان توصيل + أزرار دائرية بأيقونات lucide */
+.v79-topbar-row { display: flex; align-items: center; gap: 10px; }
+.v79-addr-btn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; background: none; border: none; cursor: pointer; font-family: inherit; color: #fff; padding: 4px 0; text-align: start; }
+.v79-addr-btn svg { color: #D97706; flex-shrink: 0; }
+.v79-addr-label { font-size: 12px; font-weight: 700; color: #94A3B8; white-space: nowrap; }
+.v79-addr-value { font-size: 13px; font-weight: 800; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v79-topbar .kh-icon-btn { border-radius: 50%; width: 38px; height: 38px; }
+.v79-topbar .kh-icon-btn svg { color: inherit; }
+/* على الرئيسية: الهيدر بيلتحم مع الهيرو الكحلي تحته — من غير حواف ولا فاصل */
+.v79-topbar-merged { border-radius: 0; margin-bottom: 0; box-shadow: none; border-bottom: none; }
 /* 4) الرئيسية — هيرو كحلي + بحث بارز + شريط خدمات أفقي + كروت أفقية + طلب سريع */
 .v79-home-hero { background: #0F172A; color: #fff; padding: 20px 16px 24px; border-radius: 0 0 28px 28px; margin: 0 -14px; }
 .v79-home-hero .v79-home-kicker { font-size: 12px; font-weight: 700; color: #D97706; }
@@ -2224,3 +2234,15 @@ button.kh-addr-card { font-family: inherit; color: inherit; text-align: start; w
 .v79-brk-start:disabled { background: #F1F5F9; color: #94A3B8; border-color: #E2E8F0; cursor: not-allowed; }
 .v79-brk-elapsed { font-size: 12px; font-weight: 700; color: #475569; margin: 0; line-height: 1.8; }
 .v79-brk-note { font-size: 11px; font-weight: 600; color: #64748B; line-height: 1.8; margin: 0; }
+
+/* v80 — شاشة الافتتاح (تصميم Gemini): كحلي ملى الشاشة، شعار دهبي، 3 نقط نابضة */
+.v80-splash { position: fixed; inset: 0; width: 100vw; height: 100vh; background: #0F172A; color: #fff; font-family: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; user-select: none; z-index: 999; }
+.v80-splash-inner { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 16px; }
+.v80-splash-logo { width: 80px; height: 80px; border-radius: 24px; background: #D97706; color: #fff; display: flex; align-items: center; justify-content: center; box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35); }
+.v80-splash-text { display: flex; flex-direction: column; gap: 4px; }
+.v80-splash-title { font-size: 30px; font-weight: 900; letter-spacing: -0.5px; color: #fff; line-height: 1.2; }
+.v80-splash-sub { font-size: 12px; font-weight: 700; color: #D97706; }
+.v80-splash-dots { display: flex; align-items: center; gap: 8px; padding-top: 8px; }
+.v80-splash-dot { width: 8px; height: 8px; border-radius: 50%; background: #D97706; animation: kh-pulse 2s ease-in-out infinite; }
+.v80-splash-dot-2 { animation-delay: 200ms; }
+.v80-splash-dot-3 { animation-delay: 400ms; }
