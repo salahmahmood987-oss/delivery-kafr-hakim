@@ -1757,6 +1757,19 @@ function normalizeRestaurant(id: string, data: Record<string, unknown>): Restaur
 
 function normalizeMenuItem(id: string, data: Record<string, unknown>): MenuItem {
   const d = data as unknown as Partial<MenuItem>
+  // (v75) الحقول الاختيارية — بتعدّي زي ما هي بعد تحقق بسيط من
+  // الشكل، عشان الخيارات (أحجام/إضافات/تبويب) توصل للعرض.
+  const sizes = Array.isArray(d.sizes)
+    ? d.sizes
+        .filter((s): s is { id: string; name: string; priceAdd: number } => !!s && typeof s.id === 'string' && typeof s.name === 'string')
+        .map((s) => ({ id: s.id, name: s.name, priceAdd: typeof s.priceAdd === 'number' ? s.priceAdd : 0 }))
+    : []
+  const addons = Array.isArray(d.addons)
+    ? d.addons
+        .filter((a): a is { id: string; name: string; price: number } => !!a && typeof a.id === 'string' && typeof a.name === 'string')
+        .map((a) => ({ id: a.id, name: a.name, price: typeof a.price === 'number' ? a.price : 0 }))
+    : []
+  const category = typeof d.category === 'string' && d.category.trim() ? d.category.trim() : undefined
   return {
     id: d.id ?? id,
     restaurantId: d.restaurantId ?? '',
@@ -1765,6 +1778,9 @@ function normalizeMenuItem(id: string, data: Record<string, unknown>): MenuItem 
     description: d.description ?? '',
     photoUrl: d.photoUrl ?? null,
     available: d.available ?? true,
+    ...(category ? { category } : {}),
+    ...(sizes.length > 0 ? { sizes } : {}),
+    ...(addons.length > 0 ? { addons } : {}),
   }
 }
 

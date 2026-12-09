@@ -1,7 +1,7 @@
 {
   "name": "delivery-kafr-hakim",
   "private": true,
-  "version": "74.0.0",
+  "version": "75.0.0",
   "type": "module",
   "overrides": {
     "@firebase/app": "0.16.6"
@@ -26,6 +26,7 @@
     "@capacitor/filesystem": "^8.1.5",
     "@capacitor/geolocation": "^8.2.4",
     "firebase": "^12.19.0",
+    "lucide-react": "^1.89.0",
     "maplibre-gl": "^6.21.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

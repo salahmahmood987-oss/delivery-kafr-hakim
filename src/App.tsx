@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
+import { ArrowRight, Bike, Check, ChevronLeft, MapPin, MessageSquare, Minus, Plus, Search, ShoppingBag, Sparkles, Trash2, X } from 'lucide-react'
 import { Geolocation } from '@capacitor/geolocation'
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera'
 import { Capacitor } from '@capacitor/core'
@@ -1160,6 +1161,13 @@ export default function App() {
   const [restaurantCategoryFilter, setRestaurantCategoryFilter] = useState<'all' | RestaurantCategory>('all')
   const [cart, setCart] = useState<Record<string, number>>({})
   const [orderNote, setOrderNote] = useState('')
+  // (v75) تصميم Gemini — بحث المطاعم + تبويب القايمة + شيت تفاصيل الصنف
+  const [restaurantSearch, setRestaurantSearch] = useState('')
+  const [menuTab, setMenuTab] = useState('الأكثر مبيعاً')
+  const [itemDetail, setItemDetail] = useState<MenuItem | null>(null)
+  const [detailQty, setDetailQty] = useState(1)
+  const [detailSizeId, setDetailSizeId] = useState<string | null>(null)
+  const [detailAddonIds, setDetailAddonIds] = useState<string[]>([])
   // (v26) تفاصيل عنوان التوصيل/الوجهة — الشارع + العمارة + الشقة +
   // الدور + علامة مميزة. بتتعبى من شيت العنوان، وبتتحفظ مع العنوان
   // المحفوظ في ملف العميل، وبتتبعت مع أي طلب (مشوار/دليفري/مطعم).
@@ -5559,7 +5567,7 @@ export default function App() {
   /** (v39) تفصيلة الحساب مع سطر خصم اختياري — الخصم على الأكل بس
    *  (التوصيل بتاع الكابتن مبيتخصمش). */
   const totalsCard = (food: number, fee: number | null, feeNote?: string | null, discountEgp?: number) => (
-    <div className="kh-totals">
+    <div className="kh-totals v75-invoice">
       <div><span>🍽️ الأكل</span><b>{money(food)}</b></div>
       {discountEgp != null && discountEgp > 0 ? <div><span>🎟️ خصم الكود</span><b style={{ color: '#16a34a' }}>−{money(discountEgp)}</b></div> : null}
       <div><span>🏍️ التوصيل</span><b>{fee != null ? money(fee) : 'حسب المسافة'}</b></div>
@@ -5773,6 +5781,9 @@ export default function App() {
             <div className="muted">العميل: {displayCustomerName(o)} — <a className="phone-chip" href={`tel:${o.customerPhone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {o.customerPhone}</a></div>
           )}
           <div className="muted">التوصيل: {cleanAddressLabel(o.address)}</div>
+          {/* (v75) ملاحظات العميل — بتتكتب في السلة وبتتحفظ على الطلب،
+              وبتظهر هنا لكل اللي يشوف الكارت (عميل/مطعم/مندوب/دعم). */}
+          {o.note ? <div className="muted">📝 ملاحظات: {o.note}</div> : null}
           {view !== 'restaurant' && captainLine}
           {props.extraLine}
           {moneyBlock}
@@ -7172,7 +7183,31 @@ export default function App() {
   // المطعم المختار بس) عشان الشارة والدرج يفضلوا شايفين السلة حتى
   // لو المطعم المختار اتغيّر — وخلط مطعمين في سلة واحدة ممنوع عند
   // الإضافة نفسها (addCartItem)، فكل أصناف السلة من مطعم واحد دايماً.
-  const cartItems = state.menuItems.filter((m) => m.available && (cart[m.id] ?? 0) > 0).map((m) => ({ ...m, qty: cart[m.id] ?? 0 }))
+  // (v75) سطور السلة — مفتاح السطر = الصنف + الحجم + الإضافات، عشان
+  // نفس الصنف بأكتر من اختيار يبقى سطور منفصلة (كل سطر بسعره
+  // وتفاصيله). من غير اختيارات المفتاح هو معرّف الصنف نفسه — فالسلة
+  // القديمة (المحفوظة محلياً) بتفضل شغالة من غير أي ترحيل.
+  const cartLineKey = (itemId: string, sizeId?: string | null, addonIds?: string[]): string =>
+    !sizeId && (!addonIds || addonIds.length === 0) ? itemId : `${itemId}::${sizeId ?? ''}::${(addonIds ?? []).join(',')}`
+  const parseCartLineKey = (key: string): { itemId: string; sizeId: string | null; addonIds: string[] } => {
+    const parts = key.split('::')
+    if (parts.length !== 3) return { itemId: key, sizeId: null, addonIds: [] }
+    return { itemId: parts[0], sizeId: parts[1] || null, addonIds: parts[2] ? parts[2].split(',').filter(Boolean) : [] }
+  }
+  const lineSizeOf = (m: MenuItem, sizeId: string | null) => (m.sizes ?? []).find((s) => s.id === sizeId) ?? null
+  const lineAddonsOf = (m: MenuItem, addonIds: string[]) => (m.addons ?? []).filter((a) => addonIds.includes(a.id))
+  const lineUnitPrice = (m: MenuItem, sizeId: string | null, addonIds: string[]): number =>
+    m.price + (lineSizeOf(m, sizeId)?.priceAdd ?? 0) + lineAddonsOf(m, addonIds).reduce((s, a) => s + a.price, 0)
+  const lineDetails = (m: MenuItem, sizeId: string | null, addonIds: string[]): string =>
+    [lineSizeOf(m, sizeId) ? `حجم ${lineSizeOf(m, sizeId)!.name}` : null, ...lineAddonsOf(m, addonIds).map((a) => a.name)].filter(Boolean).join(' • ')
+  type CartLine = MenuItem & { lineKey: string; qty: number; unitPrice: number; details: string; sizeId: string | null; addonIds: string[] }
+  const cartItems: CartLine[] = Object.entries(cart).flatMap(([key, qty]) => {
+    if (!qty || qty <= 0) return []
+    const { itemId, sizeId, addonIds } = parseCartLineKey(key)
+    const m = state.menuItems.find((x) => x.id === itemId && x.available)
+    if (!m) return []
+    return [{ ...m, lineKey: key, qty, unitPrice: lineUnitPrice(m, sizeId, addonIds), details: lineDetails(m, sizeId, addonIds), sizeId, addonIds }]
+  })
   const cartRestaurant = cartItems.length > 0 ? state.restaurants.find((r) => r.id === cartItems[0].restaurantId) ?? null : null
   // (v42) مطعم الطلب = مطعم السلة لو فيه سلة، وإلا المطعم المختار —
   // عشان الأجرة والإرسال يتبعوا السلة مش آخر منيو اتفتح، وإلا طلب
@@ -7195,7 +7230,7 @@ export default function App() {
   // التوصيل (أكتر من 10 كم) أو من غير عنوان معروف.
   const restaurantFee: number | null = restaurantFeeInfo && !restaurantFeeInfo.blocked ? restaurantFeeInfo.fee : null
   const restaurantFeeBlocked = !!(restaurantFeeInfo && restaurantFeeInfo.blocked)
-  const cartFoodTotal = cartItems.reduce((s, i) => s + i.price * i.qty, 0)
+  const cartFoodTotal = cartItems.reduce((s, i) => s + i.unitPrice * i.qty, 0)
   // (v39) قيمة الخصم الحالية من السلة — بتتحدّث لو العميل غيّر
   // الأصناف بعد التطبيق؛ القيمة النهائية المؤكدة بتتحسب تاني جوه
   // معاملة إنشاء الطلب على السيرفر. (هنا مش فوق عند الـ state عشان
@@ -7208,15 +7243,49 @@ export default function App() {
   // من مطعم تاني وبتضيف من مطعم جديد، بنبدأ سلة جديدة وبننبّه العميل
   // بدل ما الأصناف القديمة تختفي من غير ما يعرف. دي النقطة الوحيدة
   // اللي السلة بتتفضّى فيها غير بعد نجاح الطلب.
-  const addCartItem = (m: MenuItem) => {
+  // (v75) الإضافة ممكن تبقى بخيارات (حجم/إضافات من شيت التفاصيل) —
+  // السطر بيتحدد بمفتاحه، والكمية بتتضاف على نفس السطر.
+  const addCartItem = (m: MenuItem, opts?: { sizeId?: string | null; addonIds?: string[] }, qty = 1) => {
+    const key = cartLineKey(m.id, opts?.sizeId ?? null, opts?.addonIds ?? [])
     if (cartRestaurant && cartRestaurant.id !== m.restaurantId) {
       const nextName = state.restaurants.find((r) => r.id === m.restaurantId)?.name ?? 'المطعم'
-      setCart({ [m.id]: 1 })
+      setCart({ [key]: qty })
       showNotice(`بدأنا سلة جديدة من ${nextName} — أصناف ${cartRestaurant.name} اتشالت من السلة.`)
       return
     }
-    setCart({ ...cart, [m.id]: (cart[m.id] ?? 0) + 1 })
+    setCart({ ...cart, [key]: (cart[key] ?? 0) + qty })
   }
+  /** (v75) زائد/ناقص على سطر سلة بعينه — الناقص بيمسح السطر لما
+   *  الكمية توصل صفر بدل ما يسيب سطر فاضي محفوظ. */
+  const incCartLine = (key: string) => setCart({ ...cart, [key]: (cart[key] ?? 0) + 1 })
+  const decCartLine = (key: string) => {
+    const next = { ...cart }
+    const q = (next[key] ?? 0) - 1
+    if (q <= 0) delete next[key]
+    else next[key] = q
+    setCart(next)
+  }
+  /** (v75) إجمالي كمية صنف في السلة بكل سطوره — للشارة على صف القايمة. */
+  const cartQtyForItem = (itemId: string) => cartItems.filter((i) => i.id === itemId).reduce((s, i) => s + i.qty, 0)
+  /** (v75) فتح شيت تفاصيل الصنف — الحجم الافتراضي أول حجم متاح. */
+  const openItemDetail = (m: MenuItem) => {
+    setItemDetail(m)
+    setDetailQty(1)
+    setDetailSizeId((m.sizes ?? [])[0]?.id ?? null)
+    setDetailAddonIds([])
+  }
+  const detailUnitPrice = itemDetail ? lineUnitPrice(itemDetail, detailSizeId, detailAddonIds) : 0
+  /** (v75) تبويبات القايمة — «الأكثر مبيعاً» فيها كل الأصناف، وبعدها
+   *  تبويب لكل تصنيف موجود فعلاً في المنيو (حقل category الاختياري).
+   *  التبويب المحفوظ من مطعم تاني بيرجع تلقائياً للأكثر مبيعاً. */
+  const menuTabs = ['الأكثر مبيعاً', ...Array.from(new Set(selectedMenu.map((m) => (m.category ?? '').trim()).filter(Boolean)))]
+  const effectiveMenuTab = menuTabs.includes(menuTab) ? menuTab : 'الأكثر مبيعاً'
+  const menuTabItems = effectiveMenuTab === 'الأكثر مبيعاً' ? selectedMenu : selectedMenu.filter((m) => (m.category ?? '').trim() === effectiveMenuTab)
+  /** (v75) اقتراحات «قد يعجبك أيضاً» في السلة — أصناف من نفس المطعم
+   *  مش موجودة في السلة أصلاً (بأي اختيار). */
+  const upsellItems = cartRestaurant
+    ? state.menuItems.filter((m) => m.restaurantId === cartRestaurant.id && m.available && !cartItems.some((c) => c.id === m.id)).slice(0, 6)
+    : []
 
   // (v43) السلة المحفوظة — 3 حاجات:
   // (أ) استرجاع السلة عند الدخول: السلة بتترجع من التخزين المحلي بس
@@ -7732,7 +7801,9 @@ export default function App() {
         showNotice('اختار مطعم الأول.')
         return
       }
-      const items = cartItems.map((m) => ({ menuItemId: m.id, name: m.name, price: m.price, qty: m.qty }))
+      // (v75) سطر السلة بسعره بعد الخيارات (حجم/إضافات) — والتفاصيل
+      // بتتضاف لاسم الصنف عشان المطعم والمندوب يعرفوا الاختيار.
+      const items = cartItems.map((m) => ({ menuItemId: m.id, name: m.details ? `${m.name} (${m.details})` : m.name, price: m.unitPrice, qty: m.qty }))
       if (items.length === 0) {
         showNotice('اختار أصناف من المنيو الأول.')
         return
@@ -7868,7 +7939,12 @@ export default function App() {
     }
   }
 
-  /** بطاقة مطعم واحدة (v6) — بتتستخدم في الرئيسية (معاينة) وفي تبويب المطاعم */
+  /** بطاقة مطعم واحدة (v6 — v75: تصميم Gemini) — بتتستخدم في الرئيسية
+   *  (معاينة) وفي تبويب المطاعم: صورة غلاف كبيرة + شارة الحالة +
+   *  الاسم والتصنيف والعنوان والمسافة وأجرة التوصيل بالشرائح.
+   *  (ملحوظة v75: مفيش بيانات تقييم/عدد مراجعات/حد أدنى/وقت توصيل
+   *  في النظام أصلاً — فالكارت بيعرض البيانات الحقيقية بس، من غير
+   *  أرقام وهمية.) */
   const restaurantRow = (r: Restaurant) => {
     const d = restaurantDistanceKm(r)
     // (v34) حالة المطعم + أجرة التوصيل على الكارت — قبل كده الكارت
@@ -7877,138 +7953,339 @@ export default function App() {
     // (v68) أجرة ثابتة بالشرائح — null برّه نطاق التوصيل (أكتر من 10 كم).
     const feeInfo = d != null ? calcRestaurantDeliveryFee(d, restaurantTiers) : null
     const fee = feeInfo && !feeInfo.blocked ? feeInfo.fee : null
+    const catIc = r.category === 'pharmacy' ? '💊' : r.category === 'grill' ? '🥩' : r.category === 'pizza' ? '🍕' : r.category === 'ful' ? '🧆' : '🍽️'
     return (
-      <button key={r.id} type="button" className="kh-rest-card" onClick={() => { if (!open) { showNotice('المطعم مقفول مؤقتاً — جرّب مطعم تاني.'); return } setSelectedRestaurantId(r.id); setMenuModalOpen(true) }}>
-        {r.photoUrl ? <img src={r.photoUrl} alt={r.name} className="kh-rest-thumb" /> : <span className="kh-rest-ic">{r.category === 'pharmacy' ? '💊' : r.category === 'grill' ? '🥩' : r.category === 'pizza' ? '🍕' : r.category === 'ful' ? '🧆' : '🍽️'}</span>}
-        <span style={{ flex: 1, minWidth: 0 }}>
-          <b>{r.name}</b>
-          <span className="muted">{r.address} — {RESTAURANT_CATEGORY_LABELS[r.category]}</span>
-          {d != null ? <><br /><span className="muted">📍 على بعد {d.toFixed(1)} كم منك</span></> : null}
-          <br /><span className="muted">{open ? '🟢 مفتوح' : '⏸️ مقفول مؤقتاً'}{fee != null ? ` — التوصيل ${money(fee)}` : ' — التوصيل حسب المسافة'}</span>
-          {r.description ? <><br /><span className="muted">{r.description}</span></> : null}
+      <button key={r.id} type="button" className="v75-rest-card" onClick={() => { if (!open) { showNotice('المطعم مقفول مؤقتاً — جرّب مطعم تاني.'); return } setSelectedRestaurantId(r.id); setMenuTab('الأكثر مبيعاً'); setMenuModalOpen(true) }}>
+        <span className="v75-rest-cover">
+          {r.photoUrl ? <img src={r.photoUrl} alt={r.name} /> : <span className="v75-rest-cover-ic">{catIc}</span>}
+          <span className={`v75-rest-badge${open ? '' : ' closed'}`}>{open ? '🟢 مفتوح' : '⏸️ مقفول مؤقتاً'}</span>
         </span>
-        <span className="kh-rest-new">شوف المنيو ←</span>
+        <span className="v75-rest-body">
+          <span className="v75-rest-name">{r.name}</span>
+          <span className="v75-rest-cat">{RESTAURANT_CATEGORY_LABELS[r.category]} — {r.address}</span>
+          <span className="v75-rest-meta">
+            {d != null ? <span className="v75-rest-dist"><MapPin size={14} /> على بعد {d.toFixed(1)} كم</span> : null}
+            <span className="v75-rest-fee"><Bike size={14} /> التوصيل: <b>{fee != null ? money(fee) : 'حسب المسافة'}</b></span>
+          </span>
+          {r.description ? <span className="v75-rest-desc">{r.description}</span> : null}
+        </span>
       </button>
     )
   }
 
-  /** قايمة المطاعم (v6 — تبويب المطاعم) — شرايح التصنيف + الكروت، والمنيو بيتفتح في مودال */
-  const restaurantList = (
-    <div>
-      <h3>🍽️ المطاعم والمحلات المتاحة</h3>
-      <p className="muted">تحدث فوراً مع لوحة الإدارة ⚡</p>
-      {customerLoc
-        ? <p className="muted">📍 بنعرضلك المطاعم اللي على بعد {restaurantRadiusKm} كم من مكانك أو أقل.</p>
-        : <p className="muted">📍 حدد عنوان التوصيل أو نقطة الركوب عشان تشوف أقرب المطاعم ليك.</p>}
-      {savedAddressBar()}
-      <div className="kh-chips">
-        <button type="button" className={restaurantCategoryFilter === 'all' ? 'kh-chip active' : 'kh-chip'} onClick={() => setRestaurantCategoryFilter('all')}>الكل</button>
-        {(Object.keys(RESTAURANT_CATEGORY_LABELS) as RestaurantCategory[]).map((c) => (
-          <button key={c} type="button" className={restaurantCategoryFilter === c ? 'kh-chip active' : 'kh-chip'} onClick={() => setRestaurantCategoryFilter(c)}>{RESTAURANT_CATEGORY_LABELS[c]}</button>
-        ))}
-      </div>
-      {approvedRestaurants.length === 0 && <p className="muted">لسه مفيش مطاعم متعاقد معاها — الأدمن بيضيف المطاعم من لوحة الإدارة.</p>}
-      {approvedRestaurants.length > 0 && nearbyRestaurants.length === 0 && (passengerSynced ? <p className="muted">مفيش مطاعم قريبة من مكانك دلوقتي — جرّب تغيّر عنوان التوصيل.</p> : <p className="muted">جارٍ تحميل عنوانك والمطاعم القريبة…</p>)}
-      {approvedRestaurants.length > 0 && nearbyRestaurants.length > 0 && filteredRestaurants.length === 0 && <p className="muted">مفيش مطاعم في التصنيف ده لسه.</p>}
-      {filteredRestaurants.map((r) => restaurantRow(r))}
-    </div>
-  )
+  /** (v75) شرايح التصنيف بستايل Gemini — أيقونة فوق والاسم تحت. */
+  const V75_CATEGORY_CHIPS: Record<'all' | RestaurantCategory, { ic: string; label: string }> = {
+    all: { ic: '🍽️', label: 'الكل' },
+    ful: { ic: '🧆', label: 'فول وطعمية' },
+    grill: { ic: '🥩', label: 'مشويات' },
+    pizza: { ic: '🍕', label: 'بيتزا وفطائر' },
+    pharmacy: { ic: '💊', label: 'صيدلية وماركت' },
+    other: { ic: '🍽️', label: 'أخرى' },
+  }
 
-  /** مودال منيو المطعم (v6) — ورقة سفلية على شبه الديمو: الأصناف + السلة + عنوان التوصيل */
+  /** قايمة المطاعم (v6 — v75: تصميم Gemini — تبويب المطاعم) — هيدر كحلي
+   *  بعنوان التوصيل + بحث، شرايح تصنيف، والكروت، والمنيو بيتفتح في مودال */
+  const restaurantList = (() => {
+    const saved = state.passenger?.savedAddress
+    const addrLabel = saved ? savedAddressLabel(saved) : destination ? cleanAddressLabel(destination.label) : 'لسه متحددش'
+    const q = restaurantSearch.trim()
+    const searchedRestaurants = q ? filteredRestaurants.filter((r) => r.name.includes(q)) : filteredRestaurants
+    return (
+      <div className="v75-list">
+        <div className="v75-list-head">
+          <div className="v75-list-addr">
+            <span className="v75-list-pin"><MapPin size={18} /></span>
+            <span className="v75-list-addr-text">
+              <span className="v75-list-addr-label">التوصيل إلى</span>
+              <button type="button" className="v75-list-addr-value" onClick={() => openAddressSheet('edit')}>
+                <span>{addrLabel}</span>
+                <span className="v75-list-addr-caret">▼</span>
+              </button>
+            </span>
+          </div>
+          <button type="button" className="v75-list-cart" onClick={() => setCartOpen(true)} aria-label="السلة">
+            <ShoppingBag size={20} />
+            {cartCount > 0 && <span className="v75-list-cart-badge">{cartCount}</span>}
+          </button>
+        </div>
+        <div className="v75-list-search">
+          <Search size={18} />
+          <input
+            type="text"
+            placeholder="ابحث عن مطعم…"
+            value={restaurantSearch}
+            onChange={(e) => setRestaurantSearch(e.target.value)}
+          />
+        </div>
+        <div className="v75-list-title">
+          <h2>مطاعم قريبة منك</h2>
+          {customerLoc ? <span>على بعد {restaurantRadiusKm} كم من مكانك أو أقل</span> : <span>حدد عنوان التوصيل عشان تشوف أقرب المطاعم ليك</span>}
+        </div>
+        <div className="v75-cat-row">
+          {(['all', ...(Object.keys(RESTAURANT_CATEGORY_LABELS) as RestaurantCategory[])] as const).map((c) => (
+            <button key={c} type="button" className={restaurantCategoryFilter === c ? 'v75-cat-chip active' : 'v75-cat-chip'} onClick={() => setRestaurantCategoryFilter(c)}>
+              <span className="v75-cat-ic">{V75_CATEGORY_CHIPS[c].ic}</span>
+              <span>{V75_CATEGORY_CHIPS[c].label}</span>
+            </button>
+          ))}
+        </div>
+        {approvedRestaurants.length === 0 && <p className="muted">لسه مفيش مطاعم متعاقد معاها — الأدمن بيضيف المطاعم من لوحة الإدارة.</p>}
+        {approvedRestaurants.length > 0 && nearbyRestaurants.length === 0 && (passengerSynced ? <p className="muted">مفيش مطاعم قريبة من مكانك دلوقتي — جرّب تغيّر عنوان التوصيل.</p> : <p className="muted">جارٍ تحميل عنوانك والمطاعم القريبة…</p>)}
+        {approvedRestaurants.length > 0 && nearbyRestaurants.length > 0 && filteredRestaurants.length === 0 && <p className="muted">مفيش مطاعم في التصنيف ده لسه.</p>}
+        {searchedRestaurants.length === 0 && filteredRestaurants.length > 0 && <p className="muted">مفيش مطعم بالاسم ده — جرّب اسم تاني.</p>}
+        {searchedRestaurants.map((r) => restaurantRow(r))}
+      </div>
+    )
+  })()
+
+  /** مودال منيو المطعم (v6 — v75: تصميم Gemini) — غلاف كبير + كارت
+   *  معلومات متداخل + تبويبات ثابتة + أصناف بصور + شريط سلة عائم.
+   *  الشيك-أوت (عنوان/حساب/كود/ملاحظات) في درج السلة بس — زي التصميم. */
+  const selectedRestaurantDist = selectedRestaurant ? restaurantDistanceKm(selectedRestaurant) : null
+  const selectedRestaurantFeeInfo = selectedRestaurantDist != null ? calcRestaurantDeliveryFee(selectedRestaurantDist, restaurantTiers) : null
+  const selectedRestaurantFee = selectedRestaurantFeeInfo && !selectedRestaurantFeeInfo.blocked ? selectedRestaurantFeeInfo.fee : null
+  const selectedRestaurantOpen = selectedRestaurant ? selectedRestaurant.acceptingOrders !== false : false
   const menuModal = selectedRestaurant && menuModalOpen ? (
     <div className="kh-sheet-overlay" onClick={() => setMenuModalOpen(false)}>
-      <div className="kh-sheet" onClick={(e) => e.stopPropagation()}>
-        <div className="kh-sheet-head">
-          <button type="button" className="kh-sheet-close" onClick={() => setMenuModalOpen(false)} aria-label="إغلاق">✕</button>
-          {selectedRestaurant.photoUrl ? <img src={selectedRestaurant.photoUrl} alt={selectedRestaurant.name} className="kh-rest-photo" /> : null}
-          <h3>{selectedRestaurant.name}</h3>
-          <p>{selectedRestaurant.address} — الدفع كاش عند الاستلام 💵 — التوصيل بموتوسيكل 🏍️</p>
-        </div>
-        <div className="kh-sheet-body">
-          {selectedMenu.length === 0 && <p className="muted">المنيو لسه فاضي — صاحب المطعم لسه مضافش أصناف.</p>}
-          {selectedMenu.map((m) => (
-            <div key={m.id} className="kh-menu-item">
-              {m.photoUrl ? <img src={m.photoUrl} alt={m.name} className="kh-dish-thumb" /> : null}
-              <div className="info">
-                <b>{m.name}</b>
-                {m.description ? <span className="muted">{m.description}</span> : null}
-                <span className="price">{money(m.price)}</span>
+      <div className="kh-sheet v75-menu-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="v75-menu-scroll">
+          <div className="v75-menu-cover">
+            {selectedRestaurant.photoUrl ? <img src={selectedRestaurant.photoUrl} alt={selectedRestaurant.name} /> : <span className="v75-menu-cover-ic">{selectedRestaurant.category === 'pharmacy' ? '💊' : selectedRestaurant.category === 'grill' ? '🥩' : selectedRestaurant.category === 'pizza' ? '🍕' : selectedRestaurant.category === 'ful' ? '🧆' : '🍽️'}</span>}
+            <div className="v75-menu-cover-shade" />
+            <button type="button" className="v75-menu-back" onClick={() => setMenuModalOpen(false)} aria-label="رجوع"><ArrowRight size={20} /></button>
+          </div>
+          <div className="v75-menu-info">
+            <div className="v75-menu-info-top">
+              <div>
+                <h1>{selectedRestaurant.name}</h1>
+                <p>{RESTAURANT_CATEGORY_LABELS[selectedRestaurant.category]} — {selectedRestaurant.address}</p>
               </div>
-              <div className="kh-qty">
-                <button type="button" onClick={() => setCart({ ...cart, [m.id]: Math.max(0, (cart[m.id] ?? 0) - 1) })}>−</button>
-                <b>{cart[m.id] ?? 0}</b>
-                <button type="button" onClick={() => addCartItem(m)}>+</button>
-              </div>
+              <span className={`v75-rest-badge${selectedRestaurantOpen ? '' : ' closed'}`}>{selectedRestaurantOpen ? '🟢 مفتوح' : '⏸️ مقفول'}</span>
             </div>
-          ))}
-          {/* (v42) السلة بتاعة مطعم تاني — بنوضّح للعميل إن اللي قدامه
-              في «طلبك» من المطعم التاني، وإن إضافة صنف من هنا بتبدأ
-              سلة جديدة (addCartItem) بدل ما السلة القديمة تختفي فجأة. */}
-          {cartRestaurant && selectedRestaurant && cartRestaurant.id !== selectedRestaurant.id && (
-            <p className="muted">🧺 السلة فيها أصناف من {cartRestaurant.name} — أضف صنف من هنا عشان تبدأ طلب جديد من {selectedRestaurant.name}، أو افتح السلة من الشريط العلوي عشان تكمل طلبك.</p>
-          )}
-          {cartItems.length > 0 && (
-            <div className="box">
-              <h3>🧾 طلبك</h3>
-              {cartItems.map((i) => (
-                <p key={i.id}>{i.name} × {i.qty} — {money(i.price * i.qty)}</p>
-              ))}
-              {/* (v26) تفصيلة الحساب — الأكل + التوصيل = الإجمالي */}
-              {totalsCard(cartFoodTotal, restaurantFee, restaurantFeeBlocked ? 'التوصيل: العنوان برّه نطاق التوصيل (أكتر من 10 كم)' : (restaurantFeeInfo ? `التوصيل: ${money(restaurantFeeInfo.fee ?? 0)} (${restaurantFeeInfo.km} كم)` : 'التوصيل: حسب المسافة — هتتحسب من عنوان التوصيل'), promoDiscountNow)}
-              {/* (v39) كود الخصم — لأول طلب مطعم */}
-              {promoBox()}
-              {orderRestaurant && (orderRestaurant.lat == null || orderRestaurant.lng == null) && (
-                <p className="muted">المطعم لسه محددش موقعه على الخريطة — أجرة التوصيل الافتراضية لحد ما يحدده.</p>
-              )}
-              {/* (v26) كارت عنوان التوصيل بدل السطر الباهت + حقول الشقة/الدور */}
-              {deliveryAddressCard()}
-              <input placeholder="ملاحظات للمطعم (اختياري)" value={orderNote} onChange={(e) => setOrderNote(e.target.value)} />
+            <div className="v75-menu-meta">
+              {selectedRestaurantDist != null ? <span><MapPin size={14} /> على بعد {selectedRestaurantDist.toFixed(1)} كم</span> : null}
+              <span><Bike size={14} /> التوصيل: <b>{selectedRestaurantFee != null ? money(selectedRestaurantFee) : 'حسب المسافة'}</b></span>
+              <span>الدفع كاش 💵</span>
             </div>
-          )}
+          </div>
+          <div className="v75-menu-tabs">
+            {menuTabs.map((tab) => (
+              <button key={tab} type="button" className={effectiveMenuTab === tab ? 'active' : ''} onClick={() => setMenuTab(tab)}>{tab}</button>
+            ))}
+          </div>
+          <div className="v75-menu-items">
+            <h2>{effectiveMenuTab}</h2>
+            {menuTabItems.length === 0 && <p className="muted">المنيو لسه فاضي — صاحب المطعم لسه مضافش أصناف.</p>}
+            {menuTabItems.map((m) => {
+              const inCart = cartQtyForItem(m.id)
+              return (
+                <div key={m.id} className="v75-menu-item" onClick={() => openItemDetail(m)}>
+                  <div className="v75-mi-info">
+                    <h3>{m.name}</h3>
+                    {m.description ? <p>{m.description}</p> : null}
+                    <span className="v75-mi-price">{money(m.price)}</span>
+                    {inCart > 0 ? <span className="v75-mi-in-cart">في السلة × {inCart}</span> : null}
+                  </div>
+                  <div className="v75-mi-photo">
+                    {m.photoUrl ? <img src={m.photoUrl} alt={m.name} /> : <span className="v75-mi-photo-ic">🍽️</span>}
+                    <button type="button" aria-label="إضافة سريعة" onClick={(e) => { e.stopPropagation(); addCartItem(m) }}><Plus size={18} /></button>
+                  </div>
+                </div>
+              )
+            })}
+            {/* (v42) السلة بتاعة مطعم تاني — بنوضّح للعميل إن اللي قدامه
+                من المطعم التاني، وإن إضافة صنف من هنا بتبدأ سلة جديدة
+                (addCartItem) بدل ما السلة القديمة تختفي فجأة. */}
+            {cartRestaurant && selectedRestaurant && cartRestaurant.id !== selectedRestaurant.id && (
+              <p className="muted">🧺 السلة فيها أصناف من {cartRestaurant.name} — أضف صنف من هنا عشان تبدأ طلب جديد من {selectedRestaurant.name}، أو افتح السلة من الشريط العلوي عشان تكمل طلبك.</p>
+            )}
+          </div>
         </div>
-        <div className="kh-sheet-foot">
-          <button className="btn big" onClick={() => requestRestaurantOrder()} disabled={orderBusy || cartItems.length === 0}>{orderBusy ? 'بيتبعت…' : cartItems.length === 0 ? 'أضف أصناف الأول' : restaurantFee != null ? <>اطلب — {money(promoTotalAfterDiscount(cartFoodTotal, restaurantFee, promoDiscountNow))} (كاش 💵)</> : <>اطلب — الأكل {money(cartFoodTotal - promoDiscountNow)} + التوصيل حسب المسافة (كاش 💵)</>}</button>
-          <button className="btn big soft" onClick={() => setMenuModalOpen(false)}>إغلاق</button>
+        {cartCount > 0 && (
+          <div className="v75-cart-bar">
+            <button type="button" onClick={() => { setMenuModalOpen(false); setCartOpen(true) }}>
+              <span className="v75-cart-bar-count">{cartCount}</span>
+              <span>عرض السلة</span>
+              <span className="v75-cart-bar-total">{money(cartFoodTotal)}</span>
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  ) : null
+
+  /** شيت تفاصيل الصنف (v75 — تصميم Gemini): صورة بانورامية + الاسم
+   *  والسعر والوصف + اختيار الحجم والإضافات (بس لو الصنف عنده
+   *  الخيارات دي في البيانات — من غيرها القسم بيختفي خالص) +
+   *  شريط سفلي: عداد كمية + «أضف للسلة • السعر». */
+  const itemDetailSheet = itemDetail ? (
+    <div className="kh-sheet-overlay" onClick={() => setItemDetail(null)}>
+      <div className="kh-sheet v75-item-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="v75-item-scroll">
+          <div className="v75-item-photo">
+            {itemDetail.photoUrl ? <img src={itemDetail.photoUrl} alt={itemDetail.name} /> : <span className="v75-item-photo-ic">🍽️</span>}
+            <button type="button" className="v75-item-close" onClick={() => setItemDetail(null)} aria-label="إغلاق"><X size={20} /></button>
+          </div>
+          <div className="v75-item-info">
+            <div className="v75-item-title">
+              <h1>{itemDetail.name}</h1>
+              <span className="v75-item-price">{money(itemDetail.price)}</span>
+            </div>
+            {itemDetail.description ? <p className="v75-item-desc">{itemDetail.description}</p> : null}
+            {(itemDetail.sizes ?? []).length > 0 && (
+              <div className="v75-opt-section">
+                <div className="v75-opt-head">
+                  <h3>اختر الحجم</h3>
+                  <span className="v75-opt-required">مطلوب</span>
+                </div>
+                <div className="v75-opt-list">
+                  {(itemDetail.sizes ?? []).map((s) => {
+                    const isSelected = detailSizeId === s.id
+                    return (
+                      <div key={s.id} className={`v75-opt-row${isSelected ? ' selected' : ''}`} onClick={() => setDetailSizeId(s.id)}>
+                        <span className="v75-opt-radio">{isSelected ? <span className="v75-opt-dot" /> : null}</span>
+                        <span className="v75-opt-name">{s.name}</span>
+                        <span className="v75-opt-price">{s.priceAdd > 0 ? `+${money(s.priceAdd)}` : 'مجاني'}</span>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+            {(itemDetail.addons ?? []).length > 0 && (
+              <div className="v75-opt-section">
+                <div className="v75-opt-head">
+                  <h3>إضافات على ذوقك</h3>
+                  <span className="muted">اختياري</span>
+                </div>
+                <div className="v75-opt-list">
+                  {(itemDetail.addons ?? []).map((a) => {
+                    const isChecked = detailAddonIds.includes(a.id)
+                    return (
+                      <div
+                        key={a.id}
+                        className={`v75-opt-row${isChecked ? ' selected' : ''}`}
+                        onClick={() => setDetailAddonIds(isChecked ? detailAddonIds.filter((x) => x !== a.id) : [...detailAddonIds, a.id])}
+                      >
+                        <span className={`v75-opt-check${isChecked ? ' checked' : ''}`}>{isChecked ? <Check size={14} /> : null}</span>
+                        <span className="v75-opt-name">{a.name}</span>
+                        <span className="v75-opt-price gold">+{money(a.price)}</span>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+        <div className="v75-item-foot">
+          <div className="v75-qty">
+            <button type="button" onClick={() => setDetailQty(Math.max(1, detailQty - 1))} aria-label="ناقص"><Minus size={16} /></button>
+            <span>{detailQty}</span>
+            <button type="button" className="plus" onClick={() => setDetailQty(detailQty + 1)} aria-label="زائد"><Plus size={16} /></button>
+          </div>
+          <button
+            type="button"
+            className="v75-add-btn"
+            onClick={() => { addCartItem(itemDetail, { sizeId: detailSizeId, addonIds: detailAddonIds }, detailQty); setItemDetail(null) }}
+          >
+            <span>أضف للسلة</span>
+            <span>{money(detailUnitPrice * detailQty)}</span>
+          </button>
         </div>
       </div>
     </div>
   ) : null
 
-  /** درج السلة (v6) — أصناف السلة + الإجمالي مع التوصيل + زر التأكيد */
+  /** درج السلة (v6 — v75: تصميم Gemini) — أصناف بصور مصغرة + عداد
+   *  كمية/حذف + «قد يعجبك أيضاً» + ملاحظات إضافية + ملخص الفاتورة
+   *  + زر «إتمام الطلب» الكبير. العنوان والكود زي ما هما جوّه. */
   const cartDrawer = cartOpen ? (
     <div className="kh-sheet-overlay" onClick={() => setCartOpen(false)}>
-      <div className="kh-sheet" onClick={(e) => e.stopPropagation()}>
-        <div className="kh-sheet-head">
-          <button type="button" className="kh-sheet-close" onClick={() => setCartOpen(false)} aria-label="إغلاق">✕</button>
-          <h3>🧺 سلة مشترياتك</h3>
-          <p>{orderRestaurant ? orderRestaurant.name : 'لسه مخترتش مطعم'}</p>
-        </div>
-        <div className="kh-sheet-body">
-          {cartItems.length === 0 && <p className="muted">سلة التسوق فارغة — اختار أصناف من منيو أي مطعم.</p>}
-          {cartItems.map((i) => (
-            <div key={i.id} className="kh-menu-item">
-              <div className="info"><b>{i.name} (×{i.qty})</b><span className="price">{money(i.price * i.qty)}</span></div>
-              <div className="kh-qty">
-                <button type="button" onClick={() => setCart({ ...cart, [i.id]: Math.max(0, (cart[i.id] ?? 0) - 1) })}>−</button>
-                <b>{i.qty}</b>
-                <button type="button" onClick={() => addCartItem(i)}>+</button>
-              </div>
-            </div>
-          ))}
+      <div className="kh-sheet v75-cart-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="v75-cart-head">
+          <button type="button" className="v75-cart-back" onClick={() => setCartOpen(false)} aria-label="رجوع"><ArrowRight size={18} /></button>
+          <div>
+            <h1>سلة المشتريات</h1>
+            <span>{orderRestaurant ? orderRestaurant.name : 'لسه مخترتش مطعم'}</span>
+          </div>
           {cartItems.length > 0 && (
-            <div>
+            <button type="button" className="v75-cart-clear" onClick={() => setCart({})}>إفراغ السلة</button>
+          )}
+        </div>
+        {cartItems.length === 0 ? (
+          <div className="v75-cart-empty">
+            <ShoppingBag size={48} />
+            <h2>سلتك فاضية حالياً</h2>
+            <p>اختار أكلتك المفضلة وابدأ طلبك دلوقتي</p>
+            <button type="button" className="btn" onClick={() => setCartOpen(false)}>تصفح المنيو</button>
+          </div>
+        ) : (
+          <>
+            <div className="v75-cart-scroll">
+              {cartItems.map((i) => (
+                <div key={i.lineKey} className="v75-cart-row">
+                  {i.photoUrl ? <img src={i.photoUrl} alt={i.name} className="v75-cart-thumb" /> : <span className="v75-cart-thumb-ic">🍽️</span>}
+                  <div className="v75-cart-row-info">
+                    <h3>{i.name}</h3>
+                    {i.details ? <p>{i.details}</p> : null}
+                    <span className="v75-cart-row-price">{money(i.unitPrice * i.qty)}</span>
+                  </div>
+                  <div className="v75-qty sm">
+                    <button type="button" onClick={() => decCartLine(i.lineKey)} aria-label="ناقص">
+                      {i.qty === 1 ? <Trash2 size={13} /> : <Minus size={13} />}
+                    </button>
+                    <span>{i.qty}</span>
+                    <button type="button" className="plus" onClick={() => incCartLine(i.lineKey)} aria-label="زائد"><Plus size={13} /></button>
+                  </div>
+                </div>
+              ))}
+              {upsellItems.length > 0 && (
+                <div className="v75-upsell">
+                  <div className="v75-upsell-head">
+                    <Sparkles size={15} />
+                    <h3>قد يعجبك أيضاً</h3>
+                  </div>
+                  <div className="v75-upsell-row">
+                    {upsellItems.map((u) => (
+                      <div key={u.id} className="v75-upsell-card">
+                        <div className="v75-upsell-photo">
+                          {u.photoUrl ? <img src={u.photoUrl} alt={u.name} /> : <span className="v75-upsell-photo-ic">🍽️</span>}
+                          <button type="button" aria-label="أضف" onClick={() => addCartItem(u)}><Plus size={15} /></button>
+                        </div>
+                        <h4>{u.name}</h4>
+                        <span>{money(u.price)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <div className="v75-notes">
+                <label>
+                  <MessageSquare size={14} />
+                  <span>ملاحظات إضافية للمطعم أو المندوب</span>
+                </label>
+                <textarea
+                  rows={2}
+                  value={orderNote}
+                  onChange={(e) => setOrderNote(e.target.value)}
+                  placeholder="مثال: كتر الدقة، بدون بصل، الجرس مش شغال..."
+                />
+              </div>
               {/* (v26) كارت عنوان التوصيل + تفصيلة الحساب */}
               {deliveryAddressCard()}
               {totalsCard(cartFoodTotal, restaurantFee, restaurantFeeBlocked ? 'التوصيل: العنوان برّه نطاق التوصيل (أكتر من 10 كم)' : (restaurantFeeInfo ? `التوصيل: ${money(restaurantFeeInfo.fee ?? 0)} (${restaurantFeeInfo.km} كم)` : 'التوصيل: حسب المسافة — هتتحسب من عنوان التوصيل'), promoDiscountNow)}
               {/* (v39) كود الخصم — لأول طلب مطعم */}
               {promoBox()}
-              <input placeholder="ملاحظات للمطعم (اختياري)" value={orderNote} onChange={(e) => setOrderNote(e.target.value)} />
             </div>
-          )}
-        </div>
-        <div className="kh-sheet-foot">
-          <button className="btn big" onClick={() => requestRestaurantOrder()} disabled={orderBusy || cartItems.length === 0}>{orderBusy ? 'بيتبعت…' : 'تأكيد وإرسال الطلب للمطعم والسائق 🛵'}</button>
-        </div>
+            <div className="v75-cart-foot">
+              <button type="button" className="v75-checkout-btn" onClick={() => requestRestaurantOrder()} disabled={orderBusy || cartItems.length === 0}>
+                <span className="v75-checkout-label">{orderBusy ? 'بيتبعت…' : 'إتمام الطلب'} <ChevronLeft size={16} /></span>
+                <span className="v75-checkout-total">{restaurantFee != null ? money(promoTotalAfterDiscount(cartFoodTotal, restaurantFee, promoDiscountNow)) : money(cartFoodTotal - promoDiscountNow)}</span>
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </div>
   ) : null
@@ -12055,6 +12332,7 @@ export default function App() {
       {appRole === 'passenger' && role !== 'passenger' && passengerHeader}
       {noticeModal}
       {menuModal}
+      {itemDetailSheet}
       {cartDrawer}
       {addressSheet}
       {foodAddressSheet}
