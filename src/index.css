@@ -1257,7 +1257,7 @@ button.kh-addr-card { font-family: inherit; color: inherit; text-align: start; w
 .v79-gold-dot { width: 8px; height: 8px; border-radius: 50%; background: #D97706; display: inline-block; }
 .v79-auth-card .auth-phone-line { text-align: center; font-weight: 800; }
 /* 3) الشريط العلوي للعميل — كحلي صريح */
-.v79-topbar { background: #0F172A; border-radius: 0 0 28px 28px; }
+.v79-topbar { background: #0F172A; border-radius: 0 0 28px 28px; position: sticky; top: 0; z-index: 50; }
 .v79-topbar .kh-topbar-title span { color: #94A3B8; }
 /* v80 — الشريط العلوي زي طلبات: صف عنوان توصيل + أزرار دائرية بأيقونات lucide */
 .v79-topbar-row { display: flex; align-items: center; gap: 10px; }

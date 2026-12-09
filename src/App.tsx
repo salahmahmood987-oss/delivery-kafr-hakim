@@ -5550,61 +5550,6 @@ export default function App() {
   /** (v34) شريط عنوان التوصيل المحفوظ — للرئيسية وتبويب المطاعم.
    *  قبل كده الرئيسية مكنتش بتعرض العنوان المحفوظ ولا فيه طريقة
    *  تغيّره من هناك، فالمطاعم كانت بتختفي من غير ما العميل يعرف ليه. */
-  const savedAddressBar = () => {
-    // (v52) قبل أول مزامنة للعميل متعرضش العنوان القديم المخزّن محلياً
-    // لحظياً — رسالة تحميل بس لحد ما السيرفر يرد (في الوضع التجريبي
-    // passengerSynced بيبقى true فوراً فمفيش أي تأثير هناك).
-    if (!passengerSynced) {
-      return (
-        <div className="kh-addr-card empty">
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <b>📍 عنوان التوصيل</b>
-            <div className="muted">جارٍ تحميل عنوانك…</div>
-          </div>
-        </div>
-      )
-    }
-    const saved = state.passenger?.savedAddress
-    if (!saved) {
-      // (v40) الوجهة المتحددة هي عنوان التوصيل — الكارت ميقولش
-      // «لسه متحددش» والمطاعم ظاهرة أصلاً على أساسها. الرسالة
-      // الفاضية بتظهر بس لما مفيش لا عنوان محفوظ ولا وجهة.
-      if (destination) {
-        const destDetails = addressDetailsLine({ building: addrBuilding, apartment: addrApartment, floor: addrFloor, landmark: addrLandmark })
-        return (
-          <div className="kh-addr-card">
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <b>📍 عنوان التوصيل</b>
-              <div>{cleanAddressLabel(destination.label)}</div>
-              {destDetails ? <div className="muted">{destDetails}</div> : null}
-            </div>
-            <button type="button" className="btn small soft" onClick={() => openAddressSheet('edit')}>✏️ تغيير</button>
-          </div>
-        )
-      }
-      return (
-        <div className="kh-addr-card empty">
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <b>📍 عنوان التوصيل</b>
-            <div className="muted">لسه متحددش — حدّده عشان تشوف أقرب المطاعم ليك.</div>
-          </div>
-          <button type="button" className="btn small" onClick={() => setCustTab('rides')}>حدّده من الخريطة</button>
-        </div>
-      )
-    }
-    const details = addressDetailsLine({ building: saved.building, apartment: saved.apartment, floor: saved.floor, landmark: saved.landmark })
-    return (
-      <div className="kh-addr-card">
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <b>📍 عنوان التوصيل</b>
-          <div>{savedAddressLabel(saved)}</div>
-          {details ? <div className="muted">{details}</div> : null}
-        </div>
-        <button type="button" className="btn small soft" onClick={() => openAddressSheet('edit')}><Pencil size={13} /> تغيير</button>
-      </div>
-    )
-  }
-
   /** (v26) كارت تفصيلة الحساب — الأكل + التوصيل = الإجمالي.
    *  (v36) fee = null يعني التوصيل لسه «حسب المسافة» (مفيش عنوان) —
    *  بيتعرض كده صراحةً بدل رقم ثابت مضلّل. */
@@ -9116,7 +9061,6 @@ export default function App() {
                   </button>
                 </div>
               </div>
-              {savedAddressBar()}
               <div className="kh-sec-head">
                 <h3>المحلات والمطاعم</h3>
                 <button type="button" onClick={() => setCustTab('food')}>عرض الكل ←</button>
