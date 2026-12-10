@@ -1229,6 +1229,15 @@ export default function App() {
   // مطفية للهدف ده بس، وبترجع لوحدها لما الهدف يتغير — مطعم ← عميل).
   const [navRoute, setNavRoute] = useState<NavRoute | null>(null)
   const [navLoading, setNavLoading] = useState(false)
+  // (v89) فشل جلب خط السير من غير طريق قديم معروض — رسالة واضحة
+  // ومستمرة للمندوب في لوحة العمل (مش صمت زي قبل كده). بتتطفي لما
+  // طريق حقيقي ييجي، أو لما الهدف يختفي، أو لما يبدأ جلب جديد.
+  const [navRouteFailed, setNavRouteFailed] = useState(false)
+  // (v89) مراية للطريق المعروض — عشان فرع الفشل في الـ effect يعرف
+  // لحظة الفشل نفسه إذا كان فيه طريق قديم (يفضل صامت، قرار v46)
+  // ولا مفيش (تظهر رسالة الفشل).
+  const navRouteRef = useRef<NavRoute | null>(null)
+  useEffect(() => { navRouteRef.current = navRoute }, [navRoute])
   const [navOffFor, setNavOffFor] = useState<string | null>(null)
   // (v47) وضع الخريطة الكاملة للكابتن — من زرار 🎯 والملاحة شغالة:
   // الخريطة بتملا الشاشة، واللافتة فوق وكارت عنوان مدمج تحت، وكل حاجة
@@ -5432,11 +5441,13 @@ export default function App() {
     if (!target || !driverPos) {
       if (navRoute) setNavRoute(null)
       navFetchedKeyRef.current = null
+      setNavRouteFailed(false)
       return
     }
     if (navOffFor === target.key) {
       if (navRoute) setNavRoute(null)
       navFetchedKeyRef.current = null
+      setNavRouteFailed(false)
       return
     }
     const lastPos = navLastFetchPosRef.current
@@ -5465,10 +5476,14 @@ export default function App() {
           navLastFetchPosRef.current = from
           navLastFetchAtRef.current = Date.now()
           setNavRoute(route)
+          setNavRouteFailed(false)
         } else {
           navLastFailAtRef.current = Date.now()
           // (v46) فشل الجلب ميمسحش الطريق القديم — الأرقام القديمة
           // بتفضل ظاهرة لحد ما جلبة جديدة تنجح.
+          // (v89) بس لو مفيش طريق قديم معروض أصلاً، الفشل مبقاش
+          // صامت: رسالة الفشل بتظهر للمندوب في لوحة العمل.
+          if (!navRouteRef.current) setNavRouteFailed(true)
         }
       })
     }, keyChanged ? 0 : 1200)
@@ -5689,12 +5704,23 @@ export default function App() {
   }, [driverPos?.lat, driverPos?.lng, navRoute, navTarget, navNext, navLoading, navRerouting, navOffFor])
 
   /** (v32) تشغيل الملاحة يدوياً من زرار «🧭 شغّل الملاحة» — بيلغي
-   *  «مغادرة» وبيلغي مهلة الفشل وبيجلب الطريق فوراً. */
+   *  «مغادرة» وبيلغي مهلة الفشل وبيجلب الطريق فوراً.
+   *  (v89) بيطفي رسالة الفشل كمان — جلب جديد شغال دلوقتي. */
   const startNav = () => {
     setNavOffFor(null)
     navLastFailAtRef.current = 0
     navFetchedKeyRef.current = null
+    setNavRouteFailed(false)
     setNavNonce((n) => n + 1)
+  }
+
+  /** (v89) «🔄 حاول تاني» من رسالة فشل خط السير — جلب فوري بيتخطى
+   *  مهلة الـ 60 ثانية مرة واحدة: startNav بيصفّر مفتاح آخر جلب
+   *  فالهدف بيتعامل كهدف جديد وبيتخطى الـ 60 ثانية والـ 10 ثواني
+   *  والـ 150 متر. الـ debounce (1.2 ثانية) بيفضل زي ما هو. */
+  const retryNavFetch = () => {
+    setNavRouteFailed(false)
+    startNav()
   }
 
   /** (v33) زرار «🧭 شغّل الملاحة» الظاهر دايماً — بيمشّي الكابتن خطوة بخطوة:
@@ -7221,7 +7247,7 @@ export default function App() {
                 (v33) الزرار بقى ظاهر دايماً لما يكون فيه طلب مطعم ظاهر للكابتن
                 (مسند/مستلم أو جاهز قابل للحجز) — والدوسة عليه بتمشّي خطوة
                 بخطوة (handleNavStartClick): متاح؟ نشط؟ قابل للحجز؟ */}
-            {hasVisibleRestaurantOrder && !navRoute && !navLoading && (
+            {hasVisibleRestaurantOrder && !navRoute && !navLoading && !navRouteFailed && (
               <button type="button" className="kh-nav-start" onClick={handleNavStartClick}>🧭 شغّل الملاحة</button>
             )}
             {/* (v33-د) إعادة توجيه جارية — مكان اللافتة لحد ما الطريق الجديد ييجي. */}
@@ -7230,6 +7256,20 @@ export default function App() {
             )}
             {navTarget && !navRoute && navLoading && !navRerouting && (
               <div className="kh-nav-start" aria-live="polite">جارٍ تحميل الطريق…</div>
+            )}
+            {/* (v89) فشل جلب خط السير من غير طريق قديم معروض — رسالة
+                واضحة ومستمرة (مش تنبيه عابر) في مكان الملاحة: زرار
+                «حاول تاني» بيجلب فوراً من غير ما يستنى مهلة الـ 60
+                ثانية، وزرار «خريطة خارجية» بيفتح اتجاهات جوجل.
+                الرسالة بتختفي لوحدها أول ما طريق حقيقي ييجي. */}
+            {navTarget && !navRoute && !navLoading && navRouteFailed && (
+              <div className="kh-nav-fail" dir="rtl" aria-live="polite">
+                <div className="kh-nav-fail-msg">⚠️ الشبكة ضعيفة — خط السير مجاش</div>
+                <div className="kh-nav-fail-actions">
+                  <button type="button" className="kh-nav-fail-btn" onClick={retryNavFetch}>🔄 حاول تاني</button>
+                  <button type="button" className="kh-nav-fail-btn" onClick={() => void openExternalMaps({ lat: navTarget.to.lat, lng: navTarget.to.lng })}>🌍 خريطة خارجية</button>
+                </div>
+              </div>
             )}
           </div>
         )

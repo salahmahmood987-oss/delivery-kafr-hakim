@@ -1,6 +1,6 @@
 // Node logic test for the v46 nav display smoothing in src/nav.ts — run with:
 //   node src/nav.test.ts   (from the app dir; Node 24 strips types by default)
-import { navChooserTargetForOrder, navChooserTargetForRide, nextNavDisplay } from './nav.ts'
+import { navChooserTargetForOrder, navChooserTargetForRide, nextNavDisplay, OSRM_TIMEOUT_MS } from './nav.ts'
 import type { NavDisplayState } from './nav.ts'
 
 let failures = 0
@@ -90,6 +90,9 @@ check('v73 chooser: no restaurant -> null', navChooserTargetForOrder({ status: '
 const RIDE = { pickup: { lat: 30.1, lng: 31.1, label: 'نقطة الركوب' }, destination: { lat: 30.2, lng: 31.2, label: 'الوجهة' } }
 check('v73 chooser ride: not arrived -> pickup', navChooserTargetForRide(RIDE, false), { kind: 'pickup', label: 'نقطة الركوب', lat: 30.1, lng: 31.1 })
 check('v73 chooser ride: arrived -> destination', navChooserTargetForRide(RIDE, true), { kind: 'destination', label: 'الوجهة', lat: 30.2, lng: 31.2 })
+
+// (v89) مهلة جلب OSRM 20 ثانية — 8 ثواني كانت بتموت على شبكة الموبايل الضعيفة
+check('osrm timeout is 20s', OSRM_TIMEOUT_MS, 20000)
 
 if (failures > 0) {
   throw new Error(`${failures} test(s) FAILED`)

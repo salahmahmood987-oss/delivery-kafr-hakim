@@ -43,6 +43,11 @@ export interface NextManeuver {
 
 const OSRM_BASE = 'https://router.project-osrm.org/route/v1/driving'
 
+/** (v89) مهلة جلب خط السير — كانت 8 ثواني فكانت بتموت على شبكة
+ *  الموبايل الضعيفة قبل ما OSRM يرد (السيرفر نفسه سليم: 200 في
+ *  ~1.1 ثانية من شبكة سريعة)؛ 20 ثانية عشان الجلب يكمل. */
+export const OSRM_TIMEOUT_MS = 20000
+
 function haversineM(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
   const R = 6371000
   const dLat = ((b.lat - a.lat) * Math.PI) / 180
@@ -67,7 +72,7 @@ export async function fetchOsrmRoute(
     '?overview=full&geometries=geojson&steps=true'
   try {
     const ctrl = new AbortController()
-    const timer = setTimeout(() => ctrl.abort(), 8000)
+    const timer = setTimeout(() => ctrl.abort(), OSRM_TIMEOUT_MS)
     let res: Response
     try {
       res = await fetch(url, { signal: ctrl.signal })
