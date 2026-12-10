@@ -4346,20 +4346,21 @@ export default function App() {
       return distanceKm(driverPos, a.pickup) - distanceKm(driverPos, b.pickup)
     })
 
-  // (v46) رصد الوصول الجديد للتنبيه على الرئيسية — أي طلب مشوار أو
-  // طلب مطعم جاهز يظهر لأول مرة وهو متاح بيدخل طابور التنبيه (مرة
-  // واحدة بس لكل id في الجلسة، عبر seenArrivalIdsRef). المفتاح النصي
-  // عشان الـ effect ميتشغلش مع كل render (availableRides مصفوفة
-  // جديدة كل مرة). والتنظيف بيشيل من الطابور اللي اتاخد أو اتلغى.
+  // (v46) رصد الوصول الجديد للتنبيه على الرئيسية — أي طلب مشوار متاح،
+  // أو طلب مطعم اتسند ليّا (v90: المندوب مبيشوفش الجاهز اللي لسه
+  // متسندش)، يظهر لأول مرة بيدخل طابور التنبيه (مرة واحدة بس لكل id
+  // في الجلسة، عبر seenArrivalIdsRef). المفتاح النصي عشان الـ effect
+  // ميتشغلش مع كل render (availableRides مصفوفة جديدة كل مرة).
+  // والتنظيف بيشيل من الطابور اللي اتاخد أو اتلغى.
   const arrivalKey = [
     ...availableRides.map((r) => `r:${r.orderNo}`),
-    ...state.restaurantOrders.filter((o) => o.status === 'ready' && !o.driverCode).map((o) => `o:${o.id}`),
+    ...state.restaurantOrders.filter((o) => o.driverCode === myDriverCode && CLAIMABLE_RESTAURANT_STATUSES.includes(o.status)).map((o) => `o:${o.id}`),
   ].sort().join('|')
   useEffect(() => {
     if (!state.driver.online) return
     const current: ArrivalItem[] = [
       ...availableRides.map((r) => ({ kind: 'ride' as const, id: r.orderNo })),
-      ...state.restaurantOrders.filter((o) => o.status === 'ready' && !o.driverCode).map((o) => ({ kind: 'restaurant' as const, id: o.id })),
+      ...state.restaurantOrders.filter((o) => o.driverCode === myDriverCode && CLAIMABLE_RESTAURANT_STATUSES.includes(o.status)).map((o) => ({ kind: 'restaurant' as const, id: o.id })),
     ]
     const currentIds = new Set(current.map((x) => x.id))
     setArrivalQueue((q) => {
@@ -4615,23 +4616,6 @@ export default function App() {
     return true
   }
 
-  /** (v19) زرار «هوصّل الطلب ده» — بالحجز الذرّي، ولو اتاخد من كابتن تاني
-   *  بيظهر تنبيه بدل ما يكتب فوقه. */
-  async function claimOrderClick(o: RestaurantOrder) {
-    // (v45/v48) معاك طلب معلّق إرجاعه — رجّع الأكل للمطعم الأول قبل ما تاخد طلب جديد.
-    if (myPendingReturnOrder || pendingReturnRef.current) {
-      showNotice('رجّع الطلب اللي معاك للمطعم الأول ↩️ — وبعدها تقدر تاخد طلبات جديدة')
-      return
-    }
-    // (v73) في بريك — انهي البريك الأول عشان تاخد طلبات.
-    if (isDriverOnBreak(state.driver)) {
-      showNotice('إنت في بريك دلوقتي ☕ — انهي البريك الأول عشان تاخد طلبات.')
-      return
-    }
-    const ok = await claimOrder(o)
-    if (!ok) showNotice('الطلب ده اتاخد من كابتن تاني')
-  }
-
   // (v19) طلب مطعم شغال معايا دلوقتي — مسند ليّا ولسه بيتجهز/جاهز، أو
   // استلمته فعلاً وبوصّله. طول ما فيه واحد شغال مفيش إسناد تلقائي جديد.
   const myActiveRestaurantOrder = state.restaurantOrders.find((o) => o.driverCode === myDriverCode && [...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(o.status))
@@ -4653,13 +4637,12 @@ export default function App() {
   const pendingReturnRef = useRef<RestaurantOrder | undefined>(undefined)
   pendingReturnRef.current = myPendingReturnOrder
 
-  // (v31) فيه طلب مطعم ظاهر للكابتن دلوقتي؟ مسند/مستلم ليّا، أو جاهز
-  // قابل للحجز (القايمة التانية مخفية لو مش مندوب توصيل).
-  // بيتحكم في إخفاء سطر «مفيش طلبات دلوقتي.» لما يكون فيه طلب مطعم.
+  // (v90) فيه طلب مطعم ظاهر للكابتن دلوقتي؟ مسند/مستلم ليّا بس —
+  // المندوب ما بيختارش أوردرات: الجاهز اللي لسه متسندش مبيظهرلوش.
+  // بيتحكم في إظهار زرار «🧭 شغّل الملاحة».
   const hasVisibleRestaurantOrder =
     state.restaurantOrders.some((o) => o.driverCode === myDriverCode && [...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(o.status)) ||
-    !!myPendingReturnOrder ||
-    (isCourier && state.restaurantOrders.some((o) => o.status === 'ready' && !o.driverCode))
+    !!myPendingReturnOrder
 
   // (v19) الإسناد التلقائي لطلبات المطاعم — أول ما طلب جديد يتخلق (المطعم
   // بيشتغل عليه فوراً من غير تأكيد) بيتحمّل على كابتن متاح بوضع أوردرات
@@ -5162,9 +5145,9 @@ export default function App() {
 
   /** (v73) يفتح نافذة اختيار الملاحة لطلب مطعم — الهدف من
    *  navChooserTargetForOrder (المطعم قبل الاستلام، العميل بعدها).
-   *  خريطة التطبيق: طلب مسند/مستلم → startNav (الهدف أصلاً مضبوط على
-   *  نفس الطلب)؛ طلب جاهز قابل للحجز → الحجز الأول (نفس سلوك زرار
-   *  «شغّل الملاحة»). */
+   *  خريطة التطبيق: طلب مسند/مستلم ليّا → startNav (الهدف أصلاً مضبوط
+   *  على نفس الطلب). (v90) طلب مش مسند ليّا مبيتفتحلوش ملاحة أصلاً —
+   *  المندوب ما بيختارش أوردرات. */
   const openOrderNavChooser = (o: RestaurantOrder) => {
     const rest = restaurantForOrder(o)
     const target = navChooserTargetForOrder(o, rest)
@@ -5177,13 +5160,18 @@ export default function App() {
         // الدوسة ترد بتنبيه واضح ومبتشغّلش الملاحة (قبل كده startNav
         // كانت بتتنادى والـ effect بيرجع بصمت من غير طريق ولا تنبيه).
         // النافذة بتفضل مفتوحة عشان يجرّب تاني أول ما الـ GPS ييجي.
-        if (isMine && !driverPos) {
+        // (v90) طلب مش مسند ليّا: مفيش ملاحة ولا حجز — المندوب
+        // ما بيختارش أوردرات.
+        if (!isMine) {
+          showNotice('الأوردر ده مش مسند لك.')
+          return
+        }
+        if (!driverPos) {
           showNotice('موقعك لسه موصلش — شغّل الـ GPS واستنى ثواني وحاول تاني.')
           return
         }
         setNavChooser(null)
-        if (isMine) startNav()
-        else void claimOrderClick(o)
+        startNav()
       },
     })
   }
@@ -5724,9 +5712,9 @@ export default function App() {
   }
 
   /** (v33) زرار «🧭 شغّل الملاحة» الظاهر دايماً — بيمشّي الكابتن خطوة بخطوة:
-   *  مش متاح → تنبيه واضح (من غير ما يغيّر حالته)؛ طلب قابل للحجز → يحجزه
-   *  وبعدها الملاحة تشتغل لوحدها من الـ effect؛ نشط ومتاح → startNav؛
+   *  مش متاح → تنبيه واضح (من غير ما يغيّر حالته)؛ نشط ومتاح → startNav؛
    *  نشط من غير هدف بإحداثيات / من غير GPS → تنبيه بالسبب بالظبط.
+   *  (v90) مفيش طلب نشط → تنبيه بس؛ المندوب ما بيختارش أوردرات.
    *  الدوسة عمرها ما تبقى ميتة من غير رد. */
   const handleNavStartClick = () => {
     if (!state.driver.online) {
@@ -5756,15 +5744,8 @@ export default function App() {
       startNav()
       return
     }
-    // (v69) الطلب الجاهز القابل للحجز — للمناديب بس.
-    const claimable =
-      isCourier
-        ? state.restaurantOrders.find((o) => o.status === 'ready' && !o.driverCode)
-        : undefined
-    if (claimable) {
-      void claimOrderClick(claimable)
-      return
-    }
+    // (v90) مفيش طلب نشط — المندوب ما بيختارش أوردرات، فمفيش حجز
+    // من هنا؛ الأوردرات بتتسند له أوتوماتيك.
     showNotice('مفيش طلب مطعم ظاهر دلوقتي.')
   }
 
@@ -6454,7 +6435,7 @@ export default function App() {
    *  من فوق: أيقونة المطعم + اسمه + الوصول المتوقع + العناوين + شارة
    *  الحالة + رقم الطلب الكبير + العميل + أصناف قابلة للفتح + الفلوس
    *  على مراحل + زرار أسود كبير للتأكيد. */
-  const restaurantOrderSheet = (o: RestaurantOrder, stage: 'claimable' | 'assigned' | 'pickedUp') => {
+  const restaurantOrderSheet = (o: RestaurantOrder, stage: 'assigned' | 'pickedUp') => {
     // (v68) كارت استلام من مندوب عطلان — المندوب التاني لسه مستلمش الأكل
     // من العطلان: الشيت العادي بيتستبدل بكارت الاستلام الخاص (مكان
     // العطلان ورقمه + «وصلت واستلمت ✅»)، ورقم العميل ولوكيشن العميل
@@ -6524,8 +6505,8 @@ export default function App() {
     // بتظهر بس بعد الاستلام.
     const isPickedUp = o.status === 'picked_up'
     // (v28) رسايل شات الطلب غير المقروءة عند الكابتن — بتظهر شارة حمرا
-    // على زرار 💬 (مفيش شات في مرحلة «جاهز للاستلام» لسه — الطلب مش مسند ليّا)
-    const chatUnread = stage !== 'claimable' ? orderChatUnread(orderChatThreadId('restaurant', o.id), 'driver') : 0
+    // على زرار 💬.
+    const chatUnread = orderChatUnread(orderChatThreadId('restaurant', o.id), 'driver')
     return (
       <div key={o.id} className="kh-order-sheet v78-live-sheet v79-live-sheet">
         <div className="sheet-handle" />
@@ -6567,7 +6548,7 @@ export default function App() {
             </div>
           </div>
           {driverRestaurantLoc(o)}
-          <div className="v79-live-money">{driverOrderMoneyBox(o, stage === 'claimable' ? 'full' : stage)}</div>
+          <div className="v79-live-money">{driverOrderMoneyBox(o, stage)}</div>
           <div className="muted">الدفع: كاش عند الاستلام 💵</div>
           <button type="button" className="kh-items-toggle" onClick={toggleItems} aria-expanded={expanded}>
             <span aria-hidden>{expanded ? '⌃' : '⌄'}</span> {itemsLabel(o.items.length)}
@@ -6646,11 +6627,8 @@ export default function App() {
             </div>
           </footer>
         )}
-        {stage === 'claimable' && (
-          <footer className="v79-live-footer">
-            <button type="button" className="v79-live-claim" onClick={() => void claimOrderClick(o)}>هوصّل الطلب ده {effectiveDriver.vehicleType === 'tuk-tuk' ? '🛺' : '🏍️'}</button>
-          </footer>
-        )}
+        {/* (v90) فوتر الحالة claimable اتحذف — المندوب ما بيختارش
+            أوردرات، فمفيش زرار «هوصّل الطلب ده» هنا أصلاً. */}
       </div>
     )
   }
@@ -6973,17 +6951,15 @@ export default function App() {
         </div>
       ))}
       </section>
-      {/* (v14) طلبات المطاعم الجاهزة للمناديب بس — كابتن المشاوير
-          مبياخدش أوردرات مطاعم أصلاً. الشيتات نفسها زي ما هي
-          (restaurantOrderSheet 'claimable') — القسم بس اتعاد تصميمه. */}
-      {isCourier && (
+      {/* (v90) المندوب ما بيختارش أوردرات — القسم ده بقى حالة فاضية بس:
+          الأوردر المسند له بيظهر كشيت فوق الخريطة، والجاهز اللي لسه
+          متسندش مبيظهرلوش خالص. */}
+      {isCourier && !myActiveRestaurantOrder && !myPendingReturnOrder && (
         <section className="v79-wb-sec">
           <div className="v79-wb-sec-head">
-            <h3><Package size={15} />طلبات مطاعم جاهزة للتوصيل</h3>
-            <span className="v79-wb-count">{state.restaurantOrders.filter((o) => o.status === 'ready' && !o.driverCode).length}</span>
+            <h3><Package size={15} />أوردرك الحالي</h3>
           </div>
-          {state.restaurantOrders.filter((o) => o.status === 'ready' && !o.driverCode).length === 0 && <p className="muted">مفيش طلبات مطاعم جاهزة دلوقتي.</p>}
-          {state.restaurantOrders.filter((o) => o.status === 'ready' && !o.driverCode).map((o) => restaurantOrderSheet(o, 'claimable'))}
+          <p className="muted">🍽️ مفيش أوردر معاك دلوقتي — الأوردرات بتتسند لك أوتوماتيك.</p>
         </section>
       )}
       {/* (v22) طلباتي المسندة والمستلمة بتظهر كشيت أبيض فوق الخريطة
@@ -7006,8 +6982,9 @@ export default function App() {
   )
 
   // (v46) كارت تنبيه الوصول الجديد على الرئيسية — بيعرض الأحدث في
-  // الطابور مع عدّ الباقي، وبيفضل لحد ما الكابتن يقبل/يحجز أو يتجاهله
+  // الطابور مع عدّ الباقي، وبيفضل لحد ما الكابتن يتصرّف فيه أو يتجاهله
   // (مش بيختفي لوحده). مكانه فوق الشيتات مباشرة تحت الخريطة.
+  // (v90) أوردرات المطاعم فيه بقت المسندة ليّا بس — من غير حجز يدوي.
   const newArrivalCard = (() => {
     // (v48) معاك إرجاع معلّق — مفيش تنبيهات وصول جديدة؛ الطلبات
     // الجديدة بتستنى ورا بطاقة الإرجاع لحد ما ترجّع الأكل وتأكد.
@@ -7050,11 +7027,13 @@ export default function App() {
     }
     const o = state.restaurantOrders.find((x) => x.id === item.id)
     if (!o) return null
+    // (v90) الكارت ده بقى إشعار بس: الطابور مبيحطّش غير الأوردرات
+    // المسندة ليّا — من غير أي زرار حجز، وزراره اتجه للمطعم بس.
     return (
       <div className="kh-order-sheet kh-arrival-card">
         <div className="kh-order-head">
           <div>
-            <b style={{ fontSize: 18 }}>🆕 طلب مطعم جاهز</b>
+            <b style={{ fontSize: 18 }}>🆕 أوردر جديد اتسند لك</b>
             <div className="muted">{o.restaurantName}</div>
           </div>
           <button type="button" className="btn small soft" onClick={() => dismissArrival(item.id)} aria-label="تجاهل الطلب">✕</button>
@@ -7064,8 +7043,7 @@ export default function App() {
           <span className="kh-window-code">🪟 شباك {orderPickupCode(o)} — طلب #{orderDisplayNo(o)}</span>
         </div>
         <div style={{ marginTop: 8 }}>أجرتك: <b>{money(o.deliveryFee)}</b> — الدفع كاش عند الاستلام 💵</div>
-        {rest > 0 && <p className="muted">+{rest} طلبات تانية مستنية — الأحدث معروض هنا.</p>}
-        <button className="btn" style={{ marginTop: 8 }} onClick={() => { dismissArrival(item.id); void claimOrderClick(o) }}>هوصّل الطلب ده {effectiveDriver.vehicleType === 'tuk-tuk' ? '🛺' : '🏍️'}</button>
+        <button className="btn" style={{ marginTop: 8 }} onClick={() => { dismissArrival(item.id); openOrderNavChooser(o) }}>🧭 اتجه للمطعم</button>
       </div>
     )
   })()
@@ -7245,8 +7223,8 @@ export default function App() {
             {/* (v32) تشغيل الملاحة يدوياً — بيظهر لما يكون فيه طريق مرسوم (مطفي من «مغادرة» أو فشل الجلب).
                 ولو الجلب شغال بيظهر «جارٍ تحميل الطريق…» بدل الزرار.
                 (v33) الزرار بقى ظاهر دايماً لما يكون فيه طلب مطعم ظاهر للكابتن
-                (مسند/مستلم أو جاهز قابل للحجز) — والدوسة عليه بتمشّي خطوة
-                بخطوة (handleNavStartClick): متاح؟ نشط؟ قابل للحجز؟ */}
+                (مسند/مستلم ليّا بس — v90) — والدوسة عليه بتمشّي خطوة
+                بخطوة (handleNavStartClick): متاح؟ نشط؟ */}
             {hasVisibleRestaurantOrder && !navRoute && !navLoading && !navRouteFailed && (
               <button type="button" className="kh-nav-start" onClick={handleNavStartClick}>🧭 شغّل الملاحة</button>
             )}
