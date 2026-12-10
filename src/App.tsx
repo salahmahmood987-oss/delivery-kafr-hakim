@@ -1,6 +1,6 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
-import { AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, Banknote, BarChart3, Bell, Bike, Car, CarFront, Check, CheckCircle2, ChevronDown, ChevronLeft, Clock, Coffee, Crosshair, Eye, FileText, Headset, History, Home, IdCard, LayoutGrid, ListOrdered, LogOut, MapPin, MessageSquare, Minus, Package, PackageCheck, Pencil, Phone, Play, Plus, PlusCircle, Rocket, Save, Search, Send, ShieldCheck, ShoppingBag, ShoppingBasket, Sparkles, Square, Store, Tag, Ticket, TicketPercent, Trash2, User, UserPlus, Users, Utensils, UtensilsCrossed, Wallet, Wrench, X, Zap } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, Banknote, Bell, Bike, Car, CarFront, Check, CheckCircle2, ChevronDown, ChevronLeft, ClipboardList, Clock, Coffee, Crosshair, Eye, FileText, Headset, History, Home, IdCard, LayoutGrid, ListOrdered, LogOut, MapPin, MessageSquare, Minus, Package, PackageCheck, Pencil, Phone, Play, Plus, Rocket, Save, Search, Send, ShieldCheck, ShoppingBag, ShoppingBasket, Sparkles, Square, Store, Tag, Ticket, TicketPercent, Trash2, User, UserPlus, Users, Utensils, UtensilsCrossed, Wallet, Wrench, X, Zap } from 'lucide-react'
 import { Geolocation } from '@capacitor/geolocation'
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera'
 import { Capacitor } from '@capacitor/core'
@@ -53,8 +53,8 @@ const menuItemPhotoSrc = (m: MenuItem): string | null => m.photoUrl ?? V76_ITEM_
 const menuItemDesc = (m: MenuItem): string => m.description || V76_ITEM_DESC_FALLBACK[m.name] || ''
 import { APP_VERSION, VERSION_URL } from './version'
 import { DRIVER_ROLE_LABELS, SHIFT_LABELS } from './types'
-import { absentShiftAlertMessage, BREAK_BUDGET_MINUTES, breakElapsedMinutes, breakRemainingForShift, breakRemainingMinutes, breakShiftKeyFor, breakUsedInShift, cairoDateStr, calcPromoDiscount, calcRestaurantDeliveryFee, captainApplicationDecision, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, commissionDeductedFor, courierApplicationDecision, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverPayKind, driverRoleOf, driverTitle, hasPendingApplication, isCourierDeductOrder, isDriverOnBreak, isDriverReachable, isDriverVanished, isStageLate, lateShiftAlertMessage, lateStatusForShift, monthKeyOf, monthLabelAr, newCaptainApplication, newCourierApplication, payToRestaurantFor, promoTotalAfterDiscount, registrationRoleForNewDriver, restaurantMonthTotals, restoreDriverServerFields, returnAmountFor, RETURN_TRIP_HOLDBACK_MS, RETURN_TRIP_MIN_GAIN_KM, RETURN_TRIP_NEAR_RESTAURANT_KM, returnTripGainKm, roleAllowsService, roleToWorkMode, shiftActiveAt, shiftRemainingMinutes, shiftStartDate, sortCaptainApplicationsQueue, vehiclePickReady, type ShiftHours } from './pricing'
-import { accrueCourierDueTx, approvePaymentTx, applyCommissionTx, applyRatingTx, applySettlementTx, claimRestaurantOrderTx, collectCourierDueTx, createRestaurantOrder, createRestaurantOrderWithPromoTx, createSupportTicket, deleteDocById, firebaseEnabled, loadAdminSettings, loadCaptainApplicationPhoto, loadCaptainApplicationPhotos, loadDoc, loadDocChecked, loadLaunch, loadLaunchChecked, loadSupportPhones, markOrderChatRead, nextCaptainApplicationNumber, nextOrderNumber, nextRestaurantOrderNumber, normalizeCaptainApplication, normalizeSavedAddress, orderChatThreadId, promoRejectMessage, saveAdminSettings, saveCaptainApplication, saveCaptainApplicationPhoto, saveCourierApplication, saveLocationTrail, saveMenuItem, saveMonitoringAlert, saveMonitoringPhones, saveOfflineGap, savePromoCode, saveRestaurant, saveSalaryPayment, saveShiftReport, saveSupportPhones, sendOrderChatMessage, sendSupportMessage, setFirestoreErrorHandler, settleDriverOwedTx, subscribeCall, subscribeCaptainApplication, subscribeCaptainApplications, subscribeCourierApplications, subscribeCourierDues, subscribeDrivers, subscribeLaunchWaitlist, subscribeMenuItems, subscribeMonitoringAlerts, subscribeMonitoringPhones, subscribeMySupportChats, subscribeMySupportTickets, subscribeOfflineGaps, subscribeOrderChat, subscribePassengers, subscribePayments, subscribePromoCodes, subscribeRestaurantOrders, subscribeRestaurants, subscribeRides, subscribeSalaryPayments, subscribeShiftReports, subscribeSupportChat, subscribeSupportChats, subscribeSupportPhones, subscribeSupportTickets, subscribeWaitlist, supportThreadIdFor, transferBreakdownOrderTx, transferRestaurantOrderTx, updateCallDoc, updateRestaurantOrder, updateSupportTicket, uploadImageAsDataUrl, saveDoc, validatePromoCode } from './firebaseDb'
+import { absentShiftAlertMessage, BREAK_BUDGET_MINUTES, breakElapsedMinutes, breakRemainingForShift, breakRemainingMinutes, breakShiftKeyFor, breakUsedInShift, cairoDateStr, calcPromoDiscount, calcRestaurantDeliveryFee, captainApplicationDecision, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, commissionDeductedFor, courierApplicationDecision, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverPayKind, driverRoleOf, driverTitle, hasPendingApplication, isCourierDeductOrder, isDriverOnBreak, isDriverReachable, isDriverVanished, isStageLate, lateShiftAlertMessage, lateStatusForShift, monthKeyOf, monthLabelAr, newCaptainApplication, newCourierApplication, payToRestaurantFor, promoTotalAfterDiscount, registrationRoleForNewDriver, restaurantMonthTotals, restoreDriverServerFields, returnAmountFor, RETURN_TRIP_HOLDBACK_MS, RETURN_TRIP_MIN_GAIN_KM, RETURN_TRIP_NEAR_RESTAURANT_KM, returnTripGainKm, roleAllowsService, roleToWorkMode, shiftActiveAt, shiftRemainingMinutes, shiftStartDate, forceOpenStillValid, forceOpenHoldsFor, sortCaptainApplicationsQueue, vehiclePickReady, type ShiftHours } from './pricing'
+import { accrueCourierDueTx, approvePaymentTx, applyCommissionTx, applyRatingTx, applySettlementTx, claimRestaurantOrderTx, collectCourierDueTx, createRestaurantOrder, createRestaurantOrderWithPromoTx, createSupportTicket, deleteDocById, firebaseEnabled, loadAdminSettings, loadCaptainApplicationPhoto, loadCaptainApplicationPhotos, loadDoc, loadDocChecked, loadLaunch, loadLaunchChecked, loadMonitoringPhones, loadSupportPhones, markOrderChatRead, nextCaptainApplicationNumber, nextOrderNumber, nextRestaurantOrderNumber, normalizeCaptainApplication, normalizeSavedAddress, orderChatThreadId, promoRejectMessage, saveAdminSettings, saveCaptainApplication, saveCaptainApplicationPhoto, saveCourierApplication, saveLocationTrail, saveMenuItem, saveMonitoringAlert, saveMonitoringPhones, saveOfflineGap, savePromoCode, saveRestaurant, saveSalaryPayment, saveShiftReport, saveSupportPhones, sendOrderChatMessage, sendSupportMessage, setFirestoreErrorHandler, settleDriverOwedTx, subscribeCall, subscribeCaptainApplication, subscribeCaptainApplications, subscribeCourierApplications, subscribeCourierDues, subscribeDrivers, subscribeLaunchWaitlist, subscribeMenuItems, subscribeMonitoringAlerts, subscribeMonitoringPhones, subscribeMySupportChats, subscribeMySupportTickets, subscribeOfflineGaps, subscribeOrderChat, subscribePassengers, subscribePayments, subscribePromoCodes, subscribeRestaurantOrders, subscribeRestaurants, subscribeRides, subscribeSalaryPayments, subscribeShiftReports, subscribeSupportChat, subscribeSupportChats, subscribeSupportPhones, subscribeSupportTickets, subscribeWaitlist, supportThreadIdFor, transferBreakdownOrderTx, transferRestaurantOrderTx, updateCallDoc, updateRestaurantOrder, updateSupportTicket, uploadImageAsDataUrl, saveDoc, validatePromoCode } from './firebaseDb'
 import { VoiceCall } from './voiceCall'
 import type { VoiceCallEvent } from './voiceCall'
 import { getFirebaseAuth } from './firebaseApp'
@@ -86,7 +86,7 @@ import {
   SERVICE_LABELS,
   VEHICLE_LABELS,
 } from './types'
-import type { AdminSettings, BreakdownReport, CaptainApplication, CaptainApplicationPhotoKey, CourierApplication, CourierDue, DriverProfile, DriverRole, LatLng, LaunchSettings, MenuItem, Offer, OfflineGap, OrderChat, PaymentRequest, PromoCode, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, Role, SalaryPayment, SavedAddress, ServiceKind, ShiftId, SupportChat, SupportTicket, VehicleType, WorkMode } from './types'
+import type { AdminSettings, BreakdownReport, CaptainApplication, CaptainApplicationPhotoKey, CourierApplication, CourierDue, DriverProfile, DriverRole, LatLng, LaunchSettings, MenuItem, MonitoringAlert, Offer, OfflineGap, OrderChat, PaymentRequest, PromoCode, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, Role, SalaryPayment, SavedAddress, ServiceKind, ShiftId, SupportChat, SupportTicket, VehicleType, WorkMode } from './types'
 
 function stars(value: number, onRate?: (n: number) => void) {
   return (
@@ -928,6 +928,17 @@ export default function App() {
   function clearAllVerification() {
     saveVerifiedPhones({})
     update({ driver: defaultDriver(), passenger: null })
+    // (v87-fix) مسح متزامن للملفين من النسخة المحفوظة على الجهاز —
+    // من غيره الحفظ المثبّط (1.5 ثانية) كان ممكن يسيب نسخة قديمة
+    // فيها phoneVerified: true، فترحيل التوثيق عند إعادة التحميل
+    // كان بيرجّع رقم العميل موثّق والجلسة ترجع (كونسول الدعم كان
+    // بيتحبس بعد الخروج). المسح هنا فوري ومش بيستنى المؤقّت.
+    try {
+      const stored = loadState()
+      saveState({ ...stored, driver: defaultDriver(), passenger: null })
+    } catch {
+      /* تجاهل — المسح في الذاكرة هو الأساس */
+    }
     localStorage.removeItem('deliverykafrhakim-app-role')
     setAppRole(null)
     setRole('passenger')
@@ -1152,7 +1163,14 @@ export default function App() {
   }, [])
   const supportStatusPill = <span className="kh-pill">{browserOnline ? 'متصل' : 'غير متصل'}</span>
   // (v6) تبويبات لوحة الإدارة الفرعية على شبه الديمو
-  const [adminTab, setAdminTab] = useState<'stats' | 'accounts' | 'add-store' | 'pricing' | 'stores' | 'more' | 'support' | 'monitor'>('stats')
+  const [adminTab, setAdminTab] = useState<'stats' | 'users' | 'captains' | 'wallet' | 'add-store' | 'pricing' | 'stores' | 'more' | 'support' | 'monitor'>('stats')
+  /** (v87) تبويبات المتابعة المقسّمة حسب تصميم جيمناي: الرئيسية/المناديب/التنبيهات/الأوردرات. */
+  const [monitorTab, setMonitorTab] = useState<'home' | 'couriers' | 'alerts' | 'orders'>('home')
+  const [monitorCourierSearch, setMonitorCourierSearch] = useState('')
+  const [monitorCourierFilter, setMonitorCourierFilter] = useState<'all' | 'online' | 'busy' | 'idle'>('all')
+  const [monitorAlertFilter, setMonitorAlertFilter] = useState<'all' | 'shift' | 'gps' | 'late'>('all')
+  /** (v87) بحث مستحقات المحفظة باسم المندوب. */
+  const [adminWalletSearch, setAdminWalletSearch] = useState('')
   // (v79 wave 2 — إدارة) حالة محلية: مرحلة إضافة المطعم + بحث/فلتر المحلات.
   const [v79AddStage, setV79AddStage] = useState(1)
   const [v79StoresQuery, setV79StoresQuery] = useState('')
@@ -1337,6 +1355,8 @@ export default function App() {
   const [locDraft, setLocDraft] = useState<Record<string, { lat: number; lng: number }>>({})
   const [locPicking, setLocPicking] = useState<Record<string, boolean>>({})
   const [locEditOpen, setLocEditOpen] = useState<Record<string, boolean>>({})
+  // (v87-fix) كروت المطاعم: أي كارت موسّع لمنطقة التعديل.
+  const [storeCardOpen, setStoreCardOpen] = useState<Record<string, boolean>>({})
   const [newRestaurantPhotoFile, setNewRestaurantPhotoFile] = useState<File | null>(null)
   const [newMenuPhotoFile, setNewMenuPhotoFile] = useState<File | null>(null)
   const [search, setSearch] = useState('')
@@ -1423,6 +1443,11 @@ export default function App() {
   const [supportTab, setSupportTab] = useState<'tickets' | 'chats' | 'orders'>('tickets')
   // (v36) فلاتر التذاكر في الكونسول — حسب النوع (طلب/شخصي) + بحث برقم الطلب.
   const [supportTicketFilter, setSupportTicketFilter] = useState<'all' | 'order' | 'personal'>('all')
+  // (v87) فلتر حالة التذاكر حسب رسم جيمناي (شاشة 17): جديدة/محتاجة
+  // أدمن/تذاكري/مغلقة. «تذاكري» = اللي حليتها بنفسي (resolvedBy) لأن
+  // التذكرة مفيهاش حقل تعيين لموظف معين؛ و«محتاجة أدمن» = المفتوحة
+  // اللي خيط الشات بتاعها متعلّم needsAdmin.
+  const [supportStatusFilter, setSupportStatusFilter] = useState<'new' | 'needsAdmin' | 'mine' | 'closed'>('new')
   const [supportTicketQuery, setSupportTicketQuery] = useState('')
   // (v35) موظف الدعم بيتصفح كعميل — علامة جلسة بس (مش متخزنة): الكونسول
   // بيتشال مؤقتاً وبيظهر عرض العميل العادي، مع شريط «ارجع للكونسول».
@@ -2110,6 +2135,10 @@ export default function App() {
   // واتحقق رقمُه، بس مفيش ملف سواق ولا طلب تسجيل: بعد ما يتأكد إن
   // مفيش طلب على السيرفر، اختيار المركبة بيتفتح من نفسه عشان يكمل
   // التسجيل. (رقم دعم ميتحولش كابتن، فالإفكت مبيشتغلش عليه.)
+  // (v87-fix) رقم متابعة ميتحولش كابتن برضه — نفس قاعدة الدعم:
+  // الإفكت بيستنى قايمة المتابعة من السيرفر الأول
+  // (monitoringPhonesReady) عشان ميشتغلش قبل ما القايمة توصل
+  // ويحبس موظف متابعة في «تسجيل كابتن جديد» بدل لوحة المتابعة.
   // (v83-fix) بوابة حسم ملف السواق: الإفكت مبيشتغلش غير بعد ما
   // يتأكد في الجلسة دي إن الرقم الحالي فعلاً ملوش ملف سواق
   // (driverDocResolvedForPhone === الرقم الموثق). قبل كده hasDriverDoc
@@ -2128,12 +2157,25 @@ export default function App() {
       !captainRegFormOpen &&
       verifiedPhones?.driver &&
       supportPhonesReady &&
-      !isSupport
+      monitoringPhonesReady &&
+      !isSupport &&
+      !isMonitor
     ) {
       setVehiclePick({ vehicle: null })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appRole, driverProfileLoaded, myCaptainAppLoaded, driverDocResolvedForPhone, hasDriverDoc, myCaptainApplication, vehiclePick, captainRegFormOpen, verifiedPhones?.driver, supportPhonesReady, isSupport])
+  }, [appRole, driverProfileLoaded, myCaptainAppLoaded, driverDocResolvedForPhone, hasDriverDoc, myCaptainApplication, vehiclePick, captainRegFormOpen, verifiedPhones?.driver, supportPhonesReady, monitoringPhonesReady, isSupport, isMonitor])
+  // (v87-fix-2) رقم متابعة مينفعش يفضل في «تسجيل كابتن جديد» تحت أي
+  // ترتيب تحميل — لو vehiclePick اتحط قبل ما قايمة المتابعة توصل، أول
+  // ما الرقم يتعرف كموظف متابعة شاشة التسجيل بتتقفل ولوحة المتابعة
+  // هي اللي تظهر (vehiclePick ليه الأولوية في الرسم على لوحة المتابعة).
+  useEffect(() => {
+    if (isMonitor && (vehiclePick || captainRegFormOpen)) {
+      setVehiclePick(null)
+      setCaptainRegFormOpen(false)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isMonitor, vehiclePick, captainRegFormOpen])
   // (v25) مزامنة حية لبلاغات الدعم — لموظف الدعم والإدارة بس: أي بلاغ
   // جديد يظهر فوراً في كونسول الدعم.
   useEffect(() => {
@@ -2615,6 +2657,8 @@ export default function App() {
           monthlySalary: (doc.monthlySalary as number) ?? cur.monthlySalary ?? 8000,
           owedToAdmin: (doc.owedToAdmin as number) ?? cur.owedToAdmin ?? 0,
           onlineSince: (doc.onlineSince as number | null) ?? cur.onlineSince ?? null,
+          // (v87) لحظة الفتح القسري — من السيرفر كل ما تكون موجودة.
+          shiftForceOpenAt: (doc.shiftForceOpenAt as number | null) ?? cur.shiftForceOpenAt ?? null,
         },
       })
       // (v50) السيرفر هو مصدر «متاح» — لو بيقول متاح لازم GPS في الجلسة
@@ -2623,7 +2667,18 @@ export default function App() {
       // العكس، فالعميل بيشوف الكابتن متاح وهو شايف نفسه متوقف).
       const serverOnline = (doc.online as boolean) ?? false
       if (serverOnline) {
-        const v = await validateRestoredOnline(code)
+        // (v87-fix-3) الفتح القسري بيتفحص قبل طلب الـ GPS — لو ساري،
+        // الاستعادة بتسيبه متاح من غير ما تطلب GPS ولا تكتب أوفلاين على
+        // السيرفر (قبل كده فشل الـ GPS كان بيكتب أوفلاين قبل ما فحص
+        // العلَم يشتغل أصلاً، فالفتح القسري كان بيتقتل في نفس لحظة الدخول).
+        const docForceOpenAt = typeof doc.shiftForceOpenAt === 'number' ? doc.shiftForceOpenAt : null
+        const docShift = (doc.shift as ShiftId) ?? 'none'
+        const docHours = { shift1Start: stateRef.current.admin.shift1Start ?? 12, shift1End: stateRef.current.admin.shift1End ?? 24, shift2Start: stateRef.current.admin.shift2Start ?? 15, shift2End: stateRef.current.admin.shift2End ?? 3 }
+        const docRole = driverRoleOf({ role: doc.role as string | null, vehicleType: doc.vehicleType as VehicleType })
+        const forceOpenBypass = docRole === 'courier' && forceOpenHoldsFor(docShift, docHours, docForceOpenAt, new Date())
+        const v = forceOpenBypass
+          ? { ok: true, lat: (doc.currentLat as number | null) ?? null, lng: (doc.currentLng as number | null) ?? null }
+          : await validateRestoredOnline(code)
         if (cancelled) return
         let online = v.ok
         if (online) {
@@ -2634,9 +2689,17 @@ export default function App() {
           if (role === 'courier') {
             const s = (doc.shift as ShiftId) ?? 'none'
             const hours = { shift1Start: stateRef.current.admin.shift1Start ?? 12, shift1End: stateRef.current.admin.shift1End ?? 24, shift2Start: stateRef.current.admin.shift2Start ?? 15, shift2End: stateRef.current.admin.shift2End ?? 3 }
-            if (s === 'none' || !shiftActiveAt(s, hours, new Date())) {
+            // (v87) الفتح القسري — لو العلَم مرفوع ولسه ساري (نافذة ما
+            // قبل الشفت أو الشفت النشطة)، الاستعادة بتسيبه متاح ومبتكتبش
+            // أوفلاين على السيرفر. لو انتهت النسخة المغطاة، بينزل
+            // أوفلاين وبيمسح العلَم. مندوب من غير شفت (none) اتفتح
+            // قسري بيفضل متاح لحد ما الأدمن يقفله (تأثير نهاية الشفت
+            // مبيشتغلش على none أصلاً).
+            const forceOpenAt = typeof doc.shiftForceOpenAt === 'number' ? doc.shiftForceOpenAt : null
+            const forceOpenHolds = forceOpenAt != null && (s === 'none' || forceOpenStillValid(s, hours, forceOpenAt, new Date()))
+            if ((s === 'none' || !shiftActiveAt(s, hours, new Date())) && !forceOpenHolds) {
               online = false
-              if (driverCodeIsCurrent(stateRef.current.driver)) void saveDoc('drivers', code, { online: false, onlineSince: null })
+              if (driverCodeIsCurrent(stateRef.current.driver)) void saveDoc('drivers', code, { online: false, onlineSince: null, ...(forceOpenAt != null ? { shiftForceOpenAt: null } : {}) })
             }
           }
         }
@@ -3517,6 +3580,13 @@ export default function App() {
     const supportList = await loadSupportPhones()
     setSupportPhones(supportList)
     setSupportPhonesReady(true)
+    // (v87-fix-2) نفس القراءة الفورية لقايمة المتابعة — قبل كده الهبوط
+    // على لوحة المتابعة كان بيعتمد على الاشتراك الحي بس، وfinishAuth
+    // نفسه كان بيحط vehiclePick لأي رقم من غير ملف سواق (ما عدا الدعم)،
+    // فموظف المتابعة كان بيتحبس في «تسجيل كابتن جديد» قبل ما القايمة توصل.
+    const monitoringList = await loadMonitoringPhones()
+    setMonitoringPhones(monitoringList)
+    setMonitoringPhonesReady(true)
     if (authRole === 'passenger') {
       const prev = state.passenger
       const samePhone = prev?.phone === phone
@@ -3617,7 +3687,7 @@ export default function App() {
       const src = ownDoc ?? migrated
       // (v14) كابتن جديد لسه مسجلش = يقدر يختار مركبته مرة واحدة في الملف الشخصي.
       setVehiclePickable(!src)
-      if (!src && !supportList.includes(phone)) {
+      if (!src && !supportList.includes(phone) && !monitoringList.includes(phone)) {
         // (v83) كابتن جديد من غير ملف: الأول نشوف طلب تسجيله — معلق
         // يبقى شاشة الانتظار، ومرفوض يبقى شاشة الرفض مع السبب وإعادة
         // التقديم، ومتوافق من غير ملف (خلل جزئي نادر) يتعمله الملف
@@ -3680,7 +3750,20 @@ export default function App() {
         // ما التحقق يخلص، عشان الحبة والملف ميتعارضوش.
         setDriverProfileLoaded(false)
         const restoredOnline = (src?.online as boolean) ?? (sameDriverPhone ? base.online : undefined) ?? false
-        const validated = restoredOnline ? await validateRestoredOnline(code) : { ok: false, lat: null, lng: null }
+        // (v87-fix-3) الفتح القسري — العلَم بيتحفظ من السيرفر (قبل كده
+        // الملف كان بيتبني من defaultDriver وفيه null، فكل دخول كان
+        // بيمسح العلَم من السيرفر في نفس لحظة فتحه)، وبيتجاوز فحص
+        // الـ GPS: المندوب مفتوح له من الأدمن، فـ«متاح» المحفوظة بتتطبق
+        // من غير GPS في الجلسة دي (الـ GPS هيتأكد لما يتحرك/ياخد
+        // أوردر). من غير التجاوز ده، فشل الـ GPS في متصفح بلا GPS كان
+        // بيكتب أوفلاين على السيرفر ويمسح العلَم في نفس لحظة الدخول.
+        const forceOpenHours: ShiftHours = { shift1Start: stateRef.current.admin.shift1Start ?? 12, shift1End: stateRef.current.admin.shift1End ?? 24, shift2Start: stateRef.current.admin.shift2Start ?? 15, shift2End: stateRef.current.admin.shift2End ?? 3 }
+        const forceOpenHolds = forceOpenHoldsFor(restored.shift, forceOpenHours, restored.shiftForceOpenAt, new Date())
+        const validated = restoredOnline
+          ? (forceOpenHolds
+            ? { ok: true, lat: (src?.currentLat as number | null) ?? null, lng: (src?.currentLng as number | null) ?? null }
+            : await validateRestoredOnline(code))
+          : { ok: false, lat: null, lng: null }
         const driver: DriverProfile = {
           ...defaultDriver(),
           ...(src
@@ -3714,6 +3797,8 @@ export default function App() {
           breakStartedAt: restored.breakStartedAt,
           breakUsedMinutes: restored.breakUsedMinutes,
           breakShiftKey: restored.breakShiftKey,
+          // (v87-fix-3) لحظة الفتح القسري من السيرفر — الدخول ميمسحهاش.
+          shiftForceOpenAt: restored.shiftForceOpenAt,
           onlineSince: validated.ok ? (restored.onlineSince ?? Date.now()) : null,
           // (v34) حالة «متاح» من السيرفر — الملف الافتراضي كان بيطفيها
           // على السيرفر مع كل دخول، فالسواق كان بيبان متوقف بعد ما يسجّل.
@@ -3735,8 +3820,12 @@ export default function App() {
         }
         update({ driver })
         setDriverProfileLoaded(true)
-        void saveDoc('drivers', driver.code, driver as unknown as Record<string, unknown>)
-        void recordDeviceAndIp('drivers', driver.code)
+        // (v87-fix-2) رقم متابعة مينفعش يتخلق له ملف سواق على السيرفر —
+        // موظف مش سواق، والملف كان هيظهره ككابتن وهمي من غير اسم/مركبة.
+        if (!monitoringList.includes(phone)) {
+          void saveDoc('drivers', driver.code, driver as unknown as Record<string, unknown>)
+          void recordDeviceAndIp('drivers', driver.code)
+        }
         if (src) {
           setHasDriverDoc(true)
           // (v83-fix) سواق موجود مينفعش يتحوّل لفلو التسجيل أبداً —
@@ -3764,6 +3853,7 @@ export default function App() {
         // (v40) نفس قاعدة مسار العميل: رقم دعم داخل ككابتن بيهبط في
         // الكونسول، فالترحيب يخاطبه كموظف دعم.
         if (supportList.includes(phone)) showNotice('أهلاً بيك في كونسول الدعم 🎧 — دخول موظف دعم.')
+        else if (monitoringList.includes(phone)) showNotice('أهلاً بيك في لوحة المتابعة 👁️ — دخول موظف متابعة.')
         else showNotice('رقمك اتأكد — أهلاً بيك يا كابتن!')
       }
     }
@@ -4674,6 +4764,14 @@ export default function App() {
     const shift: ShiftId = myDriverServerDoc?.shift ?? effectiveDriver.shift ?? 'none'
     if (shift === 'none') return
     const hours = { shift1Start: state.admin.shift1Start ?? 12, shift1End: state.admin.shift1End ?? 24, shift2Start: state.admin.shift2Start ?? 15, shift2End: state.admin.shift2End ?? 3 }
+    // (v87) الفتح القسري من الأدمن/المتابعة — العلَم بيغطي نسخة الشفت
+    // اللي بتبدأ بعد لحظة الفتح لحد نهايتها؛ قبل بدايتها (نافذة ما قبل
+    // الشفت) التأثير بيتخطاه ويفضل متاح. لما النسخة دي تخلص، التأثير
+    // بيشتغل عادي وبيمسح العلَم. التاريخ ضروري مش boolean بس — شفت 2
+    // بينتهي 03:00 وبعدها «قبل بداية شفت النهاردة» بتبقى صح تاني فوراً،
+    // فلو العلَم boolean كان هيفضل ساري للأبد.
+    const forceOpenAt = myDriverServerDoc?.shiftForceOpenAt ?? state.driver.shiftForceOpenAt ?? null
+    if (forceOpenAt != null && forceOpenStillValid(shift, hours, forceOpenAt, new Date(nowTick))) return
     if (shiftActiveAt(shift, hours, new Date(nowTick))) return
     if (myActiveRestaurantOrder || myCurrentRide || myPendingReturnOrder) return
     const pending = state.restaurantOrders.filter((o) => o.driverCode === myDriverCode && CLAIMABLE_RESTAURANT_STATUSES.includes(o.status))
@@ -4685,10 +4783,12 @@ export default function App() {
     const breakEnd = isDriverOnBreak(state.driver)
       ? { breakStartedAt: null, breakUsedMinutes: breakUsedInShift(state.driver, state.driver.breakShiftKey ?? '') + breakElapsedMinutes(state.driver, Date.now()) }
       : {}
-    update({ driver: { ...state.driver, online: false, onlineSince: null, ...breakEnd } })
+    // (v87) النسخة المغطاة خلصت — العلَم بيتمسح مع القفل التلقائي.
+    const clearForceOpen = forceOpenAt != null ? { shiftForceOpenAt: null } : {}
+    update({ driver: { ...state.driver, online: false, onlineSince: null, ...breakEnd, ...clearForceOpen } })
     onlineValidationRef.current = null
     if (driverCodeIsCurrent(state.driver)) {
-      void saveDoc('drivers', state.driver.code, { online: false, onlineSince: null, ...breakEnd })
+      void saveDoc('drivers', state.driver.code, { online: false, onlineSince: null, ...breakEnd, ...clearForceOpen })
     }
     void saveMonitoringAlert({
       id: `shiftend-${myDriverCode}-${new Date(nowTick).toISOString().slice(0, 10)}-${shift}`,
@@ -4908,7 +5008,7 @@ export default function App() {
       if (d.shiftCloseRequested != null && d.online) {
         const pendingReturn = state.restaurantOrders.some((o) => o.driverCode === d.code && o.returnRequired === true && !o.returnedAt)
         if (!activeOrder && !activeRide && !pendingReturn) {
-          void saveDoc('drivers', d.code, { online: false, onlineSince: null, shiftCloseRequested: null })
+          void saveDoc('drivers', d.code, { online: false, onlineSince: null, shiftCloseRequested: null, shiftForceOpenAt: null })
           void saveMonitoringAlert({ id: `shiftend-${d.code}-${dateStr(now)}-${shift}`, driverCode: d.code, driverName: driverLabel, kind: 'shiftEnded', orderId: null, message: `🔒 الشفت اتقفلت — ${driverLabel} سلّم الأوردر والشفت اتقفلت (طلب إغلاق من الأدمن/المشرف)`, createdAt: now, resolved: true, lat: null, lng: null })
         }
       }
@@ -6924,13 +7024,35 @@ export default function App() {
   const myBreakRemaining = isCourier && state.driver.online && myShiftActiveNow
     ? Math.floor(breakRemainingForShift(state.driver, myBreakShift, myBreakHours, nowTick))
     : null
+  // (v87-fix) المتبقي الحقيقي من الشفت بالدقايق — الشريط كان بيعرض
+  // myBreakRemaining (رصيد البريك بالدقايق) متنسّق كأنه ثواني، فالرقم
+  // كان غلط مرتين: القيمة غلط والصيغة غلط.
+  const myShiftRemainingMin = isCourier && myBreakShift !== 'none'
+    ? shiftRemainingMinutes(myBreakShift, myBreakHours, new Date(nowTick))
+    : null
+  // (v87) الفتح القسري — الحبة بتوضح للمندوب إنه شغال بفتح من الأدمن
+  // في نافذة ما قبل الشفت، بدل «الشفت مش شغال دلوقتي».
+  const myForceOpenAt = myDriverServerDoc?.shiftForceOpenAt ?? state.driver.shiftForceOpenAt ?? null
+  const myForceOpenHolds = isCourier && myForceOpenAt != null && myBreakShift !== 'none' && !myShiftActiveNow && forceOpenStillValid(myBreakShift, myBreakHours, myForceOpenAt, new Date(nowTick))
   const myBreakElapsedSec = isDriverOnBreak(state.driver) ? Math.max(0, Math.floor((nowTick - (state.driver.breakStartedAt ?? nowTick)) / 1000)) : 0
 
   const driverView = (
-    <div className="card kh-dark v78-page v78-driver v79-driver">
+    <div className="card kh-dark v78-page v78-driver v79-driver v87-driver">
       {/* (v21) الصفحة الرئيسية للكابتن بقت خريطة أولاً — موقعه الحي، ولو
           فيه طلب مطعم شغال معاه بتظهر علامة المطعم (برتقالي بغطا طبق)
           وعنوان العميل (شخص أزرق) على نفس الخريطة. */}
+      {/* (v87) شريط الحالة حسب رسم جيمناي (شاشة 09): حالة الاتصال +
+          الشفت المتبقي + أرباح اليوم — نفس البيانات اللي في الخريطة
+          والفوتر، من غير أي منطق جديد. */}
+      <div className="v87-statusbar">
+        <span className={`pill ${state.driver.online ? 'on' : 'off'}`}>{state.driver.online ? 'متصل • أونلاين' : 'غير متصل'}</span>
+        {myShiftRemainingMin != null && (myShiftActiveNow
+          ? <span className="pill gold">⏰ الشفت المتبقي: {myShiftRemainingMin >= 60 ? `${Math.floor(myShiftRemainingMin / 60)} س ${myShiftRemainingMin % 60} د` : `${myShiftRemainingMin} دقيقة`}</span>
+          : myForceOpenHolds
+            ? <span className="pill gold">👑 الشفت مفتوح من الأدمن</span>
+            : <span className="pill">⏰ الشفت مش شغال دلوقتي</span>)}
+        <span className="pill">أرباح اليوم: {money(driverToday.earnings)} • {driverToday.deliveries} أوردرات</span>
+      </div>
       {(() => {
         const active = myActiveRestaurantOrder ?? null
         const rest = active ? restaurantForOrder(active) : null
@@ -7114,7 +7236,7 @@ export default function App() {
                       <span className="v79-brk-circle-label">بريك</span>
                       <span className="v79-brk-circle-time" dir="ltr">{countdown}</span>
                     </div>
-                    <p className="v79-brk-elapsed">☕ إنت في بريك — بقالك <b>{elapsedTxt}</b>{myBreakRemaining != null ? <> • متبقي في الشفت: <b>{myBreakRemaining}</b> دقيقة</> : null}</p>
+                    <p className="v79-brk-elapsed">☕ إنت في بريك — بقالك <b>{elapsedTxt}</b>{myBreakRemaining != null ? <> • متبقي من رصيد البريك: <b>{myBreakRemaining}</b> دقيقة</> : null}</p>
                     <button type="button" className="v79-brk-end" onClick={() => void endBreak('manual')}><Square size={13} fill="currentColor" /> إنهاء البريك والعودة للاتصال</button>
                   </>
                 ) : (
@@ -7127,7 +7249,7 @@ export default function App() {
                     {!exhausted && (
                       <button type="button" className="v79-brk-start" disabled={(myBreakRemaining ?? 0) <= 0} onClick={() => void startBreak()}><Play size={13} fill="currentColor" /> بدء البريك</button>
                     )}
-                    <p className="v79-brk-note">☕ بريك — متبقي لك <b>{myBreakRemaining ?? BREAK_BUDGET_MINUTES}</b> دقيقة في الشفت ده{hasActiveOrder ? ' — خلص الأوردر اللي معاك الأول' : ''}</p>
+                    <p className="v79-brk-note">☕ بريك — متبقي لك <b>{myBreakRemaining ?? BREAK_BUDGET_MINUTES}</b> دقيقة من رصيد البريك في الشفت ده{hasActiveOrder ? ' — خلص الأوردر اللي معاك الأول' : ''}</p>
                     {exhausted && <p className="v79-brk-note">ساعة البريك بتاعة الشفت ده خلصت</p>}
                   </>
                 )}
@@ -7183,7 +7305,7 @@ export default function App() {
 
   // رحلات الكابتن: الحالية + السابقة (مكتملة أو ملغاة) (v10: شريط كحلي + كروت طلبات موحّدة)
   const driverTripsView = (
-    <div className="card kh-dark v78-page v78-trips v79-trips">
+    <div className="card kh-dark v78-page v78-trips v79-trips v87-trips">
       {/* (v79 wave 2) هيدر كحلي + فلتر الكل/مكتملة/ملغاة على الرحلات
           السابقة الحقيقية (myPastRides) — الرحلة الحالية برّه الفلتر. */}
       <header className="v79-trips-head">
@@ -7519,7 +7641,7 @@ export default function App() {
 
   // الملف الشخصي للكابتن: بياناته وبطاقته وصورته (v10: لوحة داكنة + شريط كحلي + مختار مركبة زي الرئيسية)
   const driverProfileView = (
-    <div className="card kh-dark v78-page v78-captain-profile v79-captain-profile">
+    <div className="card kh-dark v78-page v78-captain-profile v79-captain-profile v87-profile">
       {/* (v79 wave 2) بطاقة هوية كحلية: الصورة والكود والهاتف الحقيقيين +
           شارات المركبة من نوع المركبة والدور الحقيقيين — من غير أي كود
           أو رقم مكتوب يدوياً. */}
@@ -9517,13 +9639,15 @@ export default function App() {
   )
 
   // (v10) شريط التنقل السفلي للسواق — نفس لغة الرئيسية بس على الغامق
+  // (v87) تنقّل المندوب السفلي حسب رسم جيمناي (شاشات 09–13): لوحة العمل/
+  // الأوردرات/المستحقات/الملف الشخصي. الدعم لسه موجود من سماعة 🎧 فوق
+  // الخريطة ومن قايمة ☰ — مفيش وظيفة اتحذفت.
   const driverBottomNav = (
-    <nav className="kh-bottomnav dark v78-nav v79-nav">
-      <button type="button" className={role === 'driver' ? 'active' : ''} onClick={() => setRole('driver')}><span className="kh-nav-ic"><Bike size={19} /></span><span>الطلبات</span>{!state.driver.online && <span className="v79-nav-sub">متاح أولًا</span>}</button>
-      <button type="button" className={role === 'trips' ? 'active' : ''} onClick={() => setRole('trips')}><span className="kh-nav-ic"><Clock size={19} /></span><span>رحلاتي</span></button>
-      <button type="button" className={role === 'wallet' ? 'active' : ''} onClick={() => setRole('wallet')}><span className="kh-nav-ic"><Wallet size={19} /></span><span>المحفظة</span></button>
-      <button type="button" className={role === 'support' ? 'active' : ''} onClick={() => setRole('support')}><span className="kh-nav-ic v78-ic-wrap"><MessageSquare size={19} />{hasSupportReply ? <span className="v78-dot-badge" aria-hidden="true" /> : null}</span><span>الدعم</span></button>
-      <button type="button" className={role === 'profile' ? 'active' : ''} onClick={() => setRole('profile')}><span className="kh-nav-ic"><User size={19} /></span><span>الملف الشخصي</span></button>
+    <nav className="v87-nav" aria-label="تنقّل المندوب">
+      <button type="button" className={role === 'driver' ? 'active' : ''} onClick={() => setRole('driver')}><LayoutGrid size={19} /><span>لوحة العمل</span></button>
+      <button type="button" className={role === 'trips' ? 'active' : ''} onClick={() => setRole('trips')}><ClipboardList size={19} /><span>الأوردرات</span></button>
+      <button type="button" className={role === 'wallet' ? 'active' : ''} onClick={() => setRole('wallet')}><Wallet size={19} /><span>المستحقات</span></button>
+      <button type="button" className={role === 'profile' ? 'active' : ''} onClick={() => setRole('profile')}><User size={19} /><span>الملف الشخصي</span></button>
     </nav>
   )
 
@@ -10050,14 +10174,14 @@ export default function App() {
   const v79WalletDeliveryFeesTotal = walletMyDeliveries.reduce((s, o) => s + (o.deliveryFee ?? 0), 0)
 
   const walletView = (
-    <div className="card v78-page v78-wallet v79-wallet">
+    <div className="card v78-page v78-wallet v79-wallet v87-wallet">
       {/* (v79 wave 2) هيرو كحلي: المستحق/المكسب الحقيقي + وصف الفترة
           الحقيقي من periodLabel — من غير أي تواريخ مخترعة. */}
       <header className="v79-wallet-hero">
         <div className="v79-wallet-hero-top">
           <div>
             <span className="v79-wallet-kicker">{isCourier ? 'مرتبك والمستحق عليك في مكان واحد' : 'مكسبك وعمولتك في مكان واحد'}</span>
-            <h2><span>محفظة الكابتن</span><Wallet size={18} /></h2>
+            <h2><span>المستحقات والتحصيل</span><Wallet size={18} /></h2>
           </div>
           <span className="v79-wallet-sub">{periodLabel(walletPeriod)}</span>
         </div>
@@ -11530,6 +11654,14 @@ export default function App() {
 
   /** (v36) التذاكر بعد فلاتر الكونسول — حسب النوع + بحث برقم الطلب. */
   const supportFilteredTickets = supportSortedTickets.filter((t) => {
+    if (supportStatusFilter === 'new' && t.status !== 'open') return false
+    if (supportStatusFilter === 'closed' && t.status !== 'resolved') return false
+    if (supportStatusFilter === 'mine' && t.resolvedBy !== consoleActorPhone) return false
+    if (supportStatusFilter === 'needsAdmin') {
+      if (t.status !== 'open') return false
+      const chat = state.supportChats.find((c) => c.id === supportThreadIdFor(t.reporterPhone, t.orderId))
+      if (!chat?.needsAdmin) return false
+    }
     if (supportTicketFilter === 'order' && t.kind !== 'order') return false
     if (supportTicketFilter === 'personal' && t.kind !== 'personal') return false
     const q = supportTicketQuery.trim()
@@ -11547,7 +11679,10 @@ export default function App() {
   // وبيوضّح الإجمالي بين قوسين.
   const supportOpenFilteredCount = supportFilteredTickets.filter((t) => t.status === 'open').length
   const supportOpenTotalCount = state.supportTickets.filter((t) => t.status === 'open').length
-  const supportTicketFilterActive = supportTicketFilter !== 'all' || supportTicketQuery.trim() !== ''
+  const supportNeedsAdminCount = state.supportTickets.filter((t) => t.status === 'open' && state.supportChats.find((c) => c.id === supportThreadIdFor(t.reporterPhone, t.orderId))?.needsAdmin).length
+  const supportMineCount = state.supportTickets.filter((t) => t.resolvedBy === consoleActorPhone).length
+  const supportClosedCount = state.supportTickets.filter((t) => t.status === 'resolved').length
+  const supportTicketFilterActive = supportStatusFilter !== 'new' || supportTicketFilter !== 'all' || supportTicketQuery.trim() !== ''
 
   // (v68) شاشة المتابعة — حالة محلية: طلب مستني بيتسند لمين، وطلب
   // بيتحوّل لمين، وشات مفتوح مع أنهي مندوب.
@@ -11618,11 +11753,24 @@ export default function App() {
 
   /** (v69) فتح شفت مندوب من المتابعة/الإدارة — بيفتح حتى لو مالوش
    *  شفت مسند (أونلاين + onlineSince). بوابة معاد الشفت مبتتطبقش
-   *  هنا (الأدمن/المشرف بيقرر). */
+   *  هنا (الأدمن/المشرف بيقرر).
+   *  (v87) الفتح القسري بيسجّل لحظته (shiftForceOpenAt) — العلَم ده
+   *  بيخلي الفتح ثابت: تأثير نهاية الشفت وتحقق الاستعادة بيتخطوه
+   *  لحد نهاية نسخة الشفت المغطاة، وبعدين بيمسحوه. الفتح القسري
+   *  ميلقطش قاعدة بيت (قاعدة v86 للمندوب اللي بيفتح بنفسه بس). */
   async function openDriverShift(d: DriverProfile) {
     if (driverRoleOf(d) !== 'courier') return
     if (d.online) return
-    await saveDoc('drivers', d.code, { online: true, onlineSince: Date.now(), shiftCloseRequested: null })
+    await saveDoc('drivers', d.code, { online: true, onlineSince: Date.now(), shiftCloseRequested: null, shiftForceOpenAt: Date.now() })
+    // (v87-fix-3) التوست مبيظهرش إلا لو العلَم فعلاً على السيرفر — لو
+    // القراءة أثبتت إن الكتابة موصلتش، رسالة خطأ بدل تأكيد كاذب. لو
+    // القراءة نفسها فشلت (null) مبنحجبش التوست — الكتابة ممكن تكون
+    // في الطابور وهتوصل.
+    const check = await loadDoc('drivers', d.code)
+    if (check && (check.online !== true || typeof check.shiftForceOpenAt !== 'number')) {
+      showNotice('مقدرناش نفتح الشفت — جرّب تاني.')
+      return
+    }
     showNotice(`شفت ${d.name} اتفتحت ✅`)
   }
 
@@ -11646,7 +11794,7 @@ export default function App() {
       showNotice('معاه أوردر نشط — الشفت هتتقفل لوحدها أول ما يسلّم ⏳')
       return
     }
-    await saveDoc('drivers', d.code, { online: false, onlineSince: null })
+    await saveDoc('drivers', d.code, { online: false, onlineSince: null, shiftForceOpenAt: null })
     showNotice(`شفت ${d.name} اتقفلت 🔒`)
   }
 
@@ -11666,7 +11814,7 @@ export default function App() {
   }
 
   const supportConsoleView = (
-    <div className="card v79-sup-console">
+    <div className="card v79-sup-console v87-sup">
       {/* بطاقة العدّاد العلوية الكحلي — بيانات حقيقية فقط */}
       <section className="v79-sup-hero">
         <div className="v79-sup-hero-top">
@@ -11686,7 +11834,10 @@ export default function App() {
         {/* (v35) الزرارين دول في الكونسول نفسه عشان الملف مش بيتوصله من هنا. */}
         <div className="v79-sup-hero-actions">
           <button className="btn small" onClick={() => { setSupportAsCustomer(true); setRole('passenger') }}>👤 استخدم كعميل</button>
-          <button className="btn small soft" onClick={() => { setSupportAsCustomer(false); clearDriverVerification(); clearPassengerVerification() }}>🚪 تسجيل خروج</button>
+          {/* (v87-fix) خروج واحد مضمون: مسح كامل للجلسة + إعادة تحميل
+              فورية — من غيرها أي حالة متبقية في الذاكرة كانت ممكن
+              ترجّع الكونسول بعد الخروج. */}
+          <button className="btn small soft" onClick={() => { setSupportAsCustomer(false); clearAllVerification(); window.location.reload() }}>🚪 تسجيل خروج</button>
         </div>
       </section>
       <div className="v79-sup-tabs">
@@ -11709,6 +11860,7 @@ export default function App() {
                   <div className="v79-sup-tags">
                     {supportOpenTicket.status === 'open' ? <span className="v79-sup-tag open">🔴 مفتوح</span> : <span className="v79-sup-tag done">✅ اتحلّت{supportOpenTicket.resolvedBy ? ` بواسطة ${supportOpenTicket.resolvedBy}` : ''}</span>}
                     {supportOpenTicket.kind === 'personal' ? <span className="v79-sup-tag">مشكلة شخصية</span> : null}
+                    {state.supportChats.find((c) => c.id === supportThreadIdFor(supportOpenTicket.reporterPhone, supportOpenTicket.orderId))?.needsAdmin ? <span className="v79-sup-tag open">⚠ مصعّدة للأدمن</span> : null}
                   </div>
                 </div>
                 <h2>{ticketTitleText(supportOpenTicket)}</h2>
@@ -11734,9 +11886,25 @@ export default function App() {
                 <button className="btn" onClick={() => { setSupportChatId(supportThreadIdFor(supportOpenTicket.reporterPhone, supportOpenTicket.orderId)); setSupportReplyDraft(''); setSupportTab('chats') }}>💬 رد في الشات</button>
                 {supportOpenTicket.status === 'open' && <button className="btn amber" onClick={() => void resolveSupportTicket(supportOpenTicket.id)}>تم الحل ✅</button>}
               </div>
+              {/* (v87) تصعيد للأدمن حسب رسم جيمناي (شاشة 18): بيعلّم خيط
+                  الشات needsAdmin — نفس الآلية اللي الأدمن بيشوفها في
+                  لوحة الإدارة. لموظف الدعم بس؛ الأدمن هو الأدمن أصلاً. */}
+              {supportOpenTicket.status === 'open' && !isAdmin && (
+                <>
+                  <button type="button" className="v87-gold-btn" style={{ marginTop: 10 }} onClick={() => void (async () => { await saveDoc('supportChats', supportThreadIdFor(supportOpenTicket.reporterPhone, supportOpenTicket.orderId), { needsAdmin: true }); showNotice('اتصعّدت للأدمن ⚠ — هتظهر له في لوحة الإدارة.') })()}>⚠ تصعيد للأدمن</button>
+                  <p className="v87-sec-sub" style={{ textAlign: 'center', marginTop: 6 }}>تصعيد الشكوى للأدمن (إدارة النظام)</p>
+                </>
+              )}
             </>
           ) : (
             <>
+              {/* (v87) تبويبات الحالة حسب رسم جيمناي (شاشة 17). */}
+              <div className="v87-chips">
+                <button type="button" aria-pressed={supportStatusFilter === 'new'} className={`v87-chip${supportStatusFilter === 'new' ? ' active-gold' : ''}`} onClick={() => setSupportStatusFilter('new')}>جديدة ({supportOpenTotalCount})</button>
+                <button type="button" aria-pressed={supportStatusFilter === 'needsAdmin'} className={`v87-chip${supportStatusFilter === 'needsAdmin' ? ' active-gold' : ''}`} onClick={() => setSupportStatusFilter('needsAdmin')}>محتاجة أدمن ({supportNeedsAdminCount})</button>
+                <button type="button" aria-pressed={supportStatusFilter === 'mine'} className={`v87-chip${supportStatusFilter === 'mine' ? ' active-gold' : ''}`} onClick={() => setSupportStatusFilter('mine')}>تذاكري ({supportMineCount})</button>
+                <button type="button" aria-pressed={supportStatusFilter === 'closed'} className={`v87-chip${supportStatusFilter === 'closed' ? ' active-gold' : ''}`} onClick={() => setSupportStatusFilter('closed')}>مغلقة ({supportClosedCount})</button>
+              </div>
               <div className="v79-sup-chips">
                 <button type="button" className={supportTicketFilter === 'all' ? 'v79-sup-chip active' : 'v79-sup-chip'} onClick={() => setSupportTicketFilter('all')}>الكل</button>
                 <button type="button" className={supportTicketFilter === 'order' ? 'v79-sup-chip active' : 'v79-sup-chip'} onClick={() => setSupportTicketFilter('order')}>بلاغات طلبات</button>
@@ -11764,6 +11932,10 @@ export default function App() {
                         <span>{t.createdAt ? `${fmtDate(Date.parse(t.createdAt))} — ${fmtTime(Date.parse(t.createdAt))}` : ''}</span>
                         <a className="phone-chip" href={`tel:${t.reporterPhone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {t.reporterPhone}</a>
                       </div>
+                      {/* (v87-fix) زرار «التفاصيل» الصريح — فتح التذكرة كان
+                          معتمد على ضغطة الكارت بس، والتدقيق لقى الضغطة مش
+                          بتفتح التفاصيل. الزرار ده مسار تاني مستقل لنفس الشاشة. */}
+                      <button type="button" className="btn small" onClick={(e) => { e.stopPropagation(); setSupportTicketId(t.id); setSupportOrderSel(t.orderId ? { kind: t.orderKind ?? 'ride', id: t.orderId, orderNo: ticketDisplayNo(t), label: `طلب #${ticketDisplayNo(t)}`, sub: t.problemLabel, at: Date.parse(t.createdAt) || 0 } : null) }}>📄 التفاصيل ←</button>
                     </div>
                   ))}
                 </section>
@@ -12224,26 +12396,42 @@ export default function App() {
     }
     const transferOrder = state.restaurantOrders.find((o) => o.id === monitorTransferOrderId) ?? null
     const chatDriver = monitorChatPhone ? state.drivers.find((d) => d.phone === monitorChatPhone) ?? null : null
+    // (v87) فلاتر تبويبات المتابعة — عرض بس، من غير أي تغيير في البيانات.
+    const courierFilterMatch = (d: DriverProfile): boolean => {
+      const st = statusOf(d)
+      if (monitorCourierFilter === 'online' && !d.online) return false
+      if (monitorCourierFilter === 'busy' && st !== 'busy' && st !== 'late') return false
+      if (monitorCourierFilter === 'idle' && st !== 'idle' && st !== 'break') return false
+      const q = monitorCourierSearch.trim()
+      if (q && !d.name.includes(q) && !d.phone.includes(q)) return false
+      return true
+    }
+    const filteredCouriers = state.drivers.filter(courierFilterMatch)
+    const alertFilterMatch = (a: MonitoringAlert): boolean => {
+      if (monitorAlertFilter === 'shift') return ['lateShift', 'absentShift', 'offlineMidShift'].includes(a.kind)
+      if (monitorAlertFilter === 'gps') return ['vanished', 'noMove'].includes(a.kind)
+      if (monitorAlertFilter === 'late') return ['latePickup', 'lateDeliver', 'lateConfirm', 'idle', 'breakdown'].includes(a.kind)
+      return true
+    }
+    const filteredAlerts = unresolvedAlerts.filter(alertFilterMatch)
     return (
       <div className="v79-mon">
-        {/* هيدر المتابعة الكحلي + 4 بطاقات عدّاد — بيانات حقيقية فقط */}
+        {/* (v87) هيدر المتابعة حسب رسم جيمناي (شاشة 14): 4 عدّادات حية. */}
         <header className="v79-mon-head">
           <div>
-            <span className="v79-mon-eyebrow">كونسول المشرف</span>
-            <h2>المتابعة — المناديب دلوقتي <Eye size={18} /></h2>
+            <span className="v79-mon-eyebrow">المشرف / المتابعة</span>
+            <h2>لوحة المتابعة المباشرة <Eye size={18} /></h2>
+            <span className="v87-live-pill">تحديث تلقائي • حي</span>
           </div>
-          <div className="v79-mon-stats">
-            <div className="v79-mon-stat gold"><span>أوردرات مستنية</span><b>{waitingOrders.length}</b></div>
-            <div className="v79-mon-stat"><span>فاضيين</span><b>{idleCouriers.length}</b></div>
-            <div className="v79-mon-stat alert"><span>تنبيهات مفتوحة</span><b>{unresolvedAlerts.length}</b></div>
-            <div className="v79-mon-stat v79-mon-legend">
-              <div><span className="v79-mon-dot" style={{ background: '#10B981' }} />شغال بأوردر</div>
-              <div><span className="v79-mon-dot" style={{ background: '#D97706' }} />فاضي / في بريك</div>
-              <div><span className="v79-mon-dot" style={{ background: '#EF4444' }} />مختفي / متأخر</div>
-            </div>
+          <div className="v87-hero4">
+            <div className="v87-hero-stat"><div className="val" style={{ color: '#16A34A' }}>{state.drivers.filter((d) => d.online).length}</div><div className="lbl">أونلاين</div></div>
+            <div className="v87-hero-stat"><div className="val">{state.drivers.filter((d) => activeOrderFor(d) || activeRideFor(d)).length}</div><div className="lbl">مشغول</div></div>
+            <div className="v87-hero-stat"><div className="val">{state.drivers.filter((d) => d.online && !activeOrderFor(d) && !activeRideFor(d) && !isDriverVanished(d, nowTick)).length}</div><div className="lbl">فاضي</div></div>
+            <div className="v87-hero-stat"><div className="val" style={{ color: '#DC2626' }}>{state.drivers.filter((d) => d.online && isDriverVanished(d, nowTick)).length}</div><div className="lbl">مختفي • بلا GPS</div></div>
           </div>
         </header>
         <div className="v79-mon-body">
+          {monitorTab === 'orders' && (<>
           {/* 1. أوردرات غير مسندة — نفس OrderCard الموحّد */}
           <section className="v79-mon-sec">
             <div className="v79-mon-sec-head"><h3><Clock size={16} /> أوردرات غير مسندة</h3><span className="v79-count-badge">{waitingOrders.length}</span></div>
@@ -12276,33 +12464,61 @@ export default function App() {
               </div>
             ))}
           </section>
-          {/* 2. الخريطة الحية (MapLibre) + المناديب الفاضيين */}
+          </>)}
+          {/* (v87) الرئيسية حسب رسم جيمناي (شاشة 14): الخريطة الحية +
+              التنبيهات العاجلة (أول 3) + زرارين للتوزيع والمناديب.
+              قايمة «الفاضيين» اتنقلت لتبويب المناديب بفلتر «خامل» — نفس
+              البيانات، من غير تكرار. */}
+          {monitorTab === 'home' && (<>
           <section className="v79-mon-sec">
-            <div className="v79-mon-sec-head"><h3><MapPin size={16} /> الخريطة وحالة المناديب</h3></div>
+            <div className="v79-mon-sec-head"><h3><MapPin size={16} /> الخريطة وحالة المناديب</h3><span className="v87-live-pill">تحديث تلقائي • حي</span></div>
             <div className="v79-mon-map">
               <MapView height={300} pickup={null} destination={null} driver={null} pickMode="view" onPick={() => {}} driverMarkers={markers} />
             </div>
-            <div className="v79-mon-sec-head"><h3><Bike size={16} /> المناديب الفاضيين والمتاحين</h3><span className="v79-count-badge">{idleCouriers.length}</span></div>
-            {idleCouriers.length === 0 && <p className="v79-mon-empty">مفيش مندوب فاضي دلوقتي.</p>}
-            {idleCouriers.map((d) => (
-              <div key={d.code} className="v79-mon-card">
-                <div className="v79-mon-card-top">
-                  <div className="v79-mon-who">{avatar(d.photoUrl, d.name)} <b>{displayDriverName(d)}</b></div>
-                  <span className="v79-mon-pill"><span className="v79-mon-dot" style={{ background: MONITOR_STATUS[statusOf(d)].color }} />{MONITOR_STATUS[statusOf(d)].label}</span>
-                </div>
-                <div className="v79-mon-line">
-                  <span>{/* (v73) الحالة الفعلية — «في بريك ☕» بدل «فاضي» للي في بريك. */}{isDriverOnBreak(d) && d.shift !== 'none' ? `بريك متبقي: ${Math.floor(breakRemainingForShift(d, d.shift, hours, nowTick))} دقيقة — ` : ''}الشفت: {SHIFT_LABELS[d.shift ?? 'none']}{d.shift && d.shift !== 'none' ? ` — فاضل فيه ${shiftRemainingMinutes(d.shift, hours, new Date(nowTick))} دقيقة` : ''} — متاح من {d.onlineSince ? fmtTime(d.onlineSince) : '—'}</span>
-                  <a className="phone-chip" href={`tel:${d.phone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {d.phone}</a>
-                </div>
-                <div className="v79-mon-sub">{d.currentLat != null && d.currentLng != null ? <>📍 آخر لوكيشن: {d.currentLat.toFixed(4)}، {d.currentLng.toFixed(4)}</> : <>📍 اللوكيشن مش باين</>}</div>
-              </div>
-            ))}
           </section>
+          <section className="v79-mon-sec">
+            <div className="v79-mon-sec-head"><h3><AlertTriangle size={16} /> تنبيهات المتابعة العاجلة</h3><span className="v79-count-badge">{unresolvedAlerts.length}</span></div>
+            {unresolvedAlerts.length === 0 && <p className="v79-mon-empty">مفيش تنبيهات مفتوحة ✅</p>}
+            {unresolvedAlerts.slice(0, 3).map((a) => {
+              const crit = ['vanished', 'breakdown', 'lateShift', 'absentShift', 'offlineMidShift'].includes(a.kind)
+              return (
+                <div key={a.id} className={`v79-mon-alert ${crit ? 'crit' : 'warn'}`}>
+                  <div className="v79-mon-alert-top">
+                    <AlertTriangle size={16} color={crit ? '#DC2626' : '#D97706'} />
+                    <p>{a.message}</p>
+                  </div>
+                  <div className="v79-mon-alert-foot">
+                    <div className="v79-mon-alert-meta">
+                      <span>{fmtTime(a.createdAt)}</span>
+                      {a.lat != null && a.lng != null ? <span dir="ltr"><MapPin size={11} /> {a.lat.toFixed(4)}، {a.lng.toFixed(4)}</span> : null}
+                    </div>
+                    <button className="btn small" onClick={() => void saveDoc('monitoringAlerts', a.id, { resolved: true })}>تم ✅</button>
+                  </div>
+                </div>
+              )
+            })}
+            {unresolvedAlerts.length > 0 && <button type="button" className="v87-link-btn" onClick={() => setMonitorTab('alerts')}>عرض كافة التنبيهات ({unresolvedAlerts.length}) ←</button>}
+          </section>
+          <div className="row" style={{ gap: 8 }}>
+            <button type="button" className="v87-navy-btn" style={{ flex: 1 }} onClick={() => setMonitorTab('orders')}>توزيع الطلبات</button>
+            <button type="button" className="v87-gold-btn" style={{ flex: 1 }} onClick={() => setMonitorTab('couriers')}>قائمة المناديب</button>
+          </div>
+          </>)}
+          {monitorTab === 'couriers' && (<>
           {/* 3. كل المناديب */}
           <section className="v79-mon-sec">
-            <div className="v79-mon-sec-head"><h3><Users size={16} /> كل المناديب</h3><span className="v79-count-badge">{state.drivers.length}</span></div>
+            <div className="v79-mon-sec-head"><h3><Users size={16} /> قائمة المناديب</h3><span className="v79-count-badge">{filteredCouriers.length}</span></div>
+            {/* (v87) بحث + فلاتر حسب رسم جيمناي (شاشة 15). */}
+            <div className="v87-search"><Search size={16} /><input type="text" value={monitorCourierSearch} onChange={(e) => setMonitorCourierSearch(e.target.value)} placeholder="ابحث بالاسم أو رقم الهاتف…" /></div>
+            <div className="v87-chips">
+              <button type="button" className={`v87-chip${monitorCourierFilter === 'all' ? ' active' : ''}`} onClick={() => setMonitorCourierFilter('all')}>الكل ({state.drivers.length})</button>
+              <button type="button" className={`v87-chip${monitorCourierFilter === 'online' ? ' active' : ''}`} onClick={() => setMonitorCourierFilter('online')}>أونلاين ({state.drivers.filter((d) => d.online).length})</button>
+              <button type="button" className={`v87-chip${monitorCourierFilter === 'busy' ? ' active' : ''}`} onClick={() => setMonitorCourierFilter('busy')}>مشغول</button>
+              <button type="button" className={`v87-chip${monitorCourierFilter === 'idle' ? ' active' : ''}`} onClick={() => setMonitorCourierFilter('idle')}>خامل</button>
+            </div>
             {state.drivers.length === 0 && <p className="v79-mon-empty">مفيش كباتن لسه.</p>}
-            {state.drivers.map((d) => {
+            {state.drivers.length > 0 && filteredCouriers.length === 0 && <p className="v79-mon-empty">مفيش مناديب مطابقة للبحث أو الفلتر.</p>}
+            {filteredCouriers.map((d) => {
               const st = statusOf(d)
               const o = activeOrderFor(d)
               const r = !o ? activeRideFor(d) : null
@@ -12371,11 +12587,22 @@ export default function App() {
               )
             })}
           </section>
+          </>)}
+          {monitorTab === 'alerts' && (<>
           {/* 4. التنبيهات المفتوحة — ملوّنة حسب الخطورة */}
           <section className="v79-mon-sec">
-            <div className="v79-mon-sec-head"><h3><AlertTriangle size={16} /> التنبيهات المفتوحة</h3><span className="v79-count-badge">{unresolvedAlerts.length}</span></div>
+            <div className="v79-mon-sec-head"><h3><AlertTriangle size={16} /> تنبيهات المتابعة</h3><span className="v79-count-badge">{unresolvedAlerts.length}</span></div>
+            {/* (v87) فلاتر التنبيهات حسب رسم جيمناي (شاشة 16): «مشاكل الـ GPS»
+                = مختفي + مفيش حركة؛ مفيش نوع gpsOff في الكود أصلاً. */}
+            <div className="v87-chips">
+              <button type="button" className={`v87-chip${monitorAlertFilter === 'all' ? ' active' : ''}`} onClick={() => setMonitorAlertFilter('all')}>الكل ({unresolvedAlerts.length})</button>
+              <button type="button" className={`v87-chip${monitorAlertFilter === 'shift' ? ' active' : ''}`} onClick={() => setMonitorAlertFilter('shift')}>الشفت والغياب ({unresolvedAlerts.filter((a) => ['lateShift', 'absentShift', 'offlineMidShift'].includes(a.kind)).length})</button>
+              <button type="button" className={`v87-chip${monitorAlertFilter === 'gps' ? ' active' : ''}`} onClick={() => setMonitorAlertFilter('gps')}>مشاكل الـ GPS ({unresolvedAlerts.filter((a) => ['vanished', 'noMove'].includes(a.kind)).length})</button>
+              <button type="button" className={`v87-chip${monitorAlertFilter === 'late' ? ' active' : ''}`} onClick={() => setMonitorAlertFilter('late')}>أوردرات معلقة ({unresolvedAlerts.filter((a) => ['latePickup', 'lateDeliver', 'lateConfirm', 'idle', 'breakdown'].includes(a.kind)).length})</button>
+            </div>
             {unresolvedAlerts.length === 0 && <p className="v79-mon-empty">مفيش تنبيهات مفتوحة ✅</p>}
-            {unresolvedAlerts.map((a) => {
+            {unresolvedAlerts.length > 0 && filteredAlerts.length === 0 && <p className="v79-mon-empty">مفيش تنبيهات في التصنيف ده.</p>}
+            {filteredAlerts.map((a) => {
               const crit = ['vanished', 'breakdown', 'lateShift', 'absentShift', 'offlineMidShift'].includes(a.kind)
               return (
                 <div key={a.id} className={`v79-mon-alert ${crit ? 'crit' : 'warn'}`}>
@@ -12404,6 +12631,8 @@ export default function App() {
               </>
             )}
           </section>
+          </>)}
+          {monitorTab === 'orders' && (<>
           <section className="v79-mon-sec">
             {courierApplicationsSection}
           </section>
@@ -12440,6 +12669,7 @@ export default function App() {
               </div>
             ))}
           </section>
+          </>)}
           {monitorChatPhone && (
             <div className="box v79-mon-chat">
               <div className="row">
@@ -12471,6 +12701,13 @@ export default function App() {
             </div>
           )}
         </div>
+        {/* (v87) تنقّل سفلي للمتابعة حسب رسم جيمناي (شاشات 14–16). */}
+        <nav className="v87-nav" aria-label="تبويبات المتابعة">
+          <button type="button" className={monitorTab === 'home' ? 'active' : ''} onClick={() => setMonitorTab('home')}><Home size={19} /><span>الرئيسية</span></button>
+          <button type="button" className={monitorTab === 'couriers' ? 'active' : ''} onClick={() => setMonitorTab('couriers')}><Users size={19} /><span>المناديب</span></button>
+          <button type="button" className={monitorTab === 'alerts' ? 'active' : ''} onClick={() => setMonitorTab('alerts')}><Bell size={19} /><span>التنبيهات</span>{unresolvedAlerts.length > 0 && <span className="dot" aria-hidden="true" />}</button>
+          <button type="button" className={monitorTab === 'orders' ? 'active' : ''} onClick={() => setMonitorTab('orders')}><ClipboardList size={19} /><span>الأوردرات</span>{waitingOrders.length > 0 && <span className="dot" aria-hidden="true" />}</button>
+        </nav>
       </div>
     )
   })()
@@ -12480,27 +12717,34 @@ export default function App() {
   // supportAsCustomer بتاع موظف الدعم).
   const [monitorViewOff, setMonitorViewOff] = useState(false)
   const monitorView = (
-    <div className="card v79-mon-view">
+    <div className="card v79-mon-view v87-mon">
+      {/* (v87-fix) مخرج خروج لموظف المتابعة — قبل كده مكنش فيه زرار
+          خروج في شاشة المتابعة أصلاً، والموظف كان محبوس فيها. */}
+      <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+        <span className="muted">👁️ شاشة المتابعة</span>
+        <button type="button" className="btn small soft" onClick={() => { clearAllVerification(); window.location.reload() }}>🚪 تسجيل خروج</button>
+      </div>
       {monitorContent}
     </div>
   )
 
   const adminView = (
-    <div className="card kh-dark v78-page v78-admin v79-adm">
-      {/* (v79 wave 2 — إدارة) هيدر كحلي: شارة المشرف + العنوان +
-          كارت تحذير المحفظة (بس لما رقم المحفظة مش متحدد). (v79 fix)
-          الهيدر كان sticky فكان بيغطي بطاقات الإحصاءات عند التمرير —
-          بقى عادي وبيختفي مع التمرير. زرار «رجوع للسواق» برّه الـ view
-          ده (سطر ~12799) فمفيش زرار رجوع تاني هنا. */}
-      <header className="v79-adm-head">
-        <div className="v79-adm-head-top">
-          <span className="v79-adm-kicker">لوحة تحكم الإدارة</span>
-          <span className="v79-adm-badge">مشرف المنظومة</span>
+    <div className="card kh-dark v78-page v78-admin v79-adm v87-page v87-admin">
+      {/* (v87) هيدر كحلي حسب رسم جيمناي (شاشة 01): علامة اطلبنا + شارة
+          «أنا أدمن» + تحية + عنوان اللوحة. تحذير المحفظة زي ما هو — وظيفة. */}
+      <header className="v87-head">
+        <div className="v87-head-top">
+          <span className="v87-brand"><span className="v87-brand-mark">ط</span>اطلبنا</span>
+          <span className="v87-role-badge">أنا أدمن</span>
+          {/* (v87-fix) مخرج خروج للأدمن من اللوحة نفسها — قبل كده
+              الخروج كان من ملف السواق بس. */}
+          <button type="button" className="btn small soft" onClick={() => { clearAllVerification(); window.location.reload() }}>🚪 تسجيل خروج</button>
         </div>
-        <h2>التحكم الكامل في المطاعم والأسعار والشبكة</h2>
+        <div className="v87-greet">أهلاً يا {effectiveDriver.name || 'صلاح'} (مدير النظام)</div>
+        <h2 className="v87-title">لوحة التحكم والمتابعة</h2>
         {!state.admin.walletNumber && (
-          <div className="v79-adm-warn">
-            <div className="v79-adm-warn-line">
+          <div className="v87-head-warn">
+            <div>
               <AlertTriangle size={16} />
               <p>محفظة الإدارة مش متحددة — فيه عمولات مستحقة على الكباتن ({money(adminStats.commissionsDue)}) ومفيش مكان يحوّلوا عليه.</p>
             </div>
@@ -12515,6 +12759,65 @@ export default function App() {
         <button type="button" className={statsPeriod === '7d' ? 'active' : ''} onClick={() => setStatsPeriod('7d')}>آخر 7 أيام</button>
         <button type="button" className={statsPeriod === '30d' ? 'active' : ''} onClick={() => setStatsPeriod('30d')}>آخر 30 يوم</button>
         <button type="button" className={statsPeriod === 'all' ? 'active' : ''} onClick={() => setStatsPeriod('all')}>الكل</button>
+      </div>
+      {/* (v87) الرئيسية حسب رسم جيمناي (شاشة 01): 3 كروت إحصاءات +
+          تنبيهات عاجلة قابلة للضغط + أزرار سريعة — كلها بيانات حقيقية
+          من نفس مصادر اللوحة القديمة، والتفاصيل الكاملة تحت زي ما هي. */}
+      <h3 className="v87-sec-title">إحصائيات {statsPeriodLabel}</h3>
+      <div className="v87-hero3">
+        <div className="v87-hero-stat">
+          <div className="ic"><UtensilsCrossed size={19} /></div>
+          <div className="val">{adminStats.ordersTotal}</div>
+          <div className="lbl">أوردر</div>
+        </div>
+        <div className="v87-hero-stat">
+          <div className="ic"><Banknote size={19} /></div>
+          <div className="val">{money(adminStats.ordersFoodTotal + adminStats.ordersDeliveryFees)}</div>
+          <div className="lbl">إجمالي الإيرادات</div>
+        </div>
+        <div className="v87-hero-stat">
+          <div className="ic"><Bike size={19} /></div>
+          <div className="val">{adminStats.driversOnline}</div>
+          <div className="lbl">مندوب أونلاين</div>
+        </div>
+      </div>
+      <h3 className="v87-sec-title">التنبيهات العاجلة</h3>
+      {(() => {
+        const unassigned = state.restaurantOrders.filter((o) => CLAIMABLE_RESTAURANT_STATUSES.includes(o.status) && !o.driverCode).length
+        return (<>
+          <button type="button" className="v87-alert red" onClick={() => setAdminTab('monitor')}>
+            <span className="ic"><AlertTriangle size={19} /></span>
+            <span style={{ textAlign: 'right' }}><b>أوردرات بلا مندوب</b><span>مطاعم تنتظر التخصيص فوراً</span></span>
+            <span className="cnt">{unassigned}</span>
+          </button>
+          <button type="button" className="v87-alert amber" onClick={() => setAdminTab('captains')}>
+            <span className="ic"><Clock size={19} /></span>
+            <span style={{ textAlign: 'right' }}><b>طلبات كباتن معلقة</b><span>بانتظار مراجعة المستندات</span></span>
+            <span className="cnt">{pendingCaptainApps}</span>
+          </button>
+          <button type="button" className="v87-alert navy" onClick={() => setAdminTab('support')}>
+            <span className="ic"><MessageSquare size={19} /></span>
+            <span style={{ textAlign: 'right' }}><b>تذاكر دعم مفتوحة</b><span>بلاغات تحتاج تدخل فوري</span></span>
+            <span className="cnt">{supportOpenTotalCount}</span>
+          </button>
+          <div className="row" style={{ gap: 8 }}>
+            <button type="button" className="btn small soft" onClick={() => setAdminTab('monitor')}>فتح المتابعة ←</button>
+            <button type="button" className="btn small soft" onClick={() => setAdminTab('support')}>فتح الدعم ←</button>
+            <button type="button" className="btn small soft" onClick={() => setAdminTab('more')}>المزيد من الإعدادات ←</button>
+          </div>
+        </>)
+      })()}
+      <h3 className="v87-sec-title">أزرار الوصول السريع</h3>
+      <div className="v87-quick3">
+        <button type="button" className="v87-quick" onClick={() => setAdminTab('add-store')}>
+          <span className="ic"><Store size={20} /></span>إضافة مطعم
+        </button>
+        <button type="button" className="v87-quick" onClick={() => setAdminTab('pricing')}>
+          <span className="ic"><Tag size={20} /></span>الأسعار والأجرة
+        </button>
+        <button type="button" className="v87-quick" onClick={() => setAdminTab('users')}>
+          <span className="ic"><Users size={20} /></span>المستخدمين والكباتن
+        </button>
       </div>
       <div className="v79-adm-counters">
         <div className="v79-adm-counter red">
@@ -12639,7 +12942,97 @@ export default function App() {
         <div key={`${e.at}-${i}`} className="ride">• {e.text}<br /><span className="muted">{fmtDate(e.at)} {fmtTime(e.at)}</span></div>
       ))}
       </>)}
-      {adminTab === 'accounts' && (<>
+      {/* (v87) تبويب المستخدمين حسب رسم جيمناي (شاشة 07): بحث برقم
+          التليفون أو الاسم + كروت المستخدمين — نفس قسم «المزيد» القديم
+          منقول هنا زي ما هو، من غير أي حذف. */}
+      {adminTab === 'users' && (<>
+      <h3 className="v87-sec-title">إدارة المستخدمين</h3>
+      <p className="v87-sec-sub">البحث وإدارة الحسابات</p>
+      <section id="v79-more-users" className="v79-adm-more-sec">
+      <h3 className="v79-adm-sec"><User size={15} />المستخدمون</h3>
+      <p className="muted">👥 السواقين: {state.drivers.length} • 👤 العملاء: {state.passengers.length} • 🆕 جدد آخر 7 أيام: {newDriversCount + newPassengersCount}</p>
+      <div className="row">
+        <button className={adminUserTab === 'drivers' ? 'btn' : 'btn small'} onClick={() => setAdminUserTab('drivers')}>👥 السواقين ({state.drivers.length})</button>
+        <button className={adminUserTab === 'passengers' ? 'btn' : 'btn small'} onClick={() => setAdminUserTab('passengers')}>👤 العملاء ({state.passengers.length})</button>
+      </div>
+      <div className="row">
+        <button className={adminUserFilter === 'all' ? 'btn' : 'btn small'} onClick={() => setAdminUserFilter('all')}>الكل</button>
+        <button className={adminUserFilter === 'new' ? 'btn' : 'btn small'} onClick={() => setAdminUserFilter('new')}>🆕 الجدد</button>
+        <button className={adminUserFilter === 'old' ? 'btn' : 'btn small'} onClick={() => setAdminUserFilter('old')}>القدام</button>
+      </div>
+      <div className="v87-search"><Search size={16} /><input placeholder="ابحث برقم الهاتف أو الاسم…" value={adminUserSearch} onChange={(e) => setAdminUserSearch(e.target.value)} /></div>
+      {adminUserTab === 'drivers' && adminDriverUsers.length === 0 && <p>مفيش سواقين هنا.</p>}
+      {adminUserTab === 'passengers' && adminPassengerUsers.length === 0 && <p>مفيش عملاء هنا.</p>}
+      {adminUserTab === 'drivers' && adminDriverUsers.map((d) => (
+        <div key={d.code} className="ride">
+          {avatar(d.photoUrl, d.name)} <b>{displayDriverName(d)}</b> ({d.code}) — <a className="phone-chip" href={`tel:${d.phone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {d.phone}</a>
+          <br />★ {d.ratingAvg} ({d.ratingCount} تقييم) — {d.plate} {d.model} {d.color} — {VEHICLE_LABELS[d.vehicleType || 'tuk-tuk']} — {DRIVER_ROLE_LABELS[driverRoleOf(d)]}
+          <br />مديونية: {money(d.debt)} — رصيد: {money(d.balance)} — إجمالي المسدد: {money(d.totalPaid)}
+          {driverRoleOf(d) === 'courier' ? (
+            <><br />💰 المستحق للإدارة: <b>{money(d.owedToAdmin ?? 0)}</b> — المرتب الشهري: {money(d.monthlySalary ?? state.admin.defaultMonthlySalary ?? 8000)} — الشفت: {SHIFT_LABELS[d.shift ?? 'none']}{d.online ? ` — 🟢 متاح${d.onlineSince ? ` من ${fmtTime(d.onlineSince)}` : ''}` : ' — ⏸️ متوقف'}</>
+          ) : (
+            <><br />💰 عمولة مستحقة: <b>{money(d.debt ?? 0)}</b> — عمولة 10% من الأجرة — مفيش شفتات (بيفتح ويقفل براحته){d.online ? ` — 🟢 متاح${d.onlineSince ? ` من ${fmtTime(d.onlineSince)}` : ''}` : ' — ⏸️ متوقف'}{(d.owedToAdmin ?? 0) > 0 ? ` — المستحق للإدارة: ${money(d.owedToAdmin ?? 0)}` : ''}</>
+          )}
+          <div className="row" style={{ marginTop: 6, alignItems: 'center' }}>
+            <label className="muted">الدور:</label>
+            <select value={driverRoleOf(d)} disabled={adminDriverBusy === d.code} onChange={(e) => void (async () => { const next = e.target.value as DriverRole; setAdminDriverBusy(d.code); try { await saveDoc('drivers', d.code, next === 'rider' ? { role: next, shift: 'none', shiftCloseRequested: null } : { role: next }); showNotice(`دور ${displayDriverName(d)} بقى ${DRIVER_ROLE_LABELS[next]} ✅`) } finally { setAdminDriverBusy(null) } })()}>
+              <option value="courier">{DRIVER_ROLE_LABELS.courier}</option>
+              <option value="rider">{DRIVER_ROLE_LABELS.rider}</option>
+            </select>
+            {driverRoleOf(d) === 'courier' && (<>
+              <label className="muted">الشفت:</label>
+              <select value={d.shift ?? 'none'} disabled={adminDriverBusy === d.code} onChange={(e) => void (async () => { const next = e.target.value as ShiftId; setAdminDriverBusy(d.code); try { await saveDoc('drivers', d.code, { shift: next }); showNotice(`شفت ${displayDriverName(d)} بقى ${SHIFT_LABELS[next]} ✅`) } finally { setAdminDriverBusy(null) } })()}>
+                <option value="none">من غير شفت</option>
+                <option value="shift1">{SHIFT_LABELS.shift1}</option>
+                <option value="shift2">{SHIFT_LABELS.shift2}</option>
+              </select>
+              <label className="muted">المرتب:</label>
+              <input inputMode="numeric" style={{ width: 90 }} defaultValue={String(d.monthlySalary ?? state.admin.defaultMonthlySalary ?? 8000)} onBlur={(e) => void (async () => { const v = parseInt(e.target.value.replace(/[^0-9]/g, ''), 10); if (!Number.isFinite(v) || v <= 0) return; if (v === (d.monthlySalary ?? state.admin.defaultMonthlySalary ?? 8000)) return; setAdminDriverBusy(d.code); try { await saveDoc('drivers', d.code, { monthlySalary: v }); showNotice(`مرتب ${displayDriverName(d)} بقى ${money(v)} ✅`) } finally { setAdminDriverBusy(null) } })()} />
+            </>)}
+            {driverRoleOf(d) === 'rider' && <span className="muted">عمولة 10% من الأجرة — مفيش مرتب ولا شفتات</span>}
+            {(d.owedToAdmin ?? 0) > 0 && <button className="btn small" disabled={adminDriverBusy === d.code} onClick={() => void settleDriverOwed(d)}>✅ سلّم {money(d.owedToAdmin ?? 0)} — صفّر المستحق</button>}
+          </div>
+          <br />البطاقة: {idCardStatusLabel(d.idCardStatus)} — سجّل: {d.createdAt ? fmtTime(d.createdAt) : 'قبل v30 — التاريخ مش معروف'}
+          {d.lastRegisterIp ? <><br />🌐 آخر IP اتسجّل منه: {d.lastRegisterIp}{ipShareCount(d.lastRegisterIp) > 1 ? ` — ${ipShareCount(d.lastRegisterIp)} حسابات بنفس الـ IP` : ''}</> : null}
+          <br /><button className="btn small" disabled={adminDriverBusy === d.code} onClick={() => void (async () => { if (adminDriverBusy) return; const ok = await askConfirm({ title: 'تصفّر التقييم والمحفظة؟', message: `تصفّر التقييم والمحفظة للسواق ${displayDriverName(d)} (${d.code})؟ الصورة والبطاقة وبياناته هيفضلوا زي ما هم.`, confirmLabel: 'صفّرها', danger: true }); if (!ok) return; setAdminDriverBusy(d.code); try { await saveDoc('drivers', d.code, { ratingAvg: 0, ratingCount: 0, debt: 0, balance: 0, totalPaid: 0 }); showNotice('التقييم والمحفظة اتصفّروا ✅') } finally { setAdminDriverBusy(null) } })()}>{adminDriverBusy === d.code ? 'بيتصفّر…' : 'تصفير التقييم والمحفظة'}</button>
+          <button className="btn small" disabled={adminDriverBusy === d.code} onClick={() => void (async () => { if (adminDriverBusy) return; const next: VehicleType = (d.vehicleType || 'tuk-tuk') === 'tuk-tuk' ? 'motorcycle' : 'tuk-tuk'; const roleChange = driverRoleOf(d) === 'courier' && next === 'tuk-tuk'; const ok = await askConfirm({ title: 'تغيّر المركبة؟', message: `تغيّر مركبة السواق ${displayDriverName(d)} (${d.code}) إلى ${VEHICLE_LABELS[next]}؟${roleChange ? ' التوكتوك مشاوير بس — دوره هيتغيّر لكابتن مشاوير والشفت هتتشال.' : ''}`, confirmLabel: 'غيّرها' }); if (!ok) return; setAdminDriverBusy(d.code); try { await saveDoc('drivers', d.code, roleChange ? { vehicleType: next, role: 'rider', shift: 'none', shiftCloseRequested: null } : { vehicleType: next }); showNotice(`مركبة السواق بقت ${VEHICLE_LABELS[next]} ✅`) } finally { setAdminDriverBusy(null) } })()}>{adminDriverBusy === d.code ? 'بيتغيّر…' : `🔄 غيّر المركبة إلى ${VEHICLE_LABELS[(d.vehicleType || 'tuk-tuk') === 'tuk-tuk' ? 'motorcycle' : 'tuk-tuk']}`}</button>
+          {d.idCardUrl && <img src={d.idCardUrl} alt="بطاقة السواق — اضغط للتكبير" className="shot" onClick={() => setLightbox(d.idCardUrl)} />}
+        </div>
+      ))}
+      {adminUserTab === 'passengers' && adminPassengerUsers.map((p) => (
+        <div key={p.code} className="ride">
+          {avatar(p.photoUrl, p.name)} <b>{p.name}</b> ({p.code}) — <a className="phone-chip" href={`tel:${p.phone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {p.phone}</a>
+          <br />★ {p.ratingAvg} ({p.ratingCount} تقييم) — سجّل: {p.createdAt ? fmtTime(p.createdAt) : 'قبل v30 — التاريخ مش معروف'}
+          {p.lastRegisterIp ? <><br />🌐 آخر IP اتسجّل منه: {p.lastRegisterIp}{ipShareCount(p.lastRegisterIp) > 1 ? ` — ${ipShareCount(p.lastRegisterIp)} حسابات بنفس الـ IP` : ''}</> : null}
+        </div>
+      ))}
+      </section>
+      </>)}
+      {/* (v87) تبويب الكباتن حسب رسم جيمناي (شاشة 05 و06): قايمة طلبات
+          الكباتن الجدد (الأقدم أولاً) بالتفاصيل والخمس صور والموافقة/
+          الرفض/التخطي — نفس قسم v83، وتحته طلبات الانضمام كمندوب مطاعم. */}
+      {adminTab === 'captains' && (<>
+        {captainApplicationsSection}
+        {courierApplicationsSection}
+      </>)}
+      {adminTab === 'wallet' && (<>
+      {/* (v87) ملخص المحفظة حسب رسم جيمناي (شاشة 08): إجمالي مستحقات
+          اليوم + كام مندوب بانتظار التسوية، وبحث باسم المندوب. */}
+      {(() => {
+        const pendingDues = todayDues.filter((d) => !d.collected)
+        const pendingTotal = pendingDues.reduce((s, d) => s + d.total, 0)
+        return (
+          <div className="v87-dark-summary" style={{ marginBottom: 12 }}>
+            <div className="lbl">إجمالي مستحقات اليوم</div>
+            <div className="big">{money(pendingTotal)}</div>
+            <div className="sub">{pendingDues.length} مناديب بانتظار التسوية</div>
+          </div>
+        )
+      })()}
+      <div className="v87-search" style={{ marginBottom: 12 }}>
+        <Search size={16} />
+        <input type="text" value={adminWalletSearch} onChange={(e) => setAdminWalletSearch(e.target.value)} placeholder="ابحث برقم المحفظة أو اسم الكابتن…" />
+      </div>
       {/* (v73) التحصيل اليومي — مستحقات المناديب على صلاح من أوردرات
           النهاردة (عمولة 10% + رسوم التوصيل). المندوب بيسلمها كاش آخر
           الشيفت والأدمن بيعلّم «تم التحصيل». */}
@@ -12650,7 +13043,8 @@ export default function App() {
         </div>
         <p className="v79-adm-card-note">المندوب بيدفع للمطعم 90% بس من تمن الأكل وبيخصم العمولة (10%) ورسوم التوصيل لصالحك — بيسلمها كاش آخر الشيفت وعلّم هنا «تم التحصيل».</p>
         {todayDues.length === 0 && <div className="v79-adm-empty">مفيش مستحقات النهاردة لسه — بتظهر أول ما مندوب يسلّم أول أوردر.</div>}
-        {todayDues.map((due) => (
+        {todayDues.length > 0 && todayDues.filter((due) => !adminWalletSearch.trim() || due.driverName.includes(adminWalletSearch.trim())).length === 0 && <div className="v79-adm-empty">مفيش مستحقات مطابقة للبحث.</div>}
+        {todayDues.filter((due) => !adminWalletSearch.trim() || due.driverName.includes(adminWalletSearch.trim())).map((due) => (
           <div key={due.id} className="v79-adm-due">
             <div className="v79-adm-due-main">
               <div className="v79-adm-due-top">
@@ -12735,6 +13129,25 @@ export default function App() {
       </section>
       </>)}
       {adminTab === 'pricing' && (<>
+      {/* (v87) عنوان + ملخص شرائح التوصيل الحالي حسب رسم جيمناي (شاشة 04)
+          — قراءة بس من نفس إعدادات الأدمن، والتعديل من الحقول تحت. */}
+      <h3 className="v87-sec-title">الأسعار والأجرة</h3>
+      <p className="v87-sec-sub">شرائح التوصيل وتكلفة المشاوير والطلبات</p>
+      <div className="v87-card" style={{ marginBottom: 12 }}>
+        <div className="v87-row-title" style={{ marginBottom: 8 }}>شرائح توصيل المطاعم <span className="muted" style={{ fontWeight: 400, fontSize: 12 }}>(حسب مسافة التوصيل)</span></div>
+        {(() => {
+          const t1 = state.admin.restaurantTier1Km ?? 5, f1 = state.admin.restaurantTier1Fee ?? 20
+          const t2 = state.admin.restaurantTier2Km ?? 7, f2 = state.admin.restaurantTier2Fee ?? 25
+          const t3 = state.admin.restaurantTierMaxKm ?? 10, f3 = state.admin.restaurantTier3Fee ?? 30
+          const ex = state.admin.restaurantExtraPerKm ?? 3, mx = state.admin.restaurantHardMaxKm ?? 15
+          return (<>
+            <div className="v87-row-meta" style={{ display: 'flex', justifyContent: 'space-between' }}><span>حتى {t1} كم</span><b className="v87-amount">{f1} ج.م</b></div>
+            <div className="v87-row-meta" style={{ display: 'flex', justifyContent: 'space-between' }}><span>من {t1} إلى {t2} كم</span><b>{f2} ج.م</b></div>
+            <div className="v87-row-meta" style={{ display: 'flex', justifyContent: 'space-between' }}><span>من {t2} إلى {t3} كم</span><b>{f3} ج.م</b></div>
+            <div className="v87-row-meta" style={{ background: '#FEF3C7', borderRadius: 10, padding: '6px 10px', display: 'flex', justifyContent: 'space-between' }}><span>فوق {t3} كم: +{ex} ج لكل كم إضافي (حتى {mx} كم كحد أقصى)</span></div>
+          </>)
+        })()}
+      </div>
       <section className="v79-adm-hero">
         <div className="v79-adm-kicker">ملخص الأثر المالي</div>
         <div className="v79-adm-hero-row">
@@ -12957,8 +13370,13 @@ export default function App() {
           </div>
         )}
       </section>
+      {/* (v87) زرار حفظ موحد حسب الرسم — نفس saveAdminPricing بتاع الصفوف. */}
+      <button type="button" className="v87-gold-btn" style={{ marginTop: 12 }} onClick={saveAdminPricing}>✓ تعديل جدول الأسعار</button>
       </>)}
       {adminTab === 'add-store' && (<>
+      {/* (v87) عنوان حسب رسم جيمناي (شاشة 03) — الأقسام تحت زي ما هي. */}
+      <h3 className="v87-sec-title">إضافة مطعم جديد</h3>
+      <p className="v87-sec-sub">إدخال بيانات المطعم والموقع وقائمة الأصناف والعمولة</p>
       <section className="v79-adm-card">
         <h3 className="v79-adm-card-title"><Store size={15} />إضافة مطعم أو محل جديد</h3>
         <p className="v79-adm-card-note">بمجرد الحفظ سيظهر المحل فوراً لجميع العملاء في قائمة المطاعم! عمولة المطاعم الافتراضية {Math.round(state.admin.restaurantCommissionRate * 100)}% من سعر الأكل — بتتغير لكل مطعم.</p>
@@ -13037,9 +13455,14 @@ export default function App() {
           <div className="v79-adm-preview-ic"><Store size={20} /></div>
         </div>
       </section>
-      <button className="btn v79-adm-submit" onClick={() => void addRestaurant()}>أضف مطعم ✅</button>
+      <button className="v87-gold-btn" onClick={() => void addRestaurant()}>✓ حفظ بيانات المطعم</button>
       </>)}
       {adminTab === 'stores' && (<>
+      {/* (v87) عنوان حسب رسم جيمناي (شاشة 02) — القايمة كروت بكل
+          بياناتها وأزرارها (v87-fix: الجدول اتحوّل لكروت زي الرسم)،
+          والبحث و«إضافة مطعم» متنسقين على الهوية. */}
+      <h3 className="v87-sec-title">المطاعم المسجلة</h3>
+      <p className="v87-sec-sub">إدارة المطاعم والشركاء</p>
       <div className="v79-adm-search-row">
         <div className="v79-adm-search">
           <Search size={15} />
@@ -13065,72 +13488,75 @@ export default function App() {
         })
         if (state.restaurants.length > 0 && filteredStores.length === 0) return <p className="muted">مفيش محلات مطابقة للبحث.</p>
         return (
-          <div className="v79-adm-table-wrap">
-            <table className="v79-adm-table">
-              <thead>
-                <tr>
-                  <th>الاسم</th>
-                  <th style={{ textAlign: 'center' }}>العمولة</th>
-                  <th style={{ textAlign: 'center' }}>الأوردرات</th>
-                  <th style={{ textAlign: 'left' }}>المستحق</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredStores.map((r) => {
-                  const rOrders = state.restaurantOrders.filter((o) => o.restaurantId === r.id)
-                  return (
-                    <Fragment key={r.id}>
-                      <tr>
-                        <td>
-                          <div className="v79-adm-td-name">{r.photoUrl ? <img src={r.photoUrl} alt={r.name} className="kh-rest-thumb" /> : null}{r.name}</div>
-                          <div className="muted">{r.address} — {r.ownerPhone} — {r.approved ? 'معتمد ✅' : 'مستني الاعتماد'}</div>
-                          <div className="muted">الموقع: {r.lat != null && r.lng != null ? 'محدد على الخريطة ✅' : 'لسه متحددش — الكابتن مش هيشوف زرار الاتجاهات'}</div>
-                        </td>
-                        <td style={{ textAlign: 'center' }}><span className="v79-adm-chip-gold">{Math.round(r.commissionRate * 100)}%</span></td>
-                        <td style={{ textAlign: 'center' }}><b>{rOrders.length}</b></td>
-                        <td style={{ textAlign: 'left' }}><b className="v79-adm-gold">{money(deliveredOrdersCommission(rOrders, restaurantRateOf))}</b></td>
-                      </tr>
-                      <tr className="v79-adm-store-actions">
-                        <td colSpan={4}>
-                          <div className="row">
-                            <button className="btn small" onClick={() => void saveRestaurant({ ...r, approved: !r.approved })}>{r.approved ? 'إخفاء المطعم' : 'اعتماد المطعم'}</button>
-                            <PhotoPicker onFail={showNotice} onPick={(f) => void uploadRestaurantPhoto(r, f)} label="صورة المطعم" />
-                            <button className="btn small" onClick={() => setLocEditOpen((o) => ({ ...o, [r.id]: !o[r.id] }))}>📍 {locEditOpen[r.id] ? 'إخفاء الموقع' : r.lat != null && r.lng != null ? 'تعديل الموقع' : 'تحديد الموقع'}</button>
-                            <label>العمولة:
-                              <select
-                                value={String(Math.round(r.commissionRate * 100))}
-                                onChange={(e) => {
-                                  const updated = { ...r, commissionRate: parseInt(e.target.value, 10) / 100 }
-                                  update({ restaurants: state.restaurants.map((x) => (x.id === r.id ? updated : x)) })
-                                  void saveRestaurant(updated)
-                                  showNotice(`عمولة ${r.name} بقت ${e.target.value}% من سعر الأكل.`)
-                                }}
-                              >
-                                <option value="5">5%</option>
-                                <option value="10">10%</option>
-                                <option value="15">15%</option>
-                              </select>
-                            </label>
-                          </div>
-                          {locEditOpen[r.id] ? (
-                            <RestaurantLocationEditor
-                              restaurant={r}
-                              draft={locDraft[r.id] ?? null}
-                              picking={!!locPicking[r.id]}
-                              onDraft={(loc) => setLocDraft((d) => ({ ...d, [r.id]: loc }))}
-                              onPicking={(v) => setLocPicking((p) => ({ ...p, [r.id]: v }))}
-                              onGpsError={() => showNotice('مش قادر أوصل للـ GPS — حدد النقطة على الخريطة.')}
-                              onSave={() => void saveRestaurantLoc(r, r.id)}
-                              onClear={() => void clearRestaurantLoc(r, r.id)}
-                            />
-                          ) : null}
-                        </td>
-                      </tr>
-                    </Fragment>
-                  )
-                })}
-              </tbody>
-            </table>
+          <div className="v87-store-cards">
+            {filteredStores.map((r) => {
+              const rOrders = state.restaurantOrders.filter((o) => o.restaurantId === r.id)
+              // (v87-fix) أوردرات اليوم + آخر طلب — بتاريخ القاهرة زي
+              // فواتير اليوم في باقي اللوحة، مش بتوقيت الجهاز.
+              const todayKey = cairoDateStr(Date.now())
+              const todayOrders = rOrders.filter((o) => cairoDateStr(o.createdAt) === todayKey)
+              const lastToday = todayOrders.length > 0 ? todayOrders.reduce((a, b) => (b.createdAt > a.createdAt ? b : a)) : null
+              const open = r.acceptingOrders !== false
+              const expanded = !!storeCardOpen[r.id]
+              return (
+                <article key={r.id} className="v87-store-card">
+                  <div className="v87-store-head">
+                    {(() => { const cover = restaurantCoverSrc(r); return cover ? <img src={cover} alt={r.name} className="v87-store-photo" /> : <span className="v87-store-photo ph">🍽️</span> })()}
+                    <div className="v87-store-id">
+                      <b>{r.name}</b>
+                      <span className="muted">{r.address} — {r.ownerPhone}</span>
+                      <span className="muted">{r.approved ? 'معتمد ✅' : 'مستني الاعتماد ⏳'}</span>
+                    </div>
+                    <span className={`v87-store-status${open ? ' open' : ' closed'}`}>{open ? '🟢 نشط • بيستقبل طلبات' : '⏸️ مغلق مؤقتاً'}</span>
+                  </div>
+                  <div className="v87-store-stats">
+                    <span>📦 أوردرات اليوم: <b>{todayOrders.length}</b></span>
+                    <span>🕐 آخر طلب: <b>{lastToday ? fmtTime(lastToday.createdAt) : '—'}</b></span>
+                    <span>💰 العمولة: <b className="v79-adm-chip-gold">{Math.round(r.commissionRate * 100)}%</b></span>
+                    <span>المستحق: <b className="v79-adm-gold">{money(deliveredOrdersCommission(rOrders, restaurantRateOf))}</b></span>
+                    <span className="muted">إجمالي الأوردرات: {rOrders.length}</span>
+                  </div>
+                  <div className="v87-store-loc muted">الموقع: {r.lat != null && r.lng != null ? 'محدد على الخريطة ✅' : 'لسه متحددش — الكابتن مش هيشوف زرار الاتجاهات'}</div>
+                  <button type="button" className="btn small v87-store-edit" onClick={() => setStoreCardOpen((o) => ({ ...o, [r.id]: !o[r.id] }))}>✏️ تعديل البيانات {expanded ? '▴' : '▾'}</button>
+                  {expanded && (
+                    <div className="v87-store-actions">
+                      <div className="row">
+                        <button className="btn small" onClick={() => void saveRestaurant({ ...r, approved: !r.approved })}>{r.approved ? 'إخفاء المطعم' : 'اعتماد المطعم'}</button>
+                        <PhotoPicker onFail={showNotice} onPick={(f) => void uploadRestaurantPhoto(r, f)} label="صورة المطعم" />
+                        <button className="btn small" onClick={() => setLocEditOpen((o) => ({ ...o, [r.id]: !o[r.id] }))}>📍 {locEditOpen[r.id] ? 'إخفاء الموقع' : r.lat != null && r.lng != null ? 'تعديل الموقع' : 'تحديد الموقع'}</button>
+                        <label>العمولة:
+                          <select
+                            value={String(Math.round(r.commissionRate * 100))}
+                            onChange={(e) => {
+                              const updated = { ...r, commissionRate: parseInt(e.target.value, 10) / 100 }
+                              update({ restaurants: state.restaurants.map((x) => (x.id === r.id ? updated : x)) })
+                              void saveRestaurant(updated)
+                              showNotice(`عمولة ${r.name} بقت ${e.target.value}% من سعر الأكل.`)
+                            }}
+                          >
+                            <option value="5">5%</option>
+                            <option value="10">10%</option>
+                            <option value="15">15%</option>
+                          </select>
+                        </label>
+                      </div>
+                      {locEditOpen[r.id] ? (
+                        <RestaurantLocationEditor
+                          restaurant={r}
+                          draft={locDraft[r.id] ?? null}
+                          picking={!!locPicking[r.id]}
+                          onDraft={(loc) => setLocDraft((d) => ({ ...d, [r.id]: loc }))}
+                          onPicking={(v) => setLocPicking((p) => ({ ...p, [r.id]: v }))}
+                          onGpsError={() => showNotice('مش قادر أوصل للـ GPS — حدد النقطة على الخريطة.')}
+                          onSave={() => void saveRestaurantLoc(r, r.id)}
+                          onClear={() => void clearRestaurantLoc(r, r.id)}
+                        />
+                      ) : null}
+                    </div>
+                  )}
+                </article>
+              )
+            })}
           </div>
         )
       })()}
@@ -13199,15 +13625,15 @@ export default function App() {
         {[
           { id: 'v79-more-transfers', title: 'طلبات تحويل', Icon: ArrowLeftRight },
           { id: 'v79-more-cards', title: 'مراجعة بطاقات', Icon: IdCard },
-          { id: 'v79-more-users', title: 'مستخدمين', Icon: Users },
+          { id: 'v79-more-users', title: 'مستخدمين', Icon: Users, tab: 'users' as const },
           { id: 'v79-more-salaries', title: 'رواتب مناديب', Icon: Banknote },
           { id: 'v79-more-promos', title: 'أكواد خصم', Icon: TicketPercent },
           { id: 'v79-more-staff', title: 'موظفي دعم', Icon: Headset },
           { id: 'v79-more-applications', title: 'طلبات انضمام كمندوب', Icon: UserPlus },
-          { id: 'v79-more-captain-apps', title: 'طلبات الكباتن الجدد', Icon: Car },
+          { id: 'v79-more-captain-apps', title: 'طلبات الكباتن الجدد', Icon: Car, tab: 'captains' as const },
           { id: 'v79-more-waitlist', title: 'قايمة انتظار', Icon: ListOrdered },
         ].map((t) => (
-          <button key={t.id} type="button" className="v79-adm-tile" onClick={() => document.getElementById(t.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+          <button key={t.id} type="button" className="v79-adm-tile" onClick={() => { if ('tab' in t && t.tab) setAdminTab(t.tab); else document.getElementById(t.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>
             <span className="v79-adm-tile-ic"><t.Icon size={17} /></span>
             <span className="v79-adm-tile-lbl">{t.title}</span>
             {t.id === 'v79-more-captain-apps' && pendingCaptainApps > 0 && <span className="v83-tile-count">{pendingCaptainApps}</span>}
@@ -13241,65 +13667,6 @@ export default function App() {
             <button className="btn" onClick={() => reviewDriverIdCard(d.code, 'approved')}>اعتماد البطاقة</button>
             <button className="btn danger" onClick={() => reviewDriverIdCard(d.code, 'rejected')}>رفض البطاقة</button>
           </div>
-        </div>
-      ))}
-      </section>
-      <section id="v79-more-users" className="v79-adm-more-sec">
-      <h3 className="v79-adm-sec"><User size={15} />المستخدمون</h3>
-      <p className="muted">👥 السواقين: {state.drivers.length} • 👤 العملاء: {state.passengers.length} • 🆕 جدد آخر 7 أيام: {newDriversCount + newPassengersCount}</p>
-      <div className="row">
-        <button className={adminUserTab === 'drivers' ? 'btn' : 'btn small'} onClick={() => setAdminUserTab('drivers')}>👥 السواقين ({state.drivers.length})</button>
-        <button className={adminUserTab === 'passengers' ? 'btn' : 'btn small'} onClick={() => setAdminUserTab('passengers')}>👤 العملاء ({state.passengers.length})</button>
-      </div>
-      <div className="row">
-        <button className={adminUserFilter === 'all' ? 'btn' : 'btn small'} onClick={() => setAdminUserFilter('all')}>الكل</button>
-        <button className={adminUserFilter === 'new' ? 'btn' : 'btn small'} onClick={() => setAdminUserFilter('new')}>🆕 الجدد</button>
-        <button className={adminUserFilter === 'old' ? 'btn' : 'btn small'} onClick={() => setAdminUserFilter('old')}>القدام</button>
-      </div>
-      <input placeholder="🔍 ابحث بالاسم أو الكود أو الرقم…" value={adminUserSearch} onChange={(e) => setAdminUserSearch(e.target.value)} />
-      {adminUserTab === 'drivers' && adminDriverUsers.length === 0 && <p>مفيش سواقين هنا.</p>}
-      {adminUserTab === 'passengers' && adminPassengerUsers.length === 0 && <p>مفيش عملاء هنا.</p>}
-      {adminUserTab === 'drivers' && adminDriverUsers.map((d) => (
-        <div key={d.code} className="ride">
-          {avatar(d.photoUrl, d.name)} <b>{displayDriverName(d)}</b> ({d.code}) — <a className="phone-chip" href={`tel:${d.phone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {d.phone}</a>
-          <br />★ {d.ratingAvg} ({d.ratingCount} تقييم) — {d.plate} {d.model} {d.color} — {VEHICLE_LABELS[d.vehicleType || 'tuk-tuk']} — {DRIVER_ROLE_LABELS[driverRoleOf(d)]}
-          <br />مديونية: {money(d.debt)} — رصيد: {money(d.balance)} — إجمالي المسدد: {money(d.totalPaid)}
-          {driverRoleOf(d) === 'courier' ? (
-            <><br />💰 المستحق للإدارة: <b>{money(d.owedToAdmin ?? 0)}</b> — المرتب الشهري: {money(d.monthlySalary ?? state.admin.defaultMonthlySalary ?? 8000)} — الشفت: {SHIFT_LABELS[d.shift ?? 'none']}{d.online ? ` — 🟢 متاح${d.onlineSince ? ` من ${fmtTime(d.onlineSince)}` : ''}` : ' — ⏸️ متوقف'}</>
-          ) : (
-            <><br />💰 عمولة مستحقة: <b>{money(d.debt ?? 0)}</b> — عمولة 10% من الأجرة — مفيش شفتات (بيفتح ويقفل براحته){d.online ? ` — 🟢 متاح${d.onlineSince ? ` من ${fmtTime(d.onlineSince)}` : ''}` : ' — ⏸️ متوقف'}{(d.owedToAdmin ?? 0) > 0 ? ` — المستحق للإدارة: ${money(d.owedToAdmin ?? 0)}` : ''}</>
-          )}
-          <div className="row" style={{ marginTop: 6, alignItems: 'center' }}>
-            <label className="muted">الدور:</label>
-            <select value={driverRoleOf(d)} disabled={adminDriverBusy === d.code} onChange={(e) => void (async () => { const next = e.target.value as DriverRole; setAdminDriverBusy(d.code); try { await saveDoc('drivers', d.code, next === 'rider' ? { role: next, shift: 'none', shiftCloseRequested: null } : { role: next }); showNotice(`دور ${displayDriverName(d)} بقى ${DRIVER_ROLE_LABELS[next]} ✅`) } finally { setAdminDriverBusy(null) } })()}>
-              <option value="courier">{DRIVER_ROLE_LABELS.courier}</option>
-              <option value="rider">{DRIVER_ROLE_LABELS.rider}</option>
-            </select>
-            {driverRoleOf(d) === 'courier' && (<>
-              <label className="muted">الشفت:</label>
-              <select value={d.shift ?? 'none'} disabled={adminDriverBusy === d.code} onChange={(e) => void (async () => { const next = e.target.value as ShiftId; setAdminDriverBusy(d.code); try { await saveDoc('drivers', d.code, { shift: next }); showNotice(`شفت ${displayDriverName(d)} بقى ${SHIFT_LABELS[next]} ✅`) } finally { setAdminDriverBusy(null) } })()}>
-                <option value="none">من غير شفت</option>
-                <option value="shift1">{SHIFT_LABELS.shift1}</option>
-                <option value="shift2">{SHIFT_LABELS.shift2}</option>
-              </select>
-              <label className="muted">المرتب:</label>
-              <input inputMode="numeric" style={{ width: 90 }} defaultValue={String(d.monthlySalary ?? state.admin.defaultMonthlySalary ?? 8000)} onBlur={(e) => void (async () => { const v = parseInt(e.target.value.replace(/[^0-9]/g, ''), 10); if (!Number.isFinite(v) || v <= 0) return; if (v === (d.monthlySalary ?? state.admin.defaultMonthlySalary ?? 8000)) return; setAdminDriverBusy(d.code); try { await saveDoc('drivers', d.code, { monthlySalary: v }); showNotice(`مرتب ${displayDriverName(d)} بقى ${money(v)} ✅`) } finally { setAdminDriverBusy(null) } })()} />
-            </>)}
-            {driverRoleOf(d) === 'rider' && <span className="muted">عمولة 10% من الأجرة — مفيش مرتب ولا شفتات</span>}
-            {(d.owedToAdmin ?? 0) > 0 && <button className="btn small" disabled={adminDriverBusy === d.code} onClick={() => void settleDriverOwed(d)}>✅ سلّم {money(d.owedToAdmin ?? 0)} — صفّر المستحق</button>}
-          </div>
-          <br />البطاقة: {idCardStatusLabel(d.idCardStatus)} — سجّل: {d.createdAt ? fmtTime(d.createdAt) : 'قبل v30 — التاريخ مش معروف'}
-          {d.lastRegisterIp ? <><br />🌐 آخر IP اتسجّل منه: {d.lastRegisterIp}{ipShareCount(d.lastRegisterIp) > 1 ? ` — ${ipShareCount(d.lastRegisterIp)} حسابات بنفس الـ IP` : ''}</> : null}
-          <br /><button className="btn small" disabled={adminDriverBusy === d.code} onClick={() => void (async () => { if (adminDriverBusy) return; const ok = await askConfirm({ title: 'تصفّر التقييم والمحفظة؟', message: `تصفّر التقييم والمحفظة للسواق ${displayDriverName(d)} (${d.code})؟ الصورة والبطاقة وبياناته هيفضلوا زي ما هم.`, confirmLabel: 'صفّرها', danger: true }); if (!ok) return; setAdminDriverBusy(d.code); try { await saveDoc('drivers', d.code, { ratingAvg: 0, ratingCount: 0, debt: 0, balance: 0, totalPaid: 0 }); showNotice('التقييم والمحفظة اتصفّروا ✅') } finally { setAdminDriverBusy(null) } })()}>{adminDriverBusy === d.code ? 'بيتصفّر…' : 'تصفير التقييم والمحفظة'}</button>
-          <button className="btn small" disabled={adminDriverBusy === d.code} onClick={() => void (async () => { if (adminDriverBusy) return; const next: VehicleType = (d.vehicleType || 'tuk-tuk') === 'tuk-tuk' ? 'motorcycle' : 'tuk-tuk'; const roleChange = driverRoleOf(d) === 'courier' && next === 'tuk-tuk'; const ok = await askConfirm({ title: 'تغيّر المركبة؟', message: `تغيّر مركبة السواق ${displayDriverName(d)} (${d.code}) إلى ${VEHICLE_LABELS[next]}؟${roleChange ? ' التوكتوك مشاوير بس — دوره هيتغيّر لكابتن مشاوير والشفت هتتشال.' : ''}`, confirmLabel: 'غيّرها' }); if (!ok) return; setAdminDriverBusy(d.code); try { await saveDoc('drivers', d.code, roleChange ? { vehicleType: next, role: 'rider', shift: 'none', shiftCloseRequested: null } : { vehicleType: next }); showNotice(`مركبة السواق بقت ${VEHICLE_LABELS[next]} ✅`) } finally { setAdminDriverBusy(null) } })()}>{adminDriverBusy === d.code ? 'بيتغيّر…' : `🔄 غيّر المركبة إلى ${VEHICLE_LABELS[(d.vehicleType || 'tuk-tuk') === 'tuk-tuk' ? 'motorcycle' : 'tuk-tuk']}`}</button>
-          {d.idCardUrl && <img src={d.idCardUrl} alt="بطاقة السواق — اضغط للتكبير" className="shot" onClick={() => setLightbox(d.idCardUrl)} />}
-        </div>
-      ))}
-      {adminUserTab === 'passengers' && adminPassengerUsers.map((p) => (
-        <div key={p.code} className="ride">
-          {avatar(p.photoUrl, p.name)} <b>{p.name}</b> ({p.code}) — <a className="phone-chip" href={`tel:${p.phone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {p.phone}</a>
-          <br />★ {p.ratingAvg} ({p.ratingCount} تقييم) — سجّل: {p.createdAt ? fmtTime(p.createdAt) : 'قبل v30 — التاريخ مش معروف'}
-          {p.lastRegisterIp ? <><br />🌐 آخر IP اتسجّل منه: {p.lastRegisterIp}{ipShareCount(p.lastRegisterIp) > 1 ? ` — ${ipShareCount(p.lastRegisterIp)} حسابات بنفس الـ IP` : ''}</> : null}
         </div>
       ))}
       </section>
@@ -13469,15 +13836,16 @@ export default function App() {
       </div>
       {/* (v49) تذييل الإصدار — اللوحة بتغطي الشاشة كلها ومكانش فيها إصدار. */}
       <p className="v79-adm-foot">اطلبنا — الإصدار {APP_VERSION}</p>
-      <nav className="v79-adm-tabs" aria-label="تبويبات الإدارة">
-        <button type="button" className={adminTab === 'stats' ? 'active' : ''} onClick={() => setAdminTab('stats')}><BarChart3 size={16} /><span>البيانات</span></button>
-        <button type="button" className={adminTab === 'accounts' ? 'active' : ''} onClick={() => { setAdminTab('accounts'); setAccountsRestaurantId(null) }}><Wallet size={16} /><span>الحسابات</span></button>
-        <button type="button" className={adminTab === 'add-store' ? 'active' : ''} onClick={() => setAdminTab('add-store')}><PlusCircle size={16} /><span>إضافة مطعم</span></button>
-        <button type="button" className={adminTab === 'pricing' ? 'active' : ''} onClick={() => setAdminTab('pricing')}><Tag size={16} /><span>الأسعار</span></button>
-        <button type="button" className={adminTab === 'stores' ? 'active' : ''} onClick={() => setAdminTab('stores')}><Store size={16} /><span>المحلات</span></button>
-        <button type="button" className={adminTab === 'more' ? 'active' : ''} onClick={() => setAdminTab('more')}><LayoutGrid size={16} /><span>المزيد</span></button>
-        <button type="button" className={adminTab === 'support' ? 'active' : ''} onClick={() => { setAdminTab('support'); setSupportTab('tickets'); setSupportTicketId(null); setSupportOrderSel(null) }}><Headset size={16} /><span>الدعم</span></button>
-        <button type="button" className={adminTab === 'monitor' ? 'active' : ''} onClick={() => setAdminTab('monitor')}><Eye size={16} /><span>المتابعة</span></button>
+      {/* (v87) تنقّل سفلي موحد حسب رسم جيمناي: الرئيسية/المطاعم/الكباتن/
+          المستخدمين/المحفظة. الأسعار وإضافة مطعم من أزرار الرئيسية السريعة،
+          والدعم والمتابعة والمزيد من صف التنبيهات في الرئيسية — مفيش
+          وظيفة اتحذفت، وكل حاجة في ضغطتين بالكتير. */}
+      <nav className="v87-nav" aria-label="تبويبات الإدارة">
+        <button type="button" className={adminTab === 'stats' ? 'active' : ''} onClick={() => setAdminTab('stats')}><Home size={19} /><span>الرئيسية</span></button>
+        <button type="button" className={adminTab === 'stores' ? 'active' : ''} onClick={() => setAdminTab('stores')}><Utensils size={19} /><span>المطاعم</span></button>
+        <button type="button" className={adminTab === 'captains' ? 'active' : ''} onClick={() => setAdminTab('captains')}><Car size={19} /><span>الكباتن</span>{pendingCaptainApps > 0 && <span className="dot" aria-hidden="true" />}</button>
+        <button type="button" className={adminTab === 'users' ? 'active' : ''} onClick={() => setAdminTab('users')}><Users size={19} /><span>المستخدمين</span></button>
+        <button type="button" className={adminTab === 'wallet' ? 'active' : ''} onClick={() => { setAdminTab('wallet'); setAccountsRestaurantId(null) }}><Wallet size={19} /><span>المحفظة</span></button>
       </nav>
     </div>
   )
@@ -13507,6 +13875,13 @@ export default function App() {
         {/* reCAPTCHA مخفي — Firebase Phone Auth بيحتاجه على الويب */}
         <div id="recaptcha-container" />
         <button className="v79-auth-submit" onClick={requestOtp} disabled={otpBusy} style={{ marginTop: 16 }}>{otpBusy ? 'بيبعت الكود…' : <><span>ابعت كود التحقق</span><span className="v79-gold-dot" /></>}</button>
+        {/* (v87-fix) رابط التسجيل المتبادل + فوتر الإصدار في شاشة الدخول:
+            عميل جديد يلاقي «سجّل ككابتن جديد»، وكابتن جديد يلاقي
+            «ابدأ كعميل جديد» — من غير ما يرجع لصفحة الدور. */}
+        {appRole === 'passenger'
+          ? <button type="button" className="btn small v87-auth-cross" onClick={() => chooseRole('driver')}>🛺 سجّل ككابتن جديد ←</button>
+          : <button type="button" className="btn small v87-auth-cross" onClick={() => chooseRole('passenger')}>🆕 ابدأ كعميل جديد ←</button>}
+        <p className="muted auth-ver">اطلبنا — الإصدار {APP_VERSION}</p>
       </div>
     </div>
   ) : (
@@ -13541,6 +13916,12 @@ export default function App() {
         </div>
         <p className="muted auth-resend">حد إرسال الكود: {OTP_MAX_PER_HOUR} أكواد في الساعة لكل رقم.</p>
         <button className="v79-auth-submit" onClick={verifyOtp} disabled={otpBusy || otpInput.length < 6}>{otpBusy ? 'بيتأكد…' : <><span>تأكيد الكود</span><span className="v79-gold-dot" /></>}</button>
+        {/* (v87-fix) نفس الرابط المتبادل + الفوتر في خطوة الكود — تبديل
+            الدور هنا بيرجّع خطوة الرقم الأول. */}
+        {appRole === 'passenger'
+          ? <button type="button" className="btn small v87-auth-cross" onClick={() => { setOtpSent(false); setOtpInput(''); chooseRole('driver') }}>🛺 سجّل ككابتن جديد ←</button>
+          : <button type="button" className="btn small v87-auth-cross" onClick={() => { setOtpSent(false); setOtpInput(''); chooseRole('passenger') }}>🆕 ابدأ كعميل جديد ←</button>}
+        <p className="muted auth-ver">اطلبنا — الإصدار {APP_VERSION}</p>
       </div>
     </div>
   )
@@ -13811,6 +14192,19 @@ export default function App() {
                   <span className="v79-role-sub">استقبال المشاوير وأوردرات التوصيل</span>
                 </span>
               </button>
+            </div>
+            {/* (v87-fix) مداخل التسجيل الصريحة للمستخدم الجديد — قبل كده
+                صفحة الدور كان فيها «أنا راكب»/«أنا سواق» بس، فمستخدم
+                جديد مكانش بيلاقي مدخل «انضم ككابتن» صريح. الزرارين دول
+                نفس وجهات بطاقتي الدور، بس بصيغة تسجيل واضحة. */}
+            <div className="v87-reg-cta">
+              <button type="button" className="btn big v87-reg-gold" onClick={() => chooseRole('driver')}>🛺 انضم ككابتن جديد</button>
+              <button type="button" className="btn big soft" onClick={() => chooseRole('passenger')}>🆕 ابدأ كعميل جديد</button>
+            </div>
+            <div className="v87-captain-perks">
+              <span>💰 دخل يومي من المشاوير والتوصيل</span>
+              <span>🛺 توكتوك أو موتوسيكل</span>
+              <span>📱 التسجيل في دقايق — 5 صور بس</span>
             </div>
             <p className="muted auth-ver">اطلبنا — الإصدار {APP_VERSION} — مشاوير • دليفري • مطاعم</p>
           </main>

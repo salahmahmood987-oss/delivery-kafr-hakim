@@ -391,6 +391,8 @@ function normalizeDriver(id: string, data: Record<string, unknown>): DriverProfi
     role: d.role === 'rider' || d.role === 'courier' ? d.role : (d.vehicleType === 'tuk-tuk' ? 'rider' : 'courier'),
     lastHeartbeat: typeof d.lastHeartbeat === 'number' ? d.lastHeartbeat : null,
     shiftCloseRequested: typeof d.shiftCloseRequested === 'number' ? d.shiftCloseRequested : null,
+    // (v87) لحظة الفتح القسري — مستندات قديمة أو قيم بايظة = مفيش فتح قسري.
+    shiftForceOpenAt: typeof d.shiftForceOpenAt === 'number' ? d.shiftForceOpenAt : null,
     // (v73) البريك — مستندات قديمة من غير الحقول = مش في بريك
     breakStartedAt: typeof d.breakStartedAt === 'number' ? d.breakStartedAt : null,
     breakUsedMinutes: typeof d.breakUsedMinutes === 'number' && Number.isFinite(d.breakUsedMinutes) ? d.breakUsedMinutes : 0,

@@ -1,7 +1,7 @@
 // Node logic test for src/pricing.ts (v37) — run with:
 //   node --experimental-strip-types src/pricing.test.ts   (from the app dir)
 // or: node src/pricing.test.ts  (Node 24 strips types by default)
-import { absentShiftAlertMessage, breakElapsedMinutes, breakRemainingForShift, breakRemainingMinutes, breakShiftKeyFor, cairoDateStr, calcDeliveryFee, calcPromoDiscount, calcRestaurantDeliveryFee, captainApplicationDecision, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, commissionDeductedFor, courierApplicationDecision, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverPayKind, driverRoleOf, driverTitle, foodChargedFor, hasPendingApplication, hourInShift, isCourierDeductOrder, isDriverOnBreak, isDriverReachable, isDriverVanished, isStageLate, lateShiftAlertMessage, lateStatusForShift, monthKeyOf, monthLabelAr, newCaptainApplication, newCourierApplication, payToRestaurantFor, pickupCodeFor, promoTotalAfterDiscount, registrationRoleForNewDriver, restaurantMonthTotals, restoreDriverServerFields, returnAmountFor, returnTripGainKm, roleAllowsService, shiftRemainingMinutes, shiftStartDate, sortCaptainApplicationsQueue, stageAllowedMinutes, vehiclePickReady } from './pricing.ts'
+import { absentShiftAlertMessage, breakElapsedMinutes, breakRemainingForShift, breakRemainingMinutes, breakShiftKeyFor, cairoDateStr, calcDeliveryFee, calcPromoDiscount, calcRestaurantDeliveryFee, captainApplicationDecision, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, commissionDeductedFor, courierApplicationDecision, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverPayKind, driverRoleOf, driverTitle, foodChargedFor, forceOpenStillValid, hasPendingApplication, hourInShift, isCourierDeductOrder, isDriverOnBreak, isDriverReachable, isDriverVanished, isStageLate, lateShiftAlertMessage, lateStatusForShift, monthKeyOf, monthLabelAr, newCaptainApplication, newCourierApplication, payToRestaurantFor, pickupCodeFor, promoTotalAfterDiscount, registrationRoleForNewDriver, restaurantMonthTotals, restoreDriverServerFields, returnAmountFor, returnTripGainKm, roleAllowsService, shiftDurationMinutes, shiftEndDate, shiftRemainingMinutes, shiftStartDate, sortCaptainApplicationsQueue, stageAllowedMinutes, vehiclePickReady } from './pricing.ts'
 
 let failures = 0
 function check(name: string, actual: unknown, expected: unknown) {
@@ -231,10 +231,11 @@ check('return: cancelled-with-return counts as cancelled, zero commission', rest
 // (v69) استعادة حقول السيرفر عند الدخول — انحدار خلل الشفت: مستند فيه
 // شفت1 + مرتب 9000 + مستحق 150 لازم يرجع زي ما هو، والمستند الفاضي
 // يرجع الافتراضيات، والقيم الغلط تتجاهل (مش تسقط الشفت).
-check('restore: server shift1 kept', restoreDriverServerFields({ shift: 'shift1', monthlySalary: 9000, owedToAdmin: 150, onlineSince: 123 }), { shift: 'shift1', monthlySalary: 9000, owedToAdmin: 150, onlineSince: 123, breakStartedAt: null, breakUsedMinutes: 0, breakShiftKey: null })
-check('restore: server break kept', restoreDriverServerFields({ shift: 'shift1', breakStartedAt: 999, breakUsedMinutes: 20, breakShiftKey: 'D-1-2026-12-09-shift1' }), { shift: 'shift1', monthlySalary: 8000, owedToAdmin: 0, onlineSince: null, breakStartedAt: 999, breakUsedMinutes: 20, breakShiftKey: 'D-1-2026-12-09-shift1' })
-check('restore: empty doc -> defaults', restoreDriverServerFields({}), { shift: 'none', monthlySalary: 8000, owedToAdmin: 0, onlineSince: null, breakStartedAt: null, breakUsedMinutes: 0, breakShiftKey: null })
-check('restore: null doc -> defaults', restoreDriverServerFields(null), { shift: 'none', monthlySalary: 8000, owedToAdmin: 0, onlineSince: null, breakStartedAt: null, breakUsedMinutes: 0, breakShiftKey: null })
+check('restore: server shift1 kept', restoreDriverServerFields({ shift: 'shift1', monthlySalary: 9000, owedToAdmin: 150, onlineSince: 123 }), { shift: 'shift1', monthlySalary: 9000, owedToAdmin: 150, onlineSince: 123, breakStartedAt: null, breakUsedMinutes: 0, breakShiftKey: null, shiftForceOpenAt: null })
+check('restore: server break kept', restoreDriverServerFields({ shift: 'shift1', breakStartedAt: 999, breakUsedMinutes: 20, breakShiftKey: 'D-1-2026-12-09-shift1' }), { shift: 'shift1', monthlySalary: 8000, owedToAdmin: 0, onlineSince: null, breakStartedAt: 999, breakUsedMinutes: 20, breakShiftKey: 'D-1-2026-12-09-shift1', shiftForceOpenAt: null })
+check('restore: empty doc -> defaults', restoreDriverServerFields({}), { shift: 'none', monthlySalary: 8000, owedToAdmin: 0, onlineSince: null, breakStartedAt: null, breakUsedMinutes: 0, breakShiftKey: null, shiftForceOpenAt: null })
+check('restore: null doc -> defaults', restoreDriverServerFields(null), { shift: 'none', monthlySalary: 8000, owedToAdmin: 0, onlineSince: null, breakStartedAt: null, breakUsedMinutes: 0, breakShiftKey: null, shiftForceOpenAt: null })
+check('restore: force-open flag kept (v87-fix-3)', restoreDriverServerFields({ shift: 'shift2', shiftForceOpenAt: 1796900000000 }).shiftForceOpenAt, 1796900000000)
 check('restore: bogus shift -> none', restoreDriverServerFields({ shift: 'bogus' }).shift, 'none')
 check('restore: negative salary -> 8000', restoreDriverServerFields({ monthlySalary: -5 }).monthlySalary, 8000)
 check('restore: non-number salary -> 8000', restoreDriverServerFields({ monthlySalary: 'x' }).monthlySalary, 8000)
@@ -269,6 +270,28 @@ check('late: shift2 14:00 -> notStarted', lateStatusForShift('shift2', H, at(14,
 check('late: shift2 start date at 02:00 is yesterday 15:00', shiftStartDate('shift2', H, at(2, 0)).getHours(), 15)
 check('late: shift2 start date at 02:00 is yesterday', shiftStartDate('shift2', H, at(2, 0)).getDate(), 5)
 check('late: shift1 start date at 13:00 is today 12:00', shiftStartDate('shift1', H, at(13, 0)).getHours(), 12)
+
+// (v87) الفتح القسري — بيغطي نسخة الشفت اللي بتبدأ بعد لحظة الفتح لحد
+// نهايتها؛ الفخ: بعد نهاية شفت 2 (03:00) «قبل بداية شفت النهاردة»
+// بتبقى صح تاني فوراً، فالتاريخ ضروري. atDay(day, h) = ديسمبر 2026.
+const atDay = (day: number, h: number, m = 0) => new Date(2026, 11, day, h, m, 0, 0)
+check('forceOpen: shift2 duration 720', shiftDurationMinutes('shift2', H), 720)
+check('forceOpen: shift1 duration 720', shiftDurationMinutes('shift1', H), 720)
+check('forceOpen: shift2 end date Dec 6 15:00 -> Dec 7 03:00', shiftEndDate('shift2', H, atDay(6, 15)).getDate(), 7)
+check('forceOpen: shift2 end hour is 03:00', shiftEndDate('shift2', H, atDay(6, 15)).getHours(), 3)
+check('forceOpen: shift2 opened 13:00, now 13:30 -> valid', forceOpenStillValid('shift2', H, atDay(6, 13).getTime(), atDay(6, 13, 30)), true)
+check('forceOpen: shift2 opened 13:00, now 16:00 (active) -> valid', forceOpenStillValid('shift2', H, atDay(6, 13).getTime(), atDay(6, 16)), true)
+check('forceOpen: shift2 opened 13:00, now Dec 7 02:00 (active) -> valid', forceOpenStillValid('shift2', H, atDay(6, 13).getTime(), atDay(7, 2)), true)
+check('forceOpen: shift2 opened 13:00, now Dec 7 03:05 (ended) -> invalid', forceOpenStillValid('shift2', H, atDay(6, 13).getTime(), atDay(7, 3, 5)), false)
+check('forceOpen: shift2 opened 13:00, now Dec 7 13:00 -> invalid', forceOpenStillValid('shift2', H, atDay(6, 13).getTime(), atDay(7, 13)), false)
+check('forceOpen: shift2 opened 16:00 mid-shift, now Dec 7 02:00 -> valid', forceOpenStillValid('shift2', H, atDay(6, 16).getTime(), atDay(7, 2)), true)
+check('forceOpen: shift2 opened 16:00 mid-shift, now Dec 7 03:05 -> invalid', forceOpenStillValid('shift2', H, atDay(6, 16).getTime(), atDay(7, 3, 5)), false)
+check('forceOpen: shift2 opened 04:00 post-end, now 13:00 -> valid (covers today)', forceOpenStillValid('shift2', H, atDay(6, 4).getTime(), atDay(6, 13)), true)
+check('forceOpen: shift1 opened 10:00, now 11:00 -> valid', forceOpenStillValid('shift1', H, atDay(6, 10).getTime(), atDay(6, 11)), true)
+check('forceOpen: shift1 opened 10:00, now 13:00 (active) -> valid', forceOpenStillValid('shift1', H, atDay(6, 10).getTime(), atDay(6, 13)), true)
+check('forceOpen: shift1 opened 10:00, now Dec 7 00:05 (ended) -> invalid', forceOpenStillValid('shift1', H, atDay(6, 10).getTime(), atDay(7, 0, 5)), false)
+check('forceOpen: null -> invalid', forceOpenStillValid('shift2', H, null, atDay(6, 13)), false)
+check('forceOpen: undefined -> invalid', forceOpenStillValid('shift2', H, undefined, atDay(6, 13)), false)
 
 // (v69) فصل الأدوار والتوجيه — مندوب التوصيل مطاعم بس، كابتن المشاوير
 // مشاوير ركاب + طلب خاص؛ التوكتوك مشاوير بس (مطاعم مستبعدة).

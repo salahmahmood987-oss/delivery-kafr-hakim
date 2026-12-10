@@ -126,6 +126,7 @@ export function defaultDriver(): DriverProfile {
     currentLat: null,
     currentLng: null,
     homeBase: null,
+    shiftForceOpenAt: null,
     createdAt: 0,
   }
 }

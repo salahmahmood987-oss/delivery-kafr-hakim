@@ -438,6 +438,46 @@ export function shiftRemainingMinutes(shift: 'shift1' | 'shift2', hours: ShiftHo
   return Math.max(0, endAbs - nowAbs)
 }
 
+/** (v87) مدة الشفت بالدقايق — الفرق بين البداية والنهاية (بيعدّي نص
+ *  الليل). شفت 12–24 → 720؛ شفت 15–03 → 720. */
+export function shiftDurationMinutes(shift: 'shift1' | 'shift2', hours: ShiftHours): number {
+  const start = shift === 'shift1' ? hours.shift1Start : hours.shift2Start
+  const end = shift === 'shift1' ? hours.shift1End : hours.shift2End
+  const startMin = start * 60
+  const endMin = (end >= 24 ? 24 : end) * 60
+  const d = (endMin - startMin + 24 * 60) % (24 * 60)
+  return d === 0 ? 24 * 60 : d
+}
+
+/** (v87) نهاية نسخة الشفت اللي بتبدأ في startDate — تاريخ/وقت انتهائها
+ *  (شفت 15–03 اللي بيبدأ 15:00 بينتهي 03:00 تاني يوم). */
+export function shiftEndDate(shift: 'shift1' | 'shift2', hours: ShiftHours, startDate: Date): Date {
+  return new Date(startDate.getTime() + shiftDurationMinutes(shift, hours) * 60000)
+}
+
+/** (v87) هل الفتح القسري لسه ساري؟ الفتح بيغطي نسخة الشفت اللي بتبدأ
+ *  بعد لحظة الفتح (أو النشطة وقت الفتح) لحد نهايتها: فتح 13:00 لشفت
+ *  15–03 بيغطي لحد 03:00، وفتح 16:00 (في نص الشفت) بيغطي لحد 03:00
+ *  برضه. التاريخ ضروري مش boolean بس — بعد نهاية شفت 2 الساعة 03:00
+ *  «قبل بداية شفت النهاردة (15:00)» بتبقى صح تاني فوراً، فلو العلَم
+ *  boolean كان هيفضل ساري للأبد وماكانش هيتمسح أبداً. */
+export function forceOpenStillValid(shift: 'shift1' | 'shift2', hours: ShiftHours, forceOpenAt: number | null | undefined, now: Date): boolean {
+  if (forceOpenAt == null) return false
+  const start = shiftStartDate(shift, hours, new Date(forceOpenAt))
+  const end = shiftEndDate(shift, hours, start)
+  return now.getTime() < end.getTime()
+}
+
+/** (v87-fix-3) هل الفتح القسري ساري ويتجاوز بوابة الشفت والـ GPS؟
+ *  مندوب من غير شفت (none) اتفتح قسري بيفضل متاح لحد ما الأدمن يقفله
+ *  (تأثير نهاية الشفت مبيشتغلش على none أصلاً). نفس الشرط في
+ *  finishAuth وتأثير الاستعادة — helper واحد عشان ميتفككش تاني. */
+export function forceOpenHoldsFor(shift: 'shift1' | 'shift2' | 'none', hours: ShiftHours, forceOpenAt: number | null | undefined, now: Date): boolean {
+  if (forceOpenAt == null) return false
+  if (shift === 'none') return true
+  return forceOpenStillValid(shift, hours, forceOpenAt, now)
+}
+
 // ---------------------------------------------------------------------------
 //  البريك (v73) — ساعة واحدة في الشفت لمندوب المطاعم، مرة واحدة أو
 //  متقطعة. بتتخزن على مستند المندوب: breakStartedAt (بداية القطعة
@@ -528,6 +568,11 @@ export interface DriverServerFields {
   breakStartedAt: number | null
   breakUsedMinutes: number
   breakShiftKey: string | null
+  // (v87-fix-3) لحظة الفتح القسري — الدخول ميمسحهاش (قبل كده
+  // restoreDriverServerFields ماكانتش بترجّعها أصلاً، فالملف كان
+  // بيتبني من defaultDriver وفيه null، وكل دخول كان بيمسح العلَم
+  // من السيرفر في نفس لحظة فتحه).
+  shiftForceOpenAt: number | null
 }
 
 export function restoreDriverServerFields(doc: Record<string, unknown> | null | undefined): DriverServerFields {
@@ -540,6 +585,8 @@ export function restoreDriverServerFields(doc: Record<string, unknown> | null | 
     breakStartedAt: typeof d.breakStartedAt === 'number' ? d.breakStartedAt : null,
     breakUsedMinutes: typeof d.breakUsedMinutes === 'number' && Number.isFinite(d.breakUsedMinutes) && d.breakUsedMinutes >= 0 ? d.breakUsedMinutes : 0,
     breakShiftKey: typeof d.breakShiftKey === 'string' ? d.breakShiftKey : null,
+    // (v87-fix-3) لحظة الفتح القسري من السيرفر — قيم بايظة = مفيش فتح.
+    shiftForceOpenAt: typeof d.shiftForceOpenAt === 'number' ? d.shiftForceOpenAt : null,
   }
 }
 
