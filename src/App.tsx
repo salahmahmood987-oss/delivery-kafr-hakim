@@ -1289,14 +1289,15 @@ export default function App() {
   // جوه الشيت)، وبيتحفظ مع العنوان. قبل كده الشيت مكانش فيه خريطة أصلاً.
   // (من غير label — الدبوس نقطة خام، والتسمية بتتحط عند العرض بس.)
   const [addrSheetPin, setAddrSheetPin] = useState<{ lat: number; lng: number } | null>(null)
+  // (v85) شيت تحديد المكان من الهيدر — خريطة بس (دبوس + «موقعي الحالي»)،
+  // من غير أي حقول عنوان. بيظهر لما الـGPS يفشل من الهيدر.
+  const [homePinOpen, setHomePinOpen] = useState(false)
+  const [homePin, setHomePin] = useState<{ lat: number; lng: number } | null>(null)
   // (v33) خطوة عنوان التوصيل في شيك-أوت المطعم — بتتفتح لما يدوس «اطلب»:
   // عنوان محفوظ متعلم عليه، أو عنوان جديد (دبوس على الخريطة + يدوي).
   const [foodAddrOpen, setFoodAddrOpen] = useState(false)
   const [foodAddrChoice, setFoodAddrChoice] = useState<'saved' | 'new'>('saved')
   const [foodAddrPin, setFoodAddrPin] = useState<{ lat: number; lng: number } | null>(null)
-  // (v26) العنوان المحفوظ اتطبق مرة واحدة في الجلسة دي؟ — عشان ميرجعش
-  // يكتب فوق عنوان اختاره العميل بنفسه بعد ما يفتح التطبيق.
-  const savedAddrAppliedRef = useRef(false)
   const [orderBusy, setOrderBusy] = useState(false)
   // (v39) كود الخصم في شيك-أوت المطعم — الكود المكتوب + الكود المطبق
   // (مع النسبة والسقف — قيمة الخصم بتتحسب لحظياً من السلة الحالية)
@@ -1533,7 +1534,8 @@ export default function App() {
   const deliveryBaseFee = state.admin.deliveryBaseFee ?? 15
   const deliveryPerKm = state.admin.deliveryPerKm ?? 5
   // (v68) شرائح أجرة توصيل المطاعم الثابتة — من إعدادات الأدمن (افتراضي
-  // 20 حتى 5 كم، 25 حتى 7 كم، 30 حتى 10 كم، أكتر من 10 كم مفيش توصيل).
+  // 20 حتى 5 كم، 25 حتى 7 كم، 30 حتى 10 كم، وفوق 10 كم كل كيلو بـ 3
+  // جنيه لحد 15 كم، وأكتر من 15 كم مفيش توصيل).
   // الدليفري (طلب خاص) لسه على القاعدة + الكيلو زي ما هو.
   const restaurantTiers = {
     tier1Km: state.admin.restaurantTier1Km ?? 5,
@@ -1542,6 +1544,8 @@ export default function App() {
     tier2Fee: state.admin.restaurantTier2Fee ?? 25,
     maxKm: state.admin.restaurantTierMaxKm ?? 10,
     tier3Fee: state.admin.restaurantTier3Fee ?? 30,
+    extraPerKm: state.admin.restaurantExtraPerKm ?? 3,
+    hardMaxKm: state.admin.restaurantHardMaxKm ?? 15,
   }
   const deliveryKm = pickup && destination ? Math.ceil(distanceKm(pickup, destination)) : 0
   const deliveryFare = Math.max(FARE_MIN, Math.min(FARE_MAX, deliveryBaseFee + deliveryPerKm * deliveryKm))
@@ -1550,7 +1554,7 @@ export default function App() {
   // (بالكيلو الحقيقي، مش المقرب — 3.2 كم تتحسب 3.2). الأدمن يغيّر القاعدة
   // وسعر الكيلو من لوحة الإدارة (افتراضي 10 و5). المشاوير تفضل تفاوضية:
   // المقترح مجرد بداية، والعميل يزود أو ينقص زي ما هو عايز.
-  const restaurantRadiusKm = state.admin.restaurantRadiusKm ?? 10
+  const restaurantRadiusKm = state.admin.restaurantRadiusKm ?? 15
   const suggestedBaseFare = state.admin.suggestedBaseFare ?? 10
   const suggestedPerKm = state.admin.suggestedPerKm ?? 5
   const rideKm = pickup && destination && (serviceKind === 'ride_tuktuk' || serviceKind === 'ride_motorcycle')
@@ -2924,6 +2928,34 @@ export default function App() {
         }
       },
       () => showNotice('مش قادر أوصل للـ GPS — حدد النقطة على الخريطة.'),
+      { enableHighAccuracy: true },
+    )
+  }
+
+  /** (v85) تحديد مكان العميل من الهيدر — GPS أوتوماتيك بس، من غير
+   *  استمارة شارع/عمارة/شقة. التفاصيل الكاملة بتتطلب بس في خطوات
+   *  تنفيذ الطلب (الشيك-أوت). لو الـGPS مش متاح أو مرفوض، بيتفتح
+   *  شيت خريطة بس (دبوس + «موقعي الحالي») من غير أي حقول. */
+  function detectHomeLocation() {
+    const saved = state.passenger?.savedAddress
+    const seed = destination ?? (saved && saved.lat != null && saved.lng != null ? { lat: saved.lat, lng: saved.lng } : null)
+    if (!navigator.geolocation) {
+      setHomePin(seed)
+      setHomePinOpen(true)
+      return
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const ll: LatLng = { lat: pos.coords.latitude, lng: pos.coords.longitude, label: 'موقعي الحالي' }
+        setDestination(ll)
+        // الخانة تفضل فاضية للكتابة — زي «موقعي الحالي» في المشوار.
+        setDestLabel('')
+        showNotice('تمام — حددنا مكانك ✅')
+      },
+      () => {
+        setHomePin(seed)
+        setHomePinOpen(true)
+      },
       { enableHighAccuracy: true },
     )
   }
@@ -5877,21 +5909,6 @@ export default function App() {
     showNotice('عنوانك اتحفظ ✅ — هيتعبى تلقائياً في طلباتك الجاية.')
   }
 
-  /** (v26) يطبّق العنوان المحفوظ كوجهة/عنوان توصيل — من زرار
-   *  «🏠 عنواني المحفوظ». */
-  function applySavedAddress() {
-    const saved = state.passenger?.savedAddress
-    if (!saved || saved.lat == null || saved.lng == null) return
-    setDestination({ lat: saved.lat, lng: saved.lng, label: savedAddressLabel(saved) })
-    setDestLabel(savedAddressLabel(saved))
-    setAddrStreet(saved.street)
-    setAddrBuilding(saved.building ?? '')
-    setAddrApartment(saved.apartment ?? '')
-    setAddrFloor(saved.floor ?? '')
-    setAddrLandmark(saved.landmark ?? '')
-    showNotice('تمام — عنوانك المحفوظ اتحط ✅')
-  }
-
   /** (v26) تبديل نقطة الركوب والوجهة — تفاصيل العنوان بتاعة الوجهة
    *  بتتمسح (الوجهة الجديدة هي نقطة الركوب القديمة، وملهاش تفاصيل). */
   function swapPickupDestination() {
@@ -5922,53 +5939,6 @@ export default function App() {
     setAddrApartment('')
     setAddrFloor('')
     setAddrLandmark('')
-  }
-
-  /** (v26) كارت عنوان التوصيل — بيظهر في المنيو والسلة وطلب الدليفري
-   *  والمشوار: العنوان المكوَّن + سطر التفاصيل + زرار «تغيير» بيفتح
-   *  شيت العنوان. ولو مفيش عنوان: زرار «موقعي الحالي». */
-  const deliveryAddressCard = () => {
-    const saved = state.passenger?.savedAddress
-    // (v49) مصدر واحد لعنوان التوصيل في كل التبويبات — العنوان المحفوظ
-    // أولاً (نفس اللي بتعرضه الرئيسية)، والوجهة الحالية احتياطي بس لو
-    // مفيش عنوان محفوظ. قبل كده الكارت ده كان بيعرض الوجهة الحالية
-    // (لقطة تبويب) فكان بيختلف عن الرئيسية.
-    if (saved) {
-      const savedDetails = addressDetailsLine({ building: saved.building, apartment: saved.apartment, floor: saved.floor, landmark: saved.landmark })
-      return (
-        <div className="kh-addr-card">
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <b>📍 عنوان التوصيل</b>
-            <div>{savedAddressLabel(saved)}</div>
-            {savedDetails ? <div className="muted">{savedDetails}</div> : null}
-          </div>
-          <button type="button" className="btn small" onClick={applySavedAddress}>✓ استخدم ده</button>
-          <button type="button" className="btn small soft" onClick={() => openAddressSheet('edit')}><Pencil size={13} /> تغيير</button>
-        </div>
-      )
-    }
-    const details = addressDetailsLine({ building: addrBuilding, apartment: addrApartment, floor: addrFloor, landmark: addrLandmark })
-    if (!destination) {
-      return (
-        <div className="kh-addr-card empty">
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <b>📍 عنوان التوصيل</b>
-            <div className="muted">لسه متحددش — حدّده من الخريطة أو دوس «موقعي الحالي».</div>
-          </div>
-          <button type="button" className="btn small" onClick={() => useMyLocation('destination')}><IconPin /> موقعي الحالي</button>
-        </div>
-      )
-    }
-    return (
-      <div className="kh-addr-card">
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <b>📍 عنوان التوصيل</b>
-          <div>{cleanAddressLabel(destination.label)}</div>
-          {details ? <div className="muted">{details}</div> : null}
-        </div>
-        <button type="button" className="btn small soft" onClick={() => openAddressSheet('edit')}><Pencil size={13} /> تغيير</button>
-      </div>
-    )
   }
 
   /** (v34) شريط عنوان التوصيل المحفوظ — للرئيسية وتبويب المطاعم.
@@ -7722,27 +7692,6 @@ export default function App() {
     })
   }
 
-  // (v26) العنوان المحفوظ بيتعبى تلقائياً أول مرة في الجلسة — من ملف
-  // العميل (محلي أو سيرفر). مرة واحدة بس، ومن غير ما يكتب فوق عنوان
-  // اختاره العميل بنفسه بعد فتح التطبيق.
-  useEffect(() => {
-    if (savedAddrAppliedRef.current) return
-    const saved = state.passenger?.savedAddress
-    if (!saved || saved.lat == null || saved.lng == null) return
-    if (destination) {
-      savedAddrAppliedRef.current = true
-      return
-    }
-    savedAddrAppliedRef.current = true
-    setDestination({ lat: saved.lat, lng: saved.lng, label: savedAddressLabel(saved) })
-    setDestLabel(savedAddressLabel(saved))
-    setAddrStreet(saved.street)
-    setAddrBuilding(saved.building ?? '')
-    setAddrApartment(saved.apartment ?? '')
-    setAddrFloor(saved.floor ?? '')
-    setAddrLandmark(saved.landmark ?? '')
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.passenger?.savedAddress, destination])
   /** العميل اختار اقتراح من القايمة — يتعبّى العنوان والإحداثيات على طول */
   function pickSuggestion(which: 'pickup' | 'destination', s: PlaceSuggestion) {
     const ll: LatLng = { lat: s.lat, lng: s.lng, label: s.label }
@@ -7947,7 +7896,7 @@ export default function App() {
     ? calcRestaurantDeliveryFee(distanceKm(restaurantLoc, cartFeeDest), restaurantTiers)
     : null
   // (v68) أجرة ثابتة بالشرائح (20/25/30) — null لو العنوان برّه نطاق
-  // التوصيل (أكتر من 10 كم) أو من غير عنوان معروف.
+  // التوصيل (أكتر من 15 كم) أو من غير عنوان معروف.
   const restaurantFee: number | null = restaurantFeeInfo && !restaurantFeeInfo.blocked ? restaurantFeeInfo.fee : null
   const restaurantFeeBlocked = !!(restaurantFeeInfo && restaurantFeeInfo.blocked)
   const cartFoodTotal = cartItems.reduce((s, i) => s + i.unitPrice * i.qty, 0)
@@ -8350,7 +8299,7 @@ export default function App() {
           <button type="button" className="kh-sheet-close" onClick={() => closeFoodAddressStep()} aria-label="إغلاق">✕</button>
           <h3>📍 عنوان التوصيل</h3>
           <p>{orderRestaurant.name} — {foodAddrFee != null ? <>الإجمالي {money(cartFoodTotal + foodAddrFee)} (كاش 💵)</> : <>الأكل {money(cartFoodTotal)} + التوصيل حسب المسافة (كاش 💵)</>}</p>
-          {foodAddrFeeInfo ? (foodAddrFeeInfo.blocked ? <p className="warn">🚚 العنوان ده بعيد أكتر من {restaurantTiers.maxKm} كم عن المطعم — مفيش توصيل للمنطقة دي دلوقتي.</p> : <p className="muted">🚚 التوصيل: {money(foodAddrFeeInfo.fee ?? 0)} (المسافة {foodAddrFeeInfo.km} كم)</p>) : <p className="muted">🚚 أجرة التوصيل هتتحسب من العنوان اللي هتختاره.</p>}
+          {foodAddrFeeInfo ? (foodAddrFeeInfo.blocked ? <p className="warn">🚚 العنوان ده بعيد أكتر من {restaurantTiers.hardMaxKm} كم عن المطعم — مفيش توصيل للمنطقة دي دلوقتي.</p> : <p className="muted">🚚 التوصيل: {money(foodAddrFeeInfo.fee ?? 0)} (المسافة {foodAddrFeeInfo.km} كم)</p>) : <p className="muted">🚚 أجرة التوصيل هتتحسب من العنوان اللي هتختاره.</p>}
         </div>
         <div className="kh-sheet-body">
           {state.passenger?.savedAddress && state.passenger.savedAddress.lat != null && state.passenger.savedAddress.lng != null && (
@@ -8560,15 +8509,16 @@ export default function App() {
         return
       }
       const foodTotal = cartFoodTotal
-      // (v68) أجرة التوصيل شرائح ثابتة (20/25/30) من العنوان الصريح
-      // اللي اتبعت للطلب (dest) — وأكتر من 10 كم مفيش توصيل أصلاً:
-      // الطلب مبيتبعتش، والعميل بيتنبّه. ده الفحص الدفاعي عند الإنشاء
-      // نفسه، مش بس فلترة نطاق عرض المطاعم.
+      // (v68) أجرة التوصيل شرائح ثابتة (20/25/30 + 3 جنيه لكل كيلو فوق
+      // 10 كم لحد 15 كم) من العنوان الصريح اللي اتبعت للطلب (dest) —
+      // وأكتر من 15 كم مفيش توصيل أصلاً: الطلب مبيتبعتش، والعميل
+      // بيتنبّه. ده الفحص الدفاعي عند الإنشاء نفسه، مش بس فلترة نطاق
+      // عرض المطاعم.
       const feeInfo = orderRestaurant.lat != null && orderRestaurant.lng != null
         ? calcRestaurantDeliveryFee(distanceKm({ lat: orderRestaurant.lat, lng: orderRestaurant.lng }, dest), restaurantTiers)
         : null
       if (feeInfo && feeInfo.blocked) {
-        showNotice('العنوان ده بعيد عن المطعم أكتر من 10 كم — مفيش توصيل للمنطقة دي دلوقتي 🚚')
+        showNotice('العنوان ده بعيد عن المطعم أكتر من 15 كم — مفيش توصيل للمنطقة دي دلوقتي 🚚')
         return
       }
       const deliveryFee = feeInfo && feeInfo.fee != null ? feeInfo.fee : fare
@@ -8678,7 +8628,7 @@ export default function App() {
     // (v34) حالة المطعم + أجرة التوصيل على الكارت — قبل كده الكارت
     // مكنش بيوضح غير المسافة، والعميل مكنش يعرف المطعم فاتح ولا لأ.
     const open = r.acceptingOrders !== false
-    // (v68) أجرة ثابتة بالشرائح — null برّه نطاق التوصيل (أكتر من 10 كم).
+    // (v68) أجرة ثابتة بالشرائح — null برّه نطاق التوصيل (أكتر من 15 كم).
     const feeInfo = d != null ? calcRestaurantDeliveryFee(d, restaurantTiers) : null
     const fee = feeInfo && !feeInfo.blocked ? feeInfo.fee : null
     const catIc = r.category === 'pharmacy' ? '💊' : r.category === 'grill' ? '🥩' : r.category === 'pizza' ? '🍕' : r.category === 'ful' ? '🧆' : '🍽️'
@@ -8728,7 +8678,7 @@ export default function App() {
             <span className="v75-list-pin"><MapPin size={18} /></span>
             <span className="v75-list-addr-text">
               <span className="v75-list-addr-label">التوصيل إلى</span>
-              <button type="button" className="v75-list-addr-value" onClick={() => openAddressSheet('edit')}>
+              <button type="button" className="v75-list-addr-value" onClick={detectHomeLocation}>
                 <span>{addrLabel}</span>
                 <span className="v75-list-addr-caret">▼</span>
               </button>
@@ -9013,9 +8963,9 @@ export default function App() {
                   placeholder="مثال: كتر الدقة، بدون بصل، الجرس مش شغال..."
                 />
               </div>
-              {/* (v26) كارت عنوان التوصيل + تفصيلة الحساب */}
-              {deliveryAddressCard()}
-              {totalsCard(cartFoodTotal, restaurantFee, restaurantFeeBlocked ? 'التوصيل: العنوان برّه نطاق التوصيل (أكتر من 10 كم)' : (restaurantFeeInfo ? `التوصيل: ${money(restaurantFeeInfo.fee ?? 0)} (${restaurantFeeInfo.km} كم)` : 'التوصيل: حسب المسافة — هتتحسب من عنوان التوصيل'), promoDiscountNow)}
+              {/* (v85) تفصيلة الحساب — كارت عنوان التوصيل اتشال من السلة:
+                  خطوة العنوان بعد «إتمام الطلب» بتجمع العنوان أصلاً. */}
+              {totalsCard(cartFoodTotal, restaurantFee, restaurantFeeBlocked ? 'التوصيل: العنوان برّه نطاق التوصيل (أكتر من 15 كم)' : (restaurantFeeInfo ? `التوصيل: ${money(restaurantFeeInfo.fee ?? 0)} (${restaurantFeeInfo.km} كم)` : 'التوصيل: حسب المسافة — هتتحسب من عنوان التوصيل'), promoDiscountNow)}
               {/* (v39) كود الخصم — لأول طلب مطعم */}
               {promoBox()}
             </div>
@@ -9091,6 +9041,43 @@ export default function App() {
         </div>
         <div className="kh-sheet-foot">
           <button className="btn big" onClick={saveAddressSheet}>حفظ العنوان ✅</button>
+        </div>
+      </div>
+    </div>
+  ) : null
+
+  /** (v85) شيت تحديد المكان من الهيدر — خريطة بس: دبوس + «موقعي الحالي»،
+   *  من غير أي حقول عنوان (لا شارع ولا عمارة ولا شقة ولا دور). التأكيد
+   *  بيثبّت الدبوس كوجهة/عنوان توصيل فالمطاعم بتتفلتر عليه؛ التفاصيل
+   *  الكاملة بتتطلب بس في خطوات تنفيذ الطلب. */
+  const homePinSheet = homePinOpen ? (
+    <div className="kh-sheet-overlay" onClick={() => setHomePinOpen(false)}>
+      <div className="kh-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="kh-sheet-head">
+          <button type="button" className="kh-sheet-close" onClick={() => setHomePinOpen(false)} aria-label="إغلاق">✕</button>
+          <h3>📍 حدّد مكانك</h3>
+          <p>دوس على الخريطة أو «موقعي الحالي» — المطاعم اللي هتظهر هتبقى حسب المكان ده.</p>
+        </div>
+        <div className="kh-sheet-body">
+          <p className="muted">📍 الدبوس هو مكانك — الكابتن هيمشي عليه. دوس على الخريطة أو «موقعي الحالي» لو المكان غلط.</p>
+          <MapView
+            height="28vh"
+            pickup={customerLoc ? { ...customerLoc, label: 'أنت' } : null}
+            pickupKind="customer"
+            destination={homePin ? { ...homePin, label: 'عنوان التوصيل' } : null}
+            driver={null}
+            pickMode="destination"
+            onPick={(lat, lng) => setHomePin({ lat, lng })}
+          />
+          <div className="row">
+            <button type="button" className="btn small" onClick={() => { navigator.geolocation?.getCurrentPosition((pos) => setHomePin({ lat: pos.coords.latitude, lng: pos.coords.longitude }), () => showNotice('مش قادر أوصل للـ GPS — حدد الدبوس على الخريطة.'), { enableHighAccuracy: true }) }}>
+              <IconPin /> موقعي الحالي
+            </button>
+            {homePin ? <span className="muted">✅ الدبوس متحدد</span> : <span className="warn">⚠️ لازم تحدد الدبوس على الخريطة الأول</span>}
+          </div>
+        </div>
+        <div className="kh-sheet-foot">
+          <button className="btn big" disabled={!homePin} onClick={() => { if (!homePin) return; setDestination({ ...homePin, label: 'نقطة محددة على الخريطة' }); setDestLabel(''); setHomePinOpen(false); showNotice('تمام — حددنا مكانك ✅') }}>تأكيد المكان ✅</button>
         </div>
       </div>
     </div>
@@ -9427,11 +9414,13 @@ export default function App() {
   const passengerHeader = (
     <header className={`kh-topbar v78-topbar v79-topbar${role === 'passenger' && custTab === 'home' && !activeRide ? ' v79-topbar-merged' : ''}`}>
       <div className="v79-topbar-row">
-        <button type="button" className="v79-addr-btn" onClick={() => openAddressSheet('edit')} aria-label="عنوان التوصيل">
+        <button type="button" className="v79-addr-btn" onClick={detectHomeLocation} aria-label="عنوان التوصيل">
           <MapPin size={16} />
           {(() => {
             const saved = state.passenger?.savedAddress
-            const label = saved ? savedAddressLabel(saved) : (pickup && pickup.label && pickup.label !== 'موقعي الحالي' ? pickup.label : null)
+            // (v85) لافتة الهيدر من العنوان المحفوظ، وإلا من الدبوس
+            // المتحدد (GPS/خريطة) — زي قايمة المطاعم.
+            const label = saved ? savedAddressLabel(saved) : (destination ? cleanAddressLabel(destination.label) : (pickup && pickup.label && pickup.label !== 'موقعي الحالي' ? pickup.label : null))
             return label ? (<><span className="v79-addr-label">التوصيل إلى</span><span className="v79-addr-value">{label}</span></>) : (<span className="v79-addr-value">حدّد عنوان التوصيل</span>)
           })()}
           <ChevronDown size={15} />
@@ -9706,9 +9695,6 @@ export default function App() {
                 <div className="row">
                   <button className="btn small" onClick={() => useMyLocation('destination')}><IconPin /> موقعي الحالي</button>
                   <button className={pickMode === 'destination' ? 'btn small active map-pick' : 'btn small map-pick'} onClick={() => setPickMode('destination')}>حدّد على الخريطة</button>
-                  {state.passenger?.savedAddress && !destination && (
-                    <button type="button" className="btn small soft" onClick={applySavedAddress}>🏠 عنواني المحفوظ</button>
-                  )}
                 </div>
               </div>
             </div>
@@ -9824,13 +9810,9 @@ export default function App() {
                       <div className="row">
                         <button className="btn small" onClick={() => useMyLocation('destination')}><IconPin /> موقعي الحالي</button>
                         <button className={pickMode === 'destination' ? 'btn small active map-pick' : 'btn small map-pick'} onClick={() => setPickMode('destination')}>حدّد على الخريطة</button>
-                        {state.passenger?.savedAddress && !destination && (
-                          <button type="button" className="btn small soft" onClick={applySavedAddress}>🏠 عنواني المحفوظ</button>
-                        )}
                       </div>
                     </div>
                   </div>
-                  {deliveryAddressCard()}
                 </div>
               )}
               {v79ErrandStep === 4 && (
@@ -9905,10 +9887,10 @@ export default function App() {
             </div>
           </section>
           <section className="v79-prof-rows">
-            <button type="button" className="v79-support-row" onClick={() => openAddressSheet('edit')}>
+            <button type="button" className="v79-support-row" onClick={detectHomeLocation}>
               <span className="v79-row-left">
                 <span className="v79-row-ic"><MapPin size={16} /></span>
-                <span><b>العناوين المحفوظة</b></span>
+                <span><b>تحديد مكاني</b></span>
               </span>
               <ChevronLeft size={16} className="chev" />
             </button>
@@ -10436,7 +10418,7 @@ export default function App() {
       deliveryFee: Math.max(0, Math.min(FARE_MAX, a.deliveryFee || 8)),
       deliveryBaseFee: Math.max(0, Math.min(FARE_MAX, a.deliveryBaseFee || 15)),
       deliveryPerKm: Math.max(0, Math.min(FARE_MAX, a.deliveryPerKm || 5)),
-      restaurantRadiusKm: Math.max(1, Math.min(50, a.restaurantRadiusKm || 10)),
+      restaurantRadiusKm: Math.max(1, Math.min(50, a.restaurantRadiusKm || 15)),
       suggestedBaseFare: Math.max(0, Math.min(FARE_MAX, a.suggestedBaseFare ?? 10)),
       suggestedPerKm: Math.max(0, Math.min(FARE_MAX, a.suggestedPerKm ?? 5)),
       // (v68) شرائح التوصيل الثابتة + مواعيد الشفتات + المرتب الافتراضي.
@@ -10446,6 +10428,8 @@ export default function App() {
       restaurantTier2Fee: Math.max(0, Math.min(FARE_MAX, a.restaurantTier2Fee ?? 25)),
       restaurantTierMaxKm: Math.max(1, Math.min(50, a.restaurantTierMaxKm ?? 10)),
       restaurantTier3Fee: Math.max(0, Math.min(FARE_MAX, a.restaurantTier3Fee ?? 30)),
+      restaurantExtraPerKm: Math.max(0, Math.min(FARE_MAX, a.restaurantExtraPerKm ?? 3)),
+      restaurantHardMaxKm: Math.max(1, Math.min(50, a.restaurantHardMaxKm ?? 15)),
       shift1Start: Math.max(0, Math.min(23, a.shift1Start ?? 12)),
       shift1End: Math.max(1, Math.min(24, a.shift1End ?? 24)),
       shift2Start: Math.max(0, Math.min(23, a.shift2Start ?? 15)),
@@ -12766,7 +12750,7 @@ export default function App() {
         <div className="v79-adm-row">
           <label>نطاق عرض المطاعم (كيلومتر) — العميل يشوف بس المطاعم اللي جوّه النطاق ده من مكانه</label>
           <div className="v79-adm-row-ctl">
-            <input inputMode="numeric" value={String(state.admin.restaurantRadiusKm ?? 10)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, restaurantRadiusKm: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
+            <input inputMode="numeric" value={String(state.admin.restaurantRadiusKm ?? 15)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, restaurantRadiusKm: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
             <button type="button" className="v79-adm-save" onClick={saveAdminPricing}><Save size={14} /><span>حفظ</span></button>
           </div>
         </div>
@@ -12787,7 +12771,7 @@ export default function App() {
       </section>
       <section className="v79-adm-card">
         <h3 className="v79-adm-card-title"><Package size={15} />رسوم توصيل المطاعم — شرائح ثابتة</h3>
-        <p className="v79-adm-card-note">بدل 15 + 5 لكل كم: الأجرة بقت ثابتة حسب المسافة من المطعم للعميل — أكتر من الحد الأقصى مفيش توصيل أصلاً.</p>
+        <p className="v79-adm-card-note">بدل 15 + 5 لكل كم: الأجرة بقت ثابتة حسب المسافة من المطعم للعميل — وفوق الشريحة التالتة كل كيلو بـ 3 جنيه لحد الحد الأقصى، وأكتر من الحد الأقصى مفيش توصيل أصلاً.</p>
         <div className="v79-adm-row">
           <label>الشريحة الأولى — حتى كم؟</label>
           <div className="v79-adm-row-ctl">
@@ -12817,7 +12801,7 @@ export default function App() {
           </div>
         </div>
         <div className="v79-adm-row">
-          <label>أقصى مسافة توصيل (كم)</label>
+          <label>الشريحة التالتة — حتى كم؟</label>
           <div className="v79-adm-row-ctl">
             <input inputMode="numeric" value={String(state.admin.restaurantTierMaxKm ?? 10)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, restaurantTierMaxKm: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
             <button type="button" className="v79-adm-save" onClick={saveAdminPricing}><Save size={14} /><span>حفظ</span></button>
@@ -12827,6 +12811,20 @@ export default function App() {
           <label>رسوم الشريحة التالتة (جنيه)</label>
           <div className="v79-adm-row-ctl">
             <input inputMode="numeric" value={String(state.admin.restaurantTier3Fee ?? 30)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, restaurantTier3Fee: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
+            <button type="button" className="v79-adm-save" onClick={saveAdminPricing}><Save size={14} /><span>حفظ</span></button>
+          </div>
+        </div>
+        <div className="v79-adm-row">
+          <label>جنيه لكل كيلو فوق الشريحة التالتة</label>
+          <div className="v79-adm-row-ctl">
+            <input inputMode="numeric" value={String(state.admin.restaurantExtraPerKm ?? 3)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, restaurantExtraPerKm: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
+            <button type="button" className="v79-adm-save" onClick={saveAdminPricing}><Save size={14} /><span>حفظ</span></button>
+          </div>
+        </div>
+        <div className="v79-adm-row">
+          <label>أقصى مسافة توصيل (كم)</label>
+          <div className="v79-adm-row-ctl">
+            <input inputMode="numeric" value={String(state.admin.restaurantHardMaxKm ?? 15)} onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); update({ admin: { ...state.admin, restaurantHardMaxKm: v === '' ? 0 : parseInt(v, 10) } }) }} onBlur={saveAdminPricing} />
             <button type="button" className="v79-adm-save" onClick={saveAdminPricing}><Save size={14} /><span>حفظ</span></button>
           </div>
         </div>
@@ -13815,6 +13813,7 @@ export default function App() {
       {itemDetailSheet}
       {cartDrawer}
       {addressSheet}
+      {homePinSheet}
       {foodAddressSheet}
       {incomingCallModal}
       {inCallModal}

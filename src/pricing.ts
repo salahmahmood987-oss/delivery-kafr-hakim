@@ -308,18 +308,27 @@ export interface RestaurantFeeTiers {
   tier2Fee: number
   maxKm: number
   tier3Fee: number
+  /** جنيه لكل كيلو فوق الشريحة التالتة (افتراضي 3) — اختياري عشان
+   *  إعدادات قديمة من غيره تفضل شغالة. */
+  extraPerKm?: number
+  /** أقصى مسافة توصيل بالكيلومتر (افتراضي 15) — أكتر منها مفيش
+   *  توصيل. اختياري لنفس السبب. */
+  hardMaxKm?: number
 }
 
 export const DEFAULT_RESTAURANT_FEE_TIERS: RestaurantFeeTiers = {
   tier1Km: 5, tier1Fee: 20,
   tier2Km: 7, tier2Fee: 25,
   maxKm: 10, tier3Fee: 30,
+  extraPerKm: 3, hardMaxKm: 15,
 }
 
 /** (v68) أجرة توصيل مطعم من المسافة — بالكيلومتر الحقيقي مش المقرب
  *  (5 كم ومتر = 25 مش 20): ≤ tier1Km → tier1Fee، ≤ tier2Km →
- *  tier2Fee، ≤ maxKm → tier3Fee، أكتر من maxKm → blocked (مفيش
- *  توصيل). km المقرب بيتعرض بس. */
+ *  tier2Fee، ≤ maxKm → tier3Fee، فوق maxKm لحد hardMaxKm → tier3Fee
+ *  + extraPerKm لكل كيلو فوق maxKm (الكيلو الجزئي بيتحسب كيلو كامل
+ *  زي الدليفري — 10.5 كم = 33، 12 كم = 36، 15 كم = 45)، أكتر من
+ *  hardMaxKm → blocked (مفيش توصيل). km المقرب بيتعرض بس. */
 export function calcRestaurantDeliveryFee(
   distanceKmFloat: number,
   tiers: RestaurantFeeTiers = DEFAULT_RESTAURANT_FEE_TIERS,
@@ -329,6 +338,9 @@ export function calcRestaurantDeliveryFee(
   if (d <= tiers.tier1Km) return { fee: tiers.tier1Fee, blocked: false, km }
   if (d <= tiers.tier2Km) return { fee: tiers.tier2Fee, blocked: false, km }
   if (d <= tiers.maxKm) return { fee: tiers.tier3Fee, blocked: false, km }
+  const hardMaxKm = tiers.hardMaxKm ?? 15
+  const extraPerKm = tiers.extraPerKm ?? 3
+  if (d <= hardMaxKm) return { fee: tiers.tier3Fee + extraPerKm * (km - tiers.maxKm), blocked: false, km }
   return { fee: null, blocked: true, km }
 }
 

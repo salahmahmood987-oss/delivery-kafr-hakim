@@ -201,7 +201,7 @@ export async function loadAdminSettings(): Promise<AdminSettings | null> {
     deliveryFee: num(docData.deliveryFee, 8),
     deliveryBaseFee: num(docData.deliveryBaseFee, 15),
     deliveryPerKm: num(docData.deliveryPerKm, 5),
-    restaurantRadiusKm: num(docData.restaurantRadiusKm, 10),
+    restaurantRadiusKm: num(docData.restaurantRadiusKm, 15),
     suggestedBaseFare: num(docData.suggestedBaseFare, 10),
     suggestedPerKm: num(docData.suggestedPerKm, 5),
     // (v68) شرائح توصيل المطاعم الثابتة + الشفتات + المرتب الافتراضي
@@ -211,6 +211,8 @@ export async function loadAdminSettings(): Promise<AdminSettings | null> {
     restaurantTier2Fee: num(docData.restaurantTier2Fee, 25),
     restaurantTierMaxKm: num(docData.restaurantTierMaxKm, 10),
     restaurantTier3Fee: num(docData.restaurantTier3Fee, 30),
+    restaurantExtraPerKm: num(docData.restaurantExtraPerKm, 3),
+    restaurantHardMaxKm: num(docData.restaurantHardMaxKm, 15),
     shift1Start: num(docData.shift1Start, 12),
     shift1End: num(docData.shift1End, 24),
     shift2Start: num(docData.shift2Start, 15),

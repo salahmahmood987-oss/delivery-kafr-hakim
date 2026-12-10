@@ -655,13 +655,17 @@ export interface AdminSettings {
   suggestedBaseFare: number
   /** السعر المقترح للمشاوير: جنيه لكل كيلومتر (v16) */
   suggestedPerKm: number
-  /** (v68) شرائح أجرة توصيل المطاعم الثابتة — حتى tier1Km → tier1Fee، حتى tier2Km → tier2Fee، حتى tierMaxKm → tier3Fee، أكتر من كده مفيش توصيل */
+  /** (v68) شرائح أجرة توصيل المطاعم الثابتة — حتى tier1Km → tier1Fee، حتى tier2Km → tier2Fee، حتى tierMaxKm → tier3Fee، وفوق tierMaxKm كل كيلو بـ extraPerKm لحد hardMaxKm، وأكتر من hardMaxKm مفيش توصيل */
   restaurantTier1Km: number
   restaurantTier1Fee: number
   restaurantTier2Km: number
   restaurantTier2Fee: number
   restaurantTierMaxKm: number
   restaurantTier3Fee: number
+  /** جنيه لكل كيلو فوق الشريحة التالتة (افتراضي 3) */
+  restaurantExtraPerKm: number
+  /** أقصى مسافة توصيل بالكيلومتر (افتراضي 15) — أكتر منها مفيش توصيل */
+  restaurantHardMaxKm: number
   /** (v68) مواعيد الشفتات بالساعات (0–24، والنهاية 24 = نص الليل) */
   shift1Start: number
   shift1End: number

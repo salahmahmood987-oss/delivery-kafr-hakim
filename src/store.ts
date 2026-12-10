@@ -151,7 +151,7 @@ export function defaultState(): AppState {
     restaurants: [],
     menuItems: [],
     restaurantOrders: [],
-    admin: { walletNumber: '', walletName: '', tuktukBaseFare: 15, motorcycleBaseFare: 20, rideCommissionRate: 0.05, restaurantCommissionRate: 0.1, deliveryFee: 8, deliveryBaseFee: 15, deliveryPerKm: 5, restaurantRadiusKm: 10, suggestedBaseFare: 10, suggestedPerKm: 5, restaurantTier1Km: 5, restaurantTier1Fee: 20, restaurantTier2Km: 7, restaurantTier2Fee: 25, restaurantTierMaxKm: 10, restaurantTier3Fee: 30, shift1Start: 12, shift1End: 24, shift2Start: 15, shift2End: 3, defaultMonthlySalary: 8000 },
+    admin: { walletNumber: '', walletName: '', tuktukBaseFare: 15, motorcycleBaseFare: 20, rideCommissionRate: 0.05, restaurantCommissionRate: 0.1, deliveryFee: 8, deliveryBaseFee: 15, deliveryPerKm: 5, restaurantRadiusKm: 15, suggestedBaseFare: 10, suggestedPerKm: 5, restaurantTier1Km: 5, restaurantTier1Fee: 20, restaurantTier2Km: 7, restaurantTier2Fee: 25, restaurantTierMaxKm: 10, restaurantTier3Fee: 30, restaurantExtraPerKm: 3, restaurantHardMaxKm: 15, shift1Start: 12, shift1End: 24, shift2Start: 15, shift2End: 3, defaultMonthlySalary: 8000 },
     lastOrderNum: 1000,
     lastDriverNum: 1001,
   }
