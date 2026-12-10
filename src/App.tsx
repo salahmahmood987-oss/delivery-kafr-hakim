@@ -9712,9 +9712,6 @@ export default function App() {
                 </div>
               </div>
             </div>
-            {/* (v26) كارت العنوان — العنوان المكوَّن + التفاصيل + تغيير */}
-            {deliveryAddressCard()}
-
           <p className="muted">دوس على الخريطة لتحديد {pickMode === 'pickup' ? 'نقطة الركوب' : pickMode === 'destination' ? 'الوجهة' : '—'} — أو استخدم زرار «موقعي الحالي».</p>
 
           <h3><span className="icon-chip sm"><IconWallet /></span>{serviceKind === 'delivery' ? 'أجرة التوصيل' : 'سعر المشوار'}</h3>
