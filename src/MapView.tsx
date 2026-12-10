@@ -43,8 +43,12 @@ interface MapViewProps {
   /** كباتن تانيين على الخريطة (العميل يشوف الكباتن المتاحين حواليه) */
   drivers?: MapDriverPoint[]
   /** (v68) علامات مخصصة للمناديب على خريطة المتابعة — HTML جاهز
-   *  (صورة البروفايل أو دايرة ملونة بالأحرف + لون الحالة)؛ label للـ popup. */
-  driverMarkers?: Array<{ lat: number; lng: number; html: string; label: string }>
+   *  (صورة البروفايل أو دايرة ملونة بالأحرف + لون الحالة)؛ label للـ popup.
+   *  (v88) code = كود المندوب — مع onDriverMarkerClick الدوس على علامته
+   *  بيفتح كارت بياناته من غير popup. */
+  driverMarkers?: Array<{ lat: number; lng: number; html: string; label: string; code?: string }>
+  /** (v88) الدوس على علامة مندوب في خريطة المتابعة — بينادي بالكود. */
+  onDriverMarkerClick?: (code: string) => void
   /** أي نقطة يتم تحديدها بالضغط على الخريطة */
   pickMode: MapMode
   onPick: (lat: number, lng: number) => void
@@ -340,6 +344,7 @@ export default function MapView({
   driver,
   drivers = [],
   driverMarkers = [],
+  onDriverMarkerClick,
   pickMode,
   onPick,
   height = 300,
@@ -358,6 +363,10 @@ export default function MapView({
   const markersRef = useRef<maplibregl.Marker[]>([])
   const onPickRef = useRef(onPick)
   onPickRef.current = onPick
+  /** (v88) ref للدوس على علامة مندوب — عشان الـ effect ميعيدش رسم
+   *  العلامات مع كل render (الكولباك inline وبيتغيّر هويته). */
+  const onDriverMarkerClickRef = useRef(onDriverMarkerClick)
+  onDriverMarkerClickRef.current = onDriverMarkerClick
   const pickModeRef = useRef(pickMode)
   pickModeRef.current = pickMode
   const routeRef = useRef(route)
@@ -696,11 +705,19 @@ export default function MapView({
     if (!map) return
     markersRef.current.forEach((m) => m.remove())
     markersRef.current = []
-    const add = (lat: number, lng: number, html: string, anchor: maplibregl.MarkerOptions['anchor'], popupText: string) => {
-      const marker = new maplibregl.Marker({ element: markerEl(html), anchor })
+    const add = (lat: number, lng: number, html: string, anchor: maplibregl.MarkerOptions['anchor'], popupText: string, onClick?: () => void) => {
+      const el = markerEl(html)
+      const marker = new maplibregl.Marker({ element: el, anchor })
         .setLngLat([lng, lat])
-        .setPopup(new maplibregl.Popup({ offset: 25 }).setText(popupText))
-        .addTo(map)
+      if (onClick) {
+        // (v88) علامة مندوب دوسة — من غير popup نصي (عشان ميطلعش
+        // واجهتين فوق بعض)، والدوسة بتنادي الكولباك بالكود.
+        el.style.cursor = 'pointer'
+        el.addEventListener('click', (e) => { e.stopPropagation(); onClick() })
+      } else {
+        marker.setPopup(new maplibregl.Popup({ offset: 25 }).setText(popupText))
+      }
+      marker.addTo(map)
       markersRef.current.push(marker)
     }
     if (pickup) {
@@ -717,7 +734,12 @@ export default function MapView({
       add(d.lat, d.lng, vehicleHtml(d.vehicleType), 'center', `الكابتن: ${d.label}`)
     })
     driverMarkers.forEach((m) => {
-      add(m.lat, m.lng, m.html, 'center', m.label)
+      if (m.code && onDriverMarkerClickRef.current) {
+        const code = m.code
+        add(m.lat, m.lng, m.html, 'center', m.label, () => onDriverMarkerClickRef.current?.(code))
+      } else {
+        add(m.lat, m.lng, m.html, 'center', m.label)
+      }
     })
   }, [pickup, destination, pickupKind, destinationKind, driver, drivers, driverMarkers, driverHeading, driverAsArrow, driverAsDot])
 

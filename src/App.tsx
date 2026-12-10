@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
 import { AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, Banknote, Bell, Bike, Car, CarFront, Check, CheckCircle2, ChevronDown, ChevronLeft, ClipboardList, Clock, Coffee, Crosshair, Eye, FileText, Headset, History, Home, IdCard, LayoutGrid, ListOrdered, LogOut, MapPin, MessageSquare, Minus, Package, PackageCheck, Pencil, Phone, Play, Plus, Rocket, Save, Search, Send, ShieldCheck, ShoppingBag, ShoppingBasket, Sparkles, Square, Store, Tag, Ticket, TicketPercent, Trash2, User, UserPlus, Users, Utensils, UtensilsCrossed, Wallet, Wrench, X, Zap } from 'lucide-react'
 import { Geolocation } from '@capacitor/geolocation'
+import { Browser } from '@capacitor/browser'
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera'
 import { Capacitor } from '@capacitor/core'
 import { Directory, Filesystem } from '@capacitor/filesystem'
@@ -1169,6 +1170,10 @@ export default function App() {
   const [monitorCourierSearch, setMonitorCourierSearch] = useState('')
   const [monitorCourierFilter, setMonitorCourierFilter] = useState<'all' | 'online' | 'busy' | 'idle'>('all')
   const [monitorAlertFilter, setMonitorAlertFilter] = useState<'all' | 'shift' | 'gps' | 'late'>('all')
+  /** (v88) كارت بيانات المندوب — بيتفتح بالدوس على صورته في قايمة
+   *  المتابعة أو تبويب المستخدمين في الأدمن، أو على علامته على
+   *  خريطة المتابعة. null = مقفول. */
+  const [driverCardCode, setDriverCardCode] = useState<string | null>(null)
   /** (v87) بحث مستحقات المحفظة باسم المندوب. */
   const [adminWalletSearch, setAdminWalletSearch] = useState('')
   // (v79 wave 2 — إدارة) حالة محلية: مرحلة إضافة المطعم + بحث/فلتر المحلات.
@@ -5131,6 +5136,21 @@ export default function App() {
   /** مطعم طلب الأكل (v12) — للكابتن */
   const restaurantForOrder = (o: RestaurantOrder) => state.restaurants.find((x) => x.id === o.restaurantId) ?? null
 
+  /** (v88) فتح اتجاهات جوجل في تطبيق/متصفح جوجل من جوّه تطبيق
+   *  الكاباسيتور — لينك <a target="_blank"> العادي مبيتفتحش في
+   *  الـ WebView على التليفون، فبنفتحه ببلجن Browser؛ ولو فشل
+   *  (ويب/متصفح عادي) بنرجع لـ window.open. */
+  const openExternalMaps = async (target: { lat: number; lng: number } | null) => {
+    if (!target) return
+    const url = `https://www.google.com/maps/dir/?api=1&destination=${target.lat},${target.lng}`
+    setNavChooser(null)
+    try {
+      await Browser.open({ url })
+    } catch {
+      window.open(url, '_blank')
+    }
+  }
+
   /** (v73) يفتح نافذة اختيار الملاحة لطلب مطعم — الهدف من
    *  navChooserTargetForOrder (المطعم قبل الاستلام، العميل بعدها).
    *  خريطة التطبيق: طلب مسند/مستلم → startNav (الهدف أصلاً مضبوط على
@@ -5144,6 +5164,14 @@ export default function App() {
       title: o.status === 'picked_up' ? `🧭 اتجه للعميل — طلب #${orderDisplayNo(o)}` : `🧭 اتجه للمطعم — ${rest?.name ?? o.restaurantName}`,
       target: target ? { lat: target.lat, lng: target.lng, label: target.label } : null,
       onInApp: () => {
+        // (v88) نفس حارس handleNavStartClick: طلب بتاعي ومفيش GPS —
+        // الدوسة ترد بتنبيه واضح ومبتشغّلش الملاحة (قبل كده startNav
+        // كانت بتتنادى والـ effect بيرجع بصمت من غير طريق ولا تنبيه).
+        // النافذة بتفضل مفتوحة عشان يجرّب تاني أول ما الـ GPS ييجي.
+        if (isMine && !driverPos) {
+          showNotice('موقعك لسه موصلش — شغّل الـ GPS واستنى ثواني وحاول تاني.')
+          return
+        }
         setNavChooser(null)
         if (isMine) startNav()
         else void claimOrderClick(o)
@@ -12372,6 +12400,7 @@ export default function App() {
           lat: d.currentLat as number,
           lng: d.currentLng as number,
           label: `${d.name} — ${st.label}`,
+          code: d.code,
           html: `<div style="display:flex;flex-direction:column;align-items:center"><div style="border:3px solid ${st.color};border-radius:50%;box-shadow:0 4px 12px rgba(15,23,42,.45)">${inner}</div><div style="background:#0f172a;color:#fff;font-size:11px;font-weight:700;padding:2px 6px;border-radius:8px;margin-top:2px;white-space:nowrap">${escHtml(d.name)}</div></div>`,
         }
       })
@@ -12473,7 +12502,7 @@ export default function App() {
           <section className="v79-mon-sec">
             <div className="v79-mon-sec-head"><h3><MapPin size={16} /> الخريطة وحالة المناديب</h3><span className="v87-live-pill">تحديث تلقائي • حي</span></div>
             <div className="v79-mon-map">
-              <MapView height={300} pickup={null} destination={null} driver={null} pickMode="view" onPick={() => {}} driverMarkers={markers} />
+              <MapView height={300} pickup={null} destination={null} driver={null} pickMode="view" onPick={() => {}} driverMarkers={markers} onDriverMarkerClick={(code) => setDriverCardCode(code)} />
             </div>
           </section>
           <section className="v79-mon-sec">
@@ -12527,7 +12556,7 @@ export default function App() {
               return (
                 <div key={d.code} className="v79-mon-card">
                   <div className="v79-mon-card-top">
-                    <div className="v79-mon-who">{avatar(d.photoUrl, d.name)} <b>{displayDriverName(d)}</b></div>
+                    <div className="v79-mon-who"><button type="button" className="v88-avatar-btn" onClick={() => setDriverCardCode(d.code)} aria-label={`كارت ${displayDriverName(d)}`}>{avatar(d.photoUrl, d.name)}</button> <b>{displayDriverName(d)}</b></div>
                     <span className="v79-mon-pill"><span className="v79-mon-dot" style={{ background: MONITOR_STATUS[st].color }} />{MONITOR_STATUS[st].emoji} {MONITOR_STATUS[st].label}</span>
                   </div>
                   <div className="v79-mon-line">
@@ -12965,7 +12994,7 @@ export default function App() {
       {adminUserTab === 'passengers' && adminPassengerUsers.length === 0 && <p>مفيش عملاء هنا.</p>}
       {adminUserTab === 'drivers' && adminDriverUsers.map((d) => (
         <div key={d.code} className="ride">
-          {avatar(d.photoUrl, d.name)} <b>{displayDriverName(d)}</b> ({d.code}) — <a className="phone-chip" href={`tel:${d.phone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {d.phone}</a>
+          <button type="button" className="v88-avatar-btn" onClick={() => setDriverCardCode(d.code)} aria-label={`كارت ${displayDriverName(d)}`}>{avatar(d.photoUrl, d.name)}</button> <b>{displayDriverName(d)}</b> ({d.code}) — <a className="phone-chip" href={`tel:${d.phone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {d.phone}</a>
           <br />★ {d.ratingAvg} ({d.ratingCount} تقييم) — {d.plate} {d.model} {d.color} — {VEHICLE_LABELS[d.vehicleType || 'tuk-tuk']} — {DRIVER_ROLE_LABELS[driverRoleOf(d)]}
           <br />مديونية: {money(d.debt)} — رصيد: {money(d.balance)} — إجمالي المسدد: {money(d.totalPaid)}
           {driverRoleOf(d) === 'courier' ? (
@@ -14012,10 +14041,95 @@ export default function App() {
       </div>
     </div>
   ) : null
+  /** (v88) كارت بيانات المندوب — بيتفتح بالدوس على صورته في قايمة
+   *  المتابعة أو تبويب المستخدمين في الأدمن، أو على علامته على
+   *  خريطة المتابعة. نفس بيانات وأزرار كارت القايمة (v79-mon-card):
+   *  صورة كبيرة، اسم، تليفون (اتصال)، حالة الشفت وفاضل فيه قد إيه،
+   *  الأوردر/المشوار الحالي، وأزرار الشات والاتصال والتحويل وفتح/
+   *  قفل الشفت. بيتقفل بزرار ✕ وبالدوس برّه. */
+  const driverCardModal = (() => {
+    if (!driverCardCode) return null
+    const d = state.drivers.find((x) => x.code === driverCardCode) ?? null
+    if (!d) return null
+    const o = state.restaurantOrders.find((x) => x.driverCode === d.code && [...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(x.status)) ?? null
+    const r = !o ? state.rides.find((x) => x.driverCode === d.code && ['matched', 'driver_arrived', 'on_trip'].includes(x.status)) ?? null : null
+    const st: 'late' | 'busy' | 'idle' | 'offline' | 'vanished' | 'break' = (() => {
+      if (o && o.late) return 'late'
+      if (o || r) return 'busy'
+      if (d.online && isDriverVanished(d, nowTick)) return 'vanished'
+      if (d.online && isDriverOnBreak(d)) return 'break'
+      if (d.online) return 'idle'
+      return 'offline'
+    })()
+    const hours: ShiftHours = { shift1Start: state.admin.shift1Start ?? 12, shift1End: state.admin.shift1End ?? 24, shift2Start: state.admin.shift2Start ?? 15, shift2End: state.admin.shift2End ?? 3 }
+    const remaining = d.shift && d.shift !== 'none' ? shiftRemainingMinutes(d.shift, hours, new Date(nowTick)) : null
+    const orderStart = o ? (o.breakdown?.handedOverAt ?? o.pickedUpAt ?? o.claimedAt ?? o.createdAt) : null
+    return (
+      <div className="kh-sheet-overlay" onClick={() => setDriverCardCode(null)}>
+        <div className="kh-sheet v88-driver-card" onClick={(e) => e.stopPropagation()}>
+          <div className="kh-sheet-head">
+            <h3>بيانات المندوب</h3>
+            <button type="button" className="kh-sheet-close" onClick={() => setDriverCardCode(null)} aria-label="إغلاق">✕</button>
+          </div>
+          <div className="kh-sheet-body">
+            <div className="v88-driver-card-head">
+              {d.photoUrl ? (
+                <img src={d.photoUrl} alt={d.name} className="v88-driver-card-photo" />
+              ) : (
+                <span className="v88-driver-card-photo v88-driver-card-photo-ph">{d.name.trim().charAt(0) || '👤'}</span>
+              )}
+              <div>
+                <div className="v88-driver-card-name">{displayDriverName(d)}</div>
+                <span className="v79-mon-pill"><span className="v79-mon-dot" style={{ background: MONITOR_STATUS[st].color }} />{MONITOR_STATUS[st].emoji} {MONITOR_STATUS[st].label}</span>
+              </div>
+            </div>
+            <div className="v79-mon-line">
+              <span>{driverRoleOf(d) === 'courier' ? <>الشفت: {SHIFT_LABELS[d.shift ?? 'none']}{remaining != null ? ` — فاضل فيه ${remaining} دقيقة` : ''}</> : <>الدور: {DRIVER_ROLE_LABELS.rider} — بيفتح ويقفل براحته</>} — متاح من {d.onlineSince ? fmtTime(d.onlineSince) : '—'}</span>
+              <a className="phone-chip" href={`tel:${d.phone}`}><IconPhone /> {d.phone}</a>
+            </div>
+            <div className="v79-mon-active">
+              {o ? (
+                <OrderCard
+                  o={o}
+                  view="monitor"
+                  className="kh-order-card-compact"
+                  extraLine={(
+                    <>
+                      {o.late ? <div className="muted">⚠️ متأخر عن مهلة المرحلة</div> : null}
+                      {orderStart ? <div className="muted">⏱️ فات عليه: {fmtElapsed(nowTick - orderStart)}</div> : null}
+                    </>
+                  )}
+                />
+              ) : r ? (
+                <div className="v79-mon-sub">🚗 مشوار: {r.pickup.label} ← {r.destination.label} — {r.status === 'matched' ? 'اتسند' : r.status === 'driver_arrived' ? 'وصل للعميل' : 'في الطريق'}</div>
+              ) : (
+                <div className="v79-mon-sub">مفيش أوردر معاه دلوقتي</div>
+              )}
+            </div>
+            <div className="v79-mon-actions">
+              <button className="btn small" onClick={() => { setMonitorChatPhone(d.phone); setMonitorChatDraft(''); setAdminTab('monitor'); setDriverCardCode(null) }}>💬 كلم المندوب</button>
+              <a className="btn small" href={`tel:${d.phone}`}><IconPhone /> اتصل</a>
+              {o && (
+                <button className="btn small" onClick={() => { setMonitorTransferOrderId(o.id); setMonitorTab('couriers'); setDriverCardCode(null) }}>🔄 حوّل الأوردر</button>
+              )}
+              {driverRoleOf(d) === 'courier' && !d.online && (
+                <button className="btn small kh-open-shift-btn" onClick={() => void openDriverShift(d)}>▶️ افتح الشفت</button>
+              )}
+              {driverRoleOf(d) === 'courier' && d.online && (
+                <button className="btn small" onClick={() => void requestDriverShiftClose(d)}>{d.shiftCloseRequested != null ? '⏳ قفل الشفت مطلوب — إلغاء الطلب' : '🔒 اقفل الشفت'}</button>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    )
+  })()
   /** (v73) نافذة اختيار الملاحة «اتجه للموقع» — خيارين كبار: خريطة
    *  التطبيق (ملاحة OSRM جوّه التطبيق، نفس الهدف) أو خريطة خارجية
    *  (اتجاهات جوجل في المتصفح/التطبيق). لو الهدف مفيهوش إحداثيات،
-   *  الخيار الخارجي بيتقفل بملحوظة والخيار الداخلي بيشتغل زي دلوقتي. */
+   *  الخيار الخارجي بيتقفل بملحوظة والخيار الداخلي بيشتغل زي دلوقتي.
+   *  (v88) الخيار الخارجي زرار بيفتح بـ Browser.open — لينك <a>
+   *  العادي مبيتفتحش في WebView الكاباسيتور على التليفون. */
   const navChooserModal = navChooser ? (
     <div className="kh-sheet-overlay v78-nav-chooser" onClick={() => setNavChooser(null)}>
       <div className="kh-sheet" onClick={(e) => e.stopPropagation()}>
@@ -14031,10 +14145,10 @@ export default function App() {
           </button>
           {navChooser.inAppNote && <p className="muted" style={{ marginTop: 4 }}>{navChooser.inAppNote}</p>}
           {navChooser.target ? (
-            <a className="kh-nav-choice" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/dir/?api=1&destination=${navChooser.target.lat},${navChooser.target.lng}`} onClick={() => setNavChooser(null)}>
+            <button type="button" className="kh-nav-choice" onClick={() => void openExternalMaps(navChooser.target)}>
               <span className="ic">🌍</span>
               <span className="info"><b>خريطة خارجية</b><small>اتجاهات جوجل — بتتفتح في تطبيق/متصفح جوجل</small></span>
-            </a>
+            </button>
           ) : (
             <div className="kh-nav-choice disabled" aria-disabled="true">
               <span className="ic">🌍</span>
@@ -14281,6 +14395,7 @@ export default function App() {
       {lightboxModal}
       {captainMenuModal}
       {navChooserModal}
+      {driverCardModal}
       {hotZoneInfoModal}
       {updateModal}
       {launchGateModal}
