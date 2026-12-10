@@ -6519,7 +6519,7 @@ export default function App() {
             <div className="v91-order-rest">العميل: {displayCustomerName(o)}</div>
             <div className="v91-order-addr">العنوان: {cleanAddressLabel(o.address)}</div>
             {custDistKm != null && <div className="v91-order-status">المسافة للعميل: <b>{custDistKm} كم</b>{eta != null ? ` (${etaLabel(eta)})` : ''}</div>}
-            <div className="v91-cust-note">ملحوظة: رقم العميل يظهر عند الوصول حفاظاً على الخصوصية.</div>
+            <div className="v91-cust-note">ملحوظة: عنوان العميل ورقمه ظهروا بعد الاستلام حفاظاً على الخصوصية.</div>
           </>
         ) : (
           <div className="muted" style={{ marginTop: 10 }}>🔒 عنوان العميل ورقمه هيظهروا بعد ما تستلم الطلب من المطعم.</div>
