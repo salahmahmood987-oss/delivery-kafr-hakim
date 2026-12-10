@@ -17,6 +17,12 @@ import coverZizoImg from './assets/cover-zizo.jpg'
 import coverGrillImg from './assets/cover-grill.jpg'
 import kosharyMediumImg from './assets/koshary-medium.jpg'
 import kosharyLargeImg from './assets/koshary-large.jpg'
+/** (v83) رسومات Gemini لشاشات تسجيل الكابتن — مقصوصة من الصور
+ *  المرسومة نفسها (مش أيقونات مرسومة من الكود): توكتوك وموتوسيكل
+ *  من صورة اختيار المركبة، والساعة الرملية من صورة انتظار المراجعة. */
+import captainTuktukImg from './assets/captain-tuktuk.jpg'
+import captainMotorcycleImg from './assets/captain-motorcycle.jpg'
+import captainHourglassImg from './assets/captain-hourglass.jpg'
 
 /** (v76) صور Gemini البديلة — fallback محلي بالاسم فقط، وبيشتغل بس لما
  *  مفيش صورة حقيقية في Firestore. أي photoUrl حقيقي ليه الأولوية
@@ -47,8 +53,8 @@ const menuItemPhotoSrc = (m: MenuItem): string | null => m.photoUrl ?? V76_ITEM_
 const menuItemDesc = (m: MenuItem): string => m.description || V76_ITEM_DESC_FALLBACK[m.name] || ''
 import { APP_VERSION, VERSION_URL } from './version'
 import { DRIVER_ROLE_LABELS, SHIFT_LABELS } from './types'
-import { absentShiftAlertMessage, BREAK_BUDGET_MINUTES, breakElapsedMinutes, breakRemainingForShift, breakRemainingMinutes, breakShiftKeyFor, breakUsedInShift, cairoDateStr, calcPromoDiscount, calcRestaurantDeliveryFee, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, commissionDeductedFor, courierApplicationDecision, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverPayKind, driverRoleOf, driverTitle, hasPendingApplication, isCourierDeductOrder, isDriverOnBreak, isDriverReachable, isDriverVanished, isStageLate, lateShiftAlertMessage, lateStatusForShift, monthKeyOf, monthLabelAr, newCourierApplication, payToRestaurantFor, promoTotalAfterDiscount, registrationRoleForNewDriver, restaurantMonthTotals, restoreDriverServerFields, returnAmountFor, roleAllowsService, roleToWorkMode, shiftActiveAt, shiftRemainingMinutes, shiftStartDate, vehiclePickReady, type ShiftHours } from './pricing'
-import { accrueCourierDueTx, approvePaymentTx, applyCommissionTx, applyRatingTx, applySettlementTx, claimRestaurantOrderTx, collectCourierDueTx, createRestaurantOrder, createRestaurantOrderWithPromoTx, createSupportTicket, deleteDocById, firebaseEnabled, loadAdminSettings, loadDoc, loadDocChecked, loadLaunch, loadLaunchChecked, loadSupportPhones, markOrderChatRead, nextOrderNumber, nextRestaurantOrderNumber, normalizeSavedAddress, orderChatThreadId, promoRejectMessage, saveAdminSettings, saveCourierApplication, saveLocationTrail, saveMenuItem, saveMonitoringAlert, saveMonitoringPhones, saveOfflineGap, savePromoCode, saveRestaurant, saveSalaryPayment, saveShiftReport, saveSupportPhones, sendOrderChatMessage, sendSupportMessage, setFirestoreErrorHandler, settleDriverOwedTx, subscribeCall, subscribeCourierApplications, subscribeCourierDues, subscribeDrivers, subscribeLaunchWaitlist, subscribeMenuItems, subscribeMonitoringAlerts, subscribeMonitoringPhones, subscribeMySupportChats, subscribeMySupportTickets, subscribeOfflineGaps, subscribeOrderChat, subscribePassengers, subscribePayments, subscribePromoCodes, subscribeRestaurantOrders, subscribeRestaurants, subscribeRides, subscribeSalaryPayments, subscribeShiftReports, subscribeSupportChat, subscribeSupportChats, subscribeSupportPhones, subscribeSupportTickets, subscribeWaitlist, supportThreadIdFor, transferBreakdownOrderTx, transferRestaurantOrderTx, updateCallDoc, updateRestaurantOrder, updateSupportTicket, uploadImageAsDataUrl, saveDoc, validatePromoCode } from './firebaseDb'
+import { absentShiftAlertMessage, BREAK_BUDGET_MINUTES, breakElapsedMinutes, breakRemainingForShift, breakRemainingMinutes, breakShiftKeyFor, breakUsedInShift, cairoDateStr, calcPromoDiscount, calcRestaurantDeliveryFee, captainApplicationDecision, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, commissionDeductedFor, courierApplicationDecision, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverPayKind, driverRoleOf, driverTitle, hasPendingApplication, isCourierDeductOrder, isDriverOnBreak, isDriverReachable, isDriverVanished, isStageLate, lateShiftAlertMessage, lateStatusForShift, monthKeyOf, monthLabelAr, newCaptainApplication, newCourierApplication, payToRestaurantFor, promoTotalAfterDiscount, registrationRoleForNewDriver, restaurantMonthTotals, restoreDriverServerFields, returnAmountFor, roleAllowsService, roleToWorkMode, shiftActiveAt, shiftRemainingMinutes, shiftStartDate, sortCaptainApplicationsQueue, vehiclePickReady, type ShiftHours } from './pricing'
+import { accrueCourierDueTx, approvePaymentTx, applyCommissionTx, applyRatingTx, applySettlementTx, claimRestaurantOrderTx, collectCourierDueTx, createRestaurantOrder, createRestaurantOrderWithPromoTx, createSupportTicket, deleteDocById, firebaseEnabled, loadAdminSettings, loadCaptainApplicationPhoto, loadCaptainApplicationPhotos, loadDoc, loadDocChecked, loadLaunch, loadLaunchChecked, loadSupportPhones, markOrderChatRead, nextCaptainApplicationNumber, nextOrderNumber, nextRestaurantOrderNumber, normalizeCaptainApplication, normalizeSavedAddress, orderChatThreadId, promoRejectMessage, saveAdminSettings, saveCaptainApplication, saveCaptainApplicationPhoto, saveCourierApplication, saveLocationTrail, saveMenuItem, saveMonitoringAlert, saveMonitoringPhones, saveOfflineGap, savePromoCode, saveRestaurant, saveSalaryPayment, saveShiftReport, saveSupportPhones, sendOrderChatMessage, sendSupportMessage, setFirestoreErrorHandler, settleDriverOwedTx, subscribeCall, subscribeCaptainApplication, subscribeCaptainApplications, subscribeCourierApplications, subscribeCourierDues, subscribeDrivers, subscribeLaunchWaitlist, subscribeMenuItems, subscribeMonitoringAlerts, subscribeMonitoringPhones, subscribeMySupportChats, subscribeMySupportTickets, subscribeOfflineGaps, subscribeOrderChat, subscribePassengers, subscribePayments, subscribePromoCodes, subscribeRestaurantOrders, subscribeRestaurants, subscribeRides, subscribeSalaryPayments, subscribeShiftReports, subscribeSupportChat, subscribeSupportChats, subscribeSupportPhones, subscribeSupportTickets, subscribeWaitlist, supportThreadIdFor, transferBreakdownOrderTx, transferRestaurantOrderTx, updateCallDoc, updateRestaurantOrder, updateSupportTicket, uploadImageAsDataUrl, saveDoc, validatePromoCode } from './firebaseDb'
 import { VoiceCall } from './voiceCall'
 import type { VoiceCallEvent } from './voiceCall'
 import { getFirebaseAuth } from './firebaseApp'
@@ -69,6 +75,8 @@ import {
 } from './store'
 import type { AppState } from './store'
 import {
+  CAPTAIN_PHOTO_KEYS,
+  CAPTAIN_PHOTO_LABELS,
   FARE_MAX,
   FARE_MIN,
   MAX_DEBT_EGP,
@@ -78,7 +86,7 @@ import {
   SERVICE_LABELS,
   VEHICLE_LABELS,
 } from './types'
-import type { AdminSettings, BreakdownReport, CourierApplication, CourierDue, DriverProfile, DriverRole, LatLng, LaunchSettings, MenuItem, Offer, OfflineGap, OrderChat, PaymentRequest, PromoCode, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, Role, SalaryPayment, SavedAddress, ServiceKind, ShiftId, SupportChat, SupportTicket, VehicleType, WorkMode } from './types'
+import type { AdminSettings, BreakdownReport, CaptainApplication, CaptainApplicationPhotoKey, CourierApplication, CourierDue, DriverProfile, DriverRole, LatLng, LaunchSettings, MenuItem, Offer, OfflineGap, OrderChat, PaymentRequest, PromoCode, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, Role, SalaryPayment, SavedAddress, ServiceKind, ShiftId, SupportChat, SupportTicket, VehicleType, WorkMode } from './types'
 
 function stars(value: number, onRate?: (n: number) => void) {
   return (
@@ -928,6 +936,26 @@ export default function App() {
     setOtpSent(false)
     setOtpInput('')
     setDriverFormOpen(true)
+    // (v83) حالة فلو تسجيل الكابتن بتتصفّر مع الخروج — طلب معلق أو
+    // استمارة مفتوحة مينفعش تفضل لرقم تاني.
+    // (v83-fix) اختيار المركبة وdriverProfileLoaded وبوابة حسم ملف
+    // السواق بيتصفّروا كمان — قبل كده الخروج كان بيسيبهم زي ما هم،
+    // فدخول تاني برقم سواق موجود كان بيلاقي driverProfileLoaded=true
+    // من الجلسة اللي فاتت وإفكت اختيار المركبة بيشتغل قبل ما قراءة
+    // ملف السواق تخلص.
+    setHasDriverDoc(false)
+    setDriverDocResolvedForPhone(null)
+    setDriverProfileLoaded(false)
+    setVehiclePick(null)
+    setMyCaptainApplication(null)
+    setMyCaptainAppLoaded(false)
+    setCaptainRegFormOpen(false)
+    setCaptainRegVehicle(null)
+    setCaptainRegName('')
+    setCaptainRegPhotos({})
+    setAdminCaptainSel(null)
+    setAdminCaptainPhotos({})
+    setAdminCaptainRejectReason('')
     // (v41) حالة واجهة الكونسول بتتصفّر مع الخروج — قبل كده التبويب
     // النشط («📦 الطلبات») ونص البحث («01550364683») والتذكرة
     // والطلب المفتوحين كانوا بيفضلوا بعد خروج ودخول تاني.
@@ -991,6 +1019,40 @@ export default function App() {
   const [courierJoinSent, setCourierJoinSent] = useState(false)
   const [courierJoinBusy, setCourierJoinBusy] = useState(false)
   const [courierAppBusy, setCourierAppBusy] = useState<string | null>(null)
+  /** (v83) تسجيل كابتن جديد بموافقة الأدمن — حالة طلب التسجيل بتاعي
+   *  (من الاشتراك الحي على مستند الطلب): pending = شاشة الانتظار،
+   *  rejected = شاشة الرفض مع السبب وإعادة التقديم. */
+  const [myCaptainApplication, setMyCaptainApplication] = useState<CaptainApplication | null>(null)
+  // (v83) هل وصلت أول قراءة لطلب التسجيل من السيرفر؟ قبلها مينفعش
+  // نقرر إن مفيش طلب ونعيد فتح اختيار المركبة.
+  const [myCaptainAppLoaded, setMyCaptainAppLoaded] = useState(false)
+  /** (v83) ملف السواق موجود على السيرفر؟ (عشان طلب معلق قديم
+   *  ميسدّش شاشة كابتن شغال — ملف السواق ليه الأولوية دايماً). */
+  const [hasDriverDoc, setHasDriverDoc] = useState(false)
+  /** (v83-fix) رقم التليفون (E.164) اللي اتحسم وجود ملف سواق ليه
+   *  في الجلسة دي — بوابة إفكت فتح اختيار المركبة: hasDriverDoc
+   *  بيبدأ false، فمن غير البوابة دي الإفكت كان بيشتغل قبل ما قراءة
+   *  السيرفر تخلص (وخروج ودخول تاني كان بيسيب driverProfileLoaded
+   *  =true من الجلسة اللي فاتت)، فيحوّل سواق موجود — ومنهم الأدمن —
+   *  لشاشة «اختار مركبتك» ويحبسه فيها من غير خروج. */
+  const [driverDocResolvedForPhone, setDriverDocResolvedForPhone] = useState<string | null>(null)
+  /** (v83) استمارة تسجيل الكابتن — بتتفتح بعد اختيار المركبة. */
+  const [captainRegFormOpen, setCaptainRegFormOpen] = useState(false)
+  const [captainRegVehicle, setCaptainRegVehicle] = useState<VehicleType | null>(null)
+  const [captainRegName, setCaptainRegName] = useState('')
+  /** (v83) صور الاستمارة الخمس — ملف جديد أو رابط محفوظ (من طلب
+   *  مرفوض بيتعاد تقديمه — الصور القديمة بتفضل وتتبدل لوحدها) +
+   *  معاينة محلية (object URL) للملف الجديد قبل الإرسال. */
+  const [captainRegPhotos, setCaptainRegPhotos] = useState<Partial<Record<CaptainApplicationPhotoKey, { file: File | null; url: string | null; preview: string | null }>>>({})
+  const [captainRegBusy, setCaptainRegBusy] = useState(false)
+  /** (v83) مراجعة الأدمن لطلبات الكباتن — الطلب المفتوح في التفاصيل،
+   *  وصوره الخمس، وسبب الرفض، وحالة المراجعة. */
+  const [adminCaptainSel, setAdminCaptainSel] = useState<string | null>(null)
+  const [adminCaptainPhotos, setAdminCaptainPhotos] = useState<Partial<Record<CaptainApplicationPhotoKey, string>>>({})
+  const [adminCaptainRejectReason, setAdminCaptainRejectReason] = useState('')
+  const [captainAppBusy, setCaptainAppBusy] = useState<string | null>(null)
+  /** (v83) صور السيلفي لصفوف قايمة طلبات الكباتن (للأدمن/المتابعة). */
+  const [captainAppSelfies, setCaptainAppSelfies] = useState<Record<string, string>>({})
   const [pickup, setPickup] = useState<LatLng | null>(null)
   const [destination, setDestination] = useState<LatLng | null>(null)
   const [pickupLabel, setPickupLabel] = useState('')
@@ -1960,7 +2022,7 @@ export default function App() {
   useEffect(() => {
     if (!firebaseEnabled) return undefined
     if (!isAdmin && !isMonitor) {
-      setState((s) => (s.monitoringAlerts.length || s.shiftReports.length || s.salaryPayments.length || s.offlineGaps.length || s.courierApplications.length || s.courierDues.length ? { ...s, monitoringAlerts: [], shiftReports: [], salaryPayments: [], offlineGaps: [], courierApplications: [], courierDues: [] } : s))
+      setState((s) => (s.monitoringAlerts.length || s.shiftReports.length || s.salaryPayments.length || s.offlineGaps.length || s.courierApplications.length || s.captainApplications.length || s.courierDues.length ? { ...s, monitoringAlerts: [], shiftReports: [], salaryPayments: [], offlineGaps: [], courierApplications: [], captainApplications: [], courierDues: [] } : s))
       return undefined
     }
     const unsubs: Array<() => void> = []
@@ -1968,6 +2030,7 @@ export default function App() {
     unsubs.push(subscribeShiftReports((remote) => setState((s) => ({ ...s, shiftReports: remote }))))
     unsubs.push(subscribeOfflineGaps((remote) => setState((s) => ({ ...s, offlineGaps: remote }))))
     unsubs.push(subscribeCourierApplications((remote) => setState((s) => ({ ...s, courierApplications: remote }))))
+    unsubs.push(subscribeCaptainApplications((remote) => setState((s) => ({ ...s, captainApplications: remote }))))
     unsubs.push(subscribeCourierDues((remote) => setState((s) => ({ ...s, courierDues: remote }))))
     if (isAdmin) {
       unsubs.push(subscribeSalaryPayments((remote) => setState((s) => ({ ...s, salaryPayments: remote }))))
@@ -1975,6 +2038,98 @@ export default function App() {
     return () => unsubs.forEach((u) => u())
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [firebaseEnabled, isAdmin, isMonitor])
+  // (v83) مزامنة حيّة لطلب تسجيل الكابتن نفسه — الكابتن المتقدم بيشوف
+  // حالة طلبه (معلق/متوافق/مرفوض) لحظياً من غير ما يعيد الدخول،
+  // ولو اتوافق عليه والملف اتعمل بيتعاد تحميل ملف السواق فوراً.
+  useEffect(() => {
+    if (!firebaseEnabled) return undefined
+    const phone = verifiedPhones?.driver
+    if (appRole !== 'driver' || !phone) {
+      setMyCaptainApplication(null)
+      setMyCaptainAppLoaded(false)
+      return undefined
+    }
+    return subscribeCaptainApplication(phone, (app) => {
+      setMyCaptainApplication(app)
+      setMyCaptainAppLoaded(true)
+      if (app?.status === 'approved') {
+        setHasDriverDoc(true)
+        // (v83-fix) الطلب المتوافق عليه معناه ملف سواق موجود — حسم
+        // ملف السواق للرقم ده في نفس اللحظة (مع hasDriverDoc).
+        setDriverDocResolvedForPhone(phone)
+        setDriverRefreshKey((k) => k + 1)
+      }
+      // (v83) لو في طلب (معلق/مرفوض/متوافق)، اختيار المركبة واستمارة
+      // التسجيل ميظهروش من نفسهم — الطلب نفسه هو اللي بيحكم الشاشة.
+      if (app) {
+        setVehiclePick(null)
+        setCaptainRegFormOpen(false)
+      }
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firebaseEnabled, appRole, verifiedPhones?.driver])
+  // (v83) صور الطلب المفتوح في المراجعة — بتتحمل لما الأدمن/المتابع
+  // يفتح تفاصيل طلب، وبتتفضى لما يقفلها.
+  useEffect(() => {
+    if (!adminCaptainSel) {
+      setAdminCaptainPhotos({})
+      return
+    }
+    let cancelled = false
+    void loadCaptainApplicationPhotos(adminCaptainSel).then((photos) => {
+      if (!cancelled) setAdminCaptainPhotos(photos)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [adminCaptainSel])
+  // (v83) صور السيلفي المصغرة لقايمة طلبات الكباتن — للإدارة والمتابعة
+  // بس؛ بتتحمل مرة لكل طلب معلق (المفتاح رقم التليفون + تاريخ الإنشاء
+  // عشان ميتلخبطش لو الكابتن قدّم تاني بنفس الرقم).
+  useEffect(() => {
+    if (!firebaseEnabled || (!isAdmin && !isMonitor)) {
+      setCaptainAppSelfies({})
+      return
+    }
+    const pending = state.captainApplications.filter((a) => a.status === 'pending')
+    for (const app of pending) {
+      const key = `${app.phone}_${app.createdAt}`
+      if (captainAppSelfies[key] === undefined) {
+        void loadCaptainApplicationPhoto(app.phone, 'selfie').then((url) => {
+          if (url) setCaptainAppSelfies((prev) => ({ ...prev, [key]: url }))
+        })
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firebaseEnabled, isAdmin, isMonitor, state.captainApplications])
+  // (v83) سدّ فجوة إعادة التحميل في نص التسجيل — كابتن جديد دخل
+  // واتحقق رقمُه، بس مفيش ملف سواق ولا طلب تسجيل: بعد ما يتأكد إن
+  // مفيش طلب على السيرفر، اختيار المركبة بيتفتح من نفسه عشان يكمل
+  // التسجيل. (رقم دعم ميتحولش كابتن، فالإفكت مبيشتغلش عليه.)
+  // (v83-fix) بوابة حسم ملف السواق: الإفكت مبيشتغلش غير بعد ما
+  // يتأكد في الجلسة دي إن الرقم الحالي فعلاً ملوش ملف سواق
+  // (driverDocResolvedForPhone === الرقم الموثق). قبل كده hasDriverDoc
+  // كان بيبدأ false وdriverProfileLoaded كان بيفضل true من الجلسة
+  // اللي فاتت، فالإفكت كان بيشتغل في الفجوة بين توثيق الرقم وقراءة
+  // ملف السواق — وبيحوّل سواق موجود (ومنهم الأدمن) للتسجيل.
+  useEffect(() => {
+    if (
+      appRole === 'driver' &&
+      driverProfileLoaded &&
+      myCaptainAppLoaded &&
+      driverDocResolvedForPhone === verifiedPhones?.driver &&
+      !hasDriverDoc &&
+      !myCaptainApplication &&
+      !vehiclePick &&
+      !captainRegFormOpen &&
+      verifiedPhones?.driver &&
+      supportPhonesReady &&
+      !isSupport
+    ) {
+      setVehiclePick({ vehicle: null })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appRole, driverProfileLoaded, myCaptainAppLoaded, driverDocResolvedForPhone, hasDriverDoc, myCaptainApplication, vehiclePick, captainRegFormOpen, verifiedPhones?.driver, supportPhonesReady, isSupport])
   // (v25) مزامنة حية لبلاغات الدعم — لموظف الدعم والإدارة بس: أي بلاغ
   // جديد يظهر فوراً في كونسول الدعم.
   useEffect(() => {
@@ -2410,13 +2565,25 @@ export default function App() {
     }
     void loadDoc('drivers', code).then(async (doc) => {
       if (cancelled) return
-      if (!doc) { setDriverProfileLoaded(true); return }
+      // (v83-fix) حسم ملف السواق للرقم الحالي في نفس لحظة قراءة
+      // المستند — ده اللي بيفتح/بيقفل بوابة إفكت اختيار المركبة،
+      // وبيثبّت hasDriverDoc على إعادة التحميل (قبل كده مكانش
+      // بيتظبط غير في finishAuth، فأي سواق موجود كان بيرجع لشاشة
+      // التسجيل مع كل تحديث صفحة).
+      const resolvePhone = verifiedDriverPhone || (stateRef.current.driver.phone ? (toE164Phone(stateRef.current.driver.phone) ?? stateRef.current.driver.phone) : '')
+      const markDocResolved = (exists: boolean) => {
+        if (!resolvePhone) return
+        setHasDriverDoc(exists)
+        setDriverDocResolvedForPhone(resolvePhone)
+      }
+      if (!doc) { markDocResolved(false); setDriverProfileLoaded(true); return }
       const cur = stateRef.current.driver
       // v47: المستند ده لو بتاع رقم تاني (سواق تاني)، متسحبش منه حاجة —
       // ولو جهازي شايل بياناته من قبل كده، صفّرها محلياً بس (من غير ما أمسح السيرفر).
       const docPhone = doc.phone as string | undefined
       if (docPhone && cur.phone && docPhone !== cur.phone) {
         update({ driver: { ...cur, ratingAvg: 0, ratingCount: 0, debt: 0, balance: 0, totalPaid: 0, photoUrl: null } })
+        markDocResolved(false)
         setDriverProfileLoaded(true)
         return
       }
@@ -2473,6 +2640,8 @@ export default function App() {
       } else if (stateRef.current.driver.online) {
         update({ driver: { ...stateRef.current.driver, online: false } })
       }
+      // (v83-fix) المستند ده بتاع الرقم الحالي — ملف السواق موجود.
+      markDocResolved(true)
       if (!cancelled) setDriverProfileLoaded(true)
     })
     return () => {
@@ -3417,14 +3586,49 @@ export default function App() {
       // (v14) كابتن جديد لسه مسجلش = يقدر يختار مركبته مرة واحدة في الملف الشخصي.
       setVehiclePickable(!src)
       if (!src && !supportList.includes(phone)) {
-        // (v72) سواق جديد: مفيش افتراضي صامت — اختيار المركبة أولاً
-        // قبل إنشاء الملف على السيرفر. التسجيل الذاتي = كابتن مشاوير
-        // بس (الدور ثابت)؛ مندوب المطاعم تعيين من الأدمن/المتابعة بس
-        // (أو بطلب انضمام من الملف الشخصي).
+        // (v83) كابتن جديد من غير ملف: الأول نشوف طلب تسجيله — معلق
+        // يبقى شاشة الانتظار، ومرفوض يبقى شاشة الرفض مع السبب وإعادة
+        // التقديم، ومتوافق من غير ملف (خلل جزئي نادر) يتعمله الملف
+        // من بيانات الطلب، ومن غير طلب خالص يبدأ فلو التسجيل
+        // (اختيار المركبة أولاً — التسجيل الذاتي = كابتن مشاوير بس،
+        // الدور ثابت؛ مندوب المطاعم تعيين من الأدمن/المتابعة بس
+        // أو بطلب انضمام من الملف الشخصي).
         // رقم الدعم مستثنى (موظف مش سواق — بيدخل الكونسول).
-        setVehiclePick({ vehicle: null })
-        setDriverProfileLoaded(true)
-        update({ driver: { ...defaultDriver(), phone, code, createdAt: Date.now() } })
+        const appChecked = await loadDocChecked('captainApplications', phone)
+        if (!appChecked.ok) {
+          showNotice('مقدرناش نقرأ طلب تسجيلك من السيرفر — اتأكد من النت وحاول تسجّل تاني.')
+          return
+        }
+        const myApp = appChecked.doc ? normalizeCaptainApplication(phone, appChecked.doc) : null
+        setHasDriverDoc(false)
+        // (v83-fix) اتحسم: الرقم ده ملوش ملف سواق في الجلسة دي.
+        setDriverDocResolvedForPhone(phone)
+        if (myApp?.status === 'pending' || myApp?.status === 'rejected') {
+          setMyCaptainApplication(myApp)
+          setDriverProfileLoaded(true)
+          update({ driver: { ...defaultDriver(), phone, code, createdAt: Date.now() } })
+        } else if (myApp?.status === 'approved') {
+          // (v83) الطلب اتوافق عليه بس ملف السواق مش موجود (الموافقة
+          // اتحفظت والملف متحفظش) — نعمل الملف من بيانات الطلب وصوره.
+          const photos = await loadCaptainApplicationPhotos(phone)
+          const driver = driverFromCaptainApplication(myApp, photos)
+          setMyCaptainApplication(myApp)
+          setHasDriverDoc(true)
+          setDriverDocResolvedForPhone(phone)
+          setVehiclePick(null)
+          setCaptainRegFormOpen(false)
+          update({ driver })
+          setDriverProfileLoaded(true)
+          void saveDoc('drivers', driver.code, driver as unknown as Record<string, unknown>)
+          void recordDeviceAndIp('drivers', driver.code)
+          showNotice('طلبك اتقبل — أهلاً بيك يا كابتن! 🎉')
+        } else {
+          setHasDriverDoc(false)
+          setDriverDocResolvedForPhone(phone)
+          setVehiclePick({ vehicle: null })
+          setDriverProfileLoaded(true)
+          update({ driver: { ...defaultDriver(), phone, code, createdAt: Date.now() } })
+        }
       } else {
         const base = state.driver
         // (v36) الملف المحلي بيتستخدم بس لو الرقم هو نفسه — قبل كده رقم
@@ -3501,6 +3705,30 @@ export default function App() {
         setDriverProfileLoaded(true)
         void saveDoc('drivers', driver.code, driver as unknown as Record<string, unknown>)
         void recordDeviceAndIp('drivers', driver.code)
+        if (src) {
+          setHasDriverDoc(true)
+          // (v83-fix) سواق موجود مينفعش يتحوّل لفلو التسجيل أبداً —
+          // لو إفكت اختيار المركبة كان اشتغل في فجوة التوقيت قبل
+          // ما ملف السواق يتقرأ، بنقفله هنا دفاعياً.
+          setVehiclePick(null)
+          setCaptainRegFormOpen(false)
+          // (v83) إصلاح ذاتي لخلل جزئي نادر: ملف السواق موجود وطلب
+          // تسجيله لسه معلق (الموافقة اتحفظت كملف والطلب متحفظش) —
+          // نعلّم الطلب متوافق عليه عشان ميفضلش في قايمة الأدمن.
+          void (async () => {
+            const appChecked = await loadDocChecked('captainApplications', phone)
+            if (appChecked.ok && appChecked.doc) {
+              const app = normalizeCaptainApplication(phone, appChecked.doc)
+              if (app.status === 'pending') {
+                await saveCaptainApplication({ ...app, status: 'approved', decidedAt: Date.now(), decidedBy: app.decidedBy ?? 'auto' })
+              }
+            }
+          })()
+        }
+        // (v83-fix) حسم ملف السواق للرقم ده في الجلسة دي — بيتظبط
+        // في نفس لحظة hasDriverDoc (سواء موجود أو لأ)، فإفكت
+        // اختيار المركبة مبيشتغلش في فجوة بين الاتنين.
+        setDriverDocResolvedForPhone(phone)
         // (v40) نفس قاعدة مسار العميل: رقم دعم داخل ككابتن بيهبط في
         // الكونسول، فالترحيب يخاطبه كموظف دعم.
         if (supportList.includes(phone)) showNotice('أهلاً بيك في كونسول الدعم 🎧 — دخول موظف دعم.')
@@ -3511,20 +3739,17 @@ export default function App() {
     setOtpInput('')
   }
 
-  /** (v72) تأكيد اختيار المركبة عند التسجيل — بينشئ ملف السواق على
-   *  السيرفر ككابتن مشاوير بالمركبة المختارة صراحةً (مفيش افتراضي،
-   *  ومفيش اختيار دور — الدور ثابت كابتن مشاوير). */
-  function confirmVehiclePick() {
-    if (!vehiclePick || !vehiclePickReady(vehiclePick.vehicle)) return
-    const vehicle = vehiclePick.vehicle as VehicleType
-    const phone = state.driver.phone
-    const code = state.driver.code || driverCodeForPhone(phone)
+  /** (v83) ملف سواق جديد من طلب تسجيل متوافق عليه — كابتن مشاوير
+   *  بالمركبة المختارة في الطلب، بلا شفت ولا مرتب (عمولة 10%).
+   *  صور الطلب بتتنقل لملف السواق — السيلفي صورته الشخصية، ووش
+   *  البطاقة بطاقته (والأدمن راجعها في الموافقة فمقبولة). */
+  function driverFromCaptainApplication(app: CaptainApplication, photos?: Partial<Record<CaptainApplicationPhotoKey, string>>): DriverProfile {
     const driver: DriverProfile = {
       ...defaultDriver(),
-      name: state.driver.name || '',
-      phone,
-      code,
-      vehicleType: vehicle,
+      name: app.name,
+      phone: app.phone,
+      code: driverCodeForPhone(app.phone),
+      vehicleType: app.vehicle,
       workMode: 'rides',
       role: registrationRoleForNewDriver(),
       shift: 'none',
@@ -3534,14 +3759,208 @@ export default function App() {
       onlineSince: null,
       createdAt: Date.now(),
     }
-    update({ driver })
-    setDriverProfileLoaded(true)
-    setVehiclePickable(false)
+    if (photos?.selfie) driver.photoUrl = photos.selfie
+    if (photos?.idFront) {
+      driver.idCardUrl = photos.idFront
+      driver.idCardStatus = 'approved'
+    }
+    return driver
+  }
+
+  /** (v83) تسمية صورة من صور الاستمارة — صورة المركبة بتتسمى حسب
+   *  المركبة المختارة (توكتوك/موتوسيكل). */
+  function captainPhotoLabel(key: CaptainApplicationPhotoKey, vehicle: VehicleType | null): string {
+    if (key === 'vehicle') return vehicle === 'motorcycle' ? 'صورة الموتوسيكل' : 'صورة التوكتوك'
+    return CAPTAIN_PHOTO_LABELS[key]
+  }
+
+  /** (v83) تأكيد اختيار المركبة عند التسجيل — بيفتح استمارة التسجيل
+   *  (الاسم + 5 صور)؛ ملف السواق مبيتعملش غير بعد موافقة الأدمن. */
+  function confirmVehiclePick() {
+    if (!vehiclePick || !vehiclePickReady(vehiclePick.vehicle)) return
+    const vehicle = vehiclePick.vehicle as VehicleType
+    setCaptainRegVehicle(vehicle)
+    setCaptainRegName(state.driver.name || '')
+    setCaptainRegPhotos({})
+    setCaptainRegFormOpen(true)
     setVehiclePick(null)
-    setRole('driver')
-    void saveDoc('drivers', code, driver as unknown as Record<string, unknown>)
-    void recordDeviceAndIp('drivers', code)
-    showNotice('اتسجلت كابتن مشاوير 🛺 — أهلاً بيك!')
+  }
+
+  /** (v83) اختيار صورة في استمارة التسجيل — المعاينة المحلية بتتعمل
+   *  وقت الاختيار (مش وقت الرسم) عشان مفيش تسريب روابط. */
+  function pickCaptainRegPhoto(key: CaptainApplicationPhotoKey, file: File) {
+    setCaptainRegPhotos((prev) => {
+      const old = prev[key]
+      if (old?.preview) URL.revokeObjectURL(old.preview)
+      return { ...prev, [key]: { file, url: old?.url ?? null, preview: URL.createObjectURL(file) } }
+    })
+  }
+
+  /** (v83) إرسال طلب تسجيل كابتن — الاسم إلزامي والصور الخمس إلزامية؛
+   *  الطلب بيتحفظ pending والأدمن يقرر عليه، والكابتن مبيستقبلش
+   *  طلبات لحد ما يتوافق عليه. إعادة التقديم بعد الرفض بتحتفظ برقم
+   *  الطلب الأصلي وبتعيد استخدام الصور القديمة اللي متبدلتش. */
+  async function submitCaptainApplication() {
+    if (captainRegBusy) return
+    const phone = effectiveDriver.phone || state.driver.phone
+    if (!phone) {
+      showNotice('رقمك مش موثق — سجّل دخول تاني.')
+      return
+    }
+    const name = captainRegName.trim()
+    const vehicle = captainRegVehicle
+    if (!name) {
+      showNotice('اكتب اسمك الكامل الأول.')
+      return
+    }
+    if (!vehicle) {
+      showNotice('اختار مركبتك الأول.')
+      return
+    }
+    const missing = CAPTAIN_PHOTO_KEYS.filter((k) => !captainRegPhotos[k]?.file && !captainRegPhotos[k]?.url)
+    if (missing.length > 0) {
+      showNotice(`ارفع الصور الخمس قبل الإرسال — ناقص: ${missing.map((k) => captainPhotoLabel(k, vehicle)).join('، ')}.`)
+      return
+    }
+    setCaptainRegBusy(true)
+    try {
+      const existing = myCaptainApplication
+      const appNo = existing?.appNo && existing.appNo > 0 ? existing.appNo : await nextCaptainApplicationNumber()
+      const app = newCaptainApplication(phone, name, vehicle, appNo, Date.now())
+      // (v83) الصور الجديدة بتتضغط وتتحفظ (مستند لكل صورة)؛ والصور
+      // المحفوظة من طلب مرفوض بيتعاد تقديمه بتفضل زي ما هي.
+      for (const key of CAPTAIN_PHOTO_KEYS) {
+        const slot = captainRegPhotos[key]
+        if (slot?.file) {
+          let url: string
+          try {
+            url = await uploadImageAsDataUrl(slot.file)
+          } catch (e) {
+            showNotice(e instanceof Error ? e.message : 'مقدرناش نجهّز صورة.')
+            return
+          }
+          await saveCaptainApplicationPhoto(phone, key, url)
+        }
+      }
+      await saveCaptainApplication(app)
+      setMyCaptainApplication(app)
+      setCaptainRegFormOpen(false)
+      setCaptainRegVehicle(null)
+      setCaptainRegName('')
+      setCaptainRegPhotos({})
+      showNotice('طلبك اتبعت — الإدارة هتراجعه وهنبعتلك أول ما يتقرر ✅')
+    } finally {
+      setCaptainRegBusy(false)
+    }
+  }
+
+  /** (v83) إعادة التقديم بعد الرفض — الاستمارة بتتفتح معبأة من الطلب
+   *  المرفوض (الاسم والمركبة والصور القديمة)، والكابتن يبدّل اللي عايزه. */
+  async function reopenCaptainApplication() {
+    const app = myCaptainApplication
+    if (!app || app.status !== 'rejected') return
+    setCaptainRegVehicle(app.vehicle)
+    setCaptainRegName(app.name)
+    const photos = await loadCaptainApplicationPhotos(app.phone)
+    const slots: Partial<Record<CaptainApplicationPhotoKey, { file: File | null; url: string | null; preview: string | null }>> = {}
+    for (const key of CAPTAIN_PHOTO_KEYS) {
+      if (photos[key]) slots[key] = { file: null, url: photos[key] ?? null, preview: null }
+    }
+    setCaptainRegPhotos(slots)
+    setCaptainRegFormOpen(true)
+  }
+
+  /** (v83) فتح تفاصيل طلب تسجيل كابتن في المراجعة — الصور الخمس
+   *  بتتحمل من الإفكت اللي على الطلب المفتوح. */
+  function openCaptainApplicationDetail(phone: string) {
+    setAdminCaptainSel(phone)
+    setAdminCaptainRejectReason('')
+  }
+
+  /** (v83) الموافقة/الرفض/التخطي على طلب تسجيل كابتن — من لوحة
+   *  الإدارة أو شاشة المتابعة. الموافقة بتنشئ ملف السواق ككابتن
+   *  مشاوير بالمركبة المختارة (مع صوره من الطلب)؛ الرفض بيحفظ
+   *  السبب؛ التخطي بيرجّع الطلب لآخر الطابور ويعرض اللي بعده. */
+  async function reviewCaptainApplication(app: CaptainApplication, decision: 'approve' | 'reject' | 'skip') {
+    if (captainAppBusy) return
+    if (decision === 'reject' && !adminCaptainRejectReason.trim()) {
+      showNotice('اكتب سبب الرفض الأول — الكابتن هيشوفه.')
+      return
+    }
+    setCaptainAppBusy(app.id)
+    try {
+      const decidedBy = effectiveDriver.phone || state.driver.phone
+      if (decision === 'skip') {
+        const updated = { ...app, skippedAt: Date.now() }
+        await saveCaptainApplication(updated)
+        // (v83) بعد التخطي نعرض الطلب اللي بعده في الطابور — واللي
+        // اتخطى بيرجع في آخر القايمة.
+        const queue = sortCaptainApplicationsQueue(
+          state.captainApplications.filter((a) => a.status === 'pending').map((a) => (a.id === app.id ? updated : a)),
+        )
+        const idx = queue.findIndex((a) => a.id === app.id)
+        const next = queue.length > 1 ? queue[(idx + 1) % queue.length] : null
+        if (next && next.id !== app.id) {
+          openCaptainApplicationDetail(next.id)
+          showNotice(`تخطيت طلب ${app.name} — هيرجع في آخر القايمة.`)
+        } else {
+          setAdminCaptainSel(null)
+          showNotice('تخطيت الطلب — مفيش طلبات تانية معلقة دلوقتي.')
+        }
+        return
+      }
+      const decided = captainApplicationDecision(app, decision === 'approve', decidedBy, Date.now(), adminCaptainRejectReason)
+      if (decision === 'approve') {
+        const photos = await loadCaptainApplicationPhotos(app.phone)
+        const driver = driverFromCaptainApplication(app, photos)
+        await saveDoc('drivers', driver.code, driver as unknown as Record<string, unknown>)
+        await saveCaptainApplication(decided)
+        setAdminCaptainSel(null)
+        setAdminCaptainRejectReason('')
+        showNotice(`وافقت على ${app.name} — بقى كابتن مشاوير ✅`)
+      } else {
+        await saveCaptainApplication(decided)
+        setAdminCaptainSel(null)
+        setAdminCaptainRejectReason('')
+        showNotice(`رفضت طلب ${app.name} ❌`)
+      }
+    } finally {
+      setCaptainAppBusy(null)
+    }
+  }
+
+  /** (v83) هل مسموح نكتب ملف سواق للرقم ده؟ ملف موجود على السيرفر
+   *  أو طلب متوافق عليه — غير كده الكتابة كانت هتنشئ ملف سواق من
+   *  غير موافقة الأدمن (مثلاً حفظ الملف الشخصي بعد إعادة تحميل
+   *  التطبيق في نص التسجيل). */
+  async function canWriteDriverDoc(): Promise<boolean> {
+    if (hasDriverDoc || myCaptainApplication?.status === 'approved') return true
+    const checked = await loadDocChecked('drivers', state.driver.code)
+    if (!checked.ok) {
+      showNotice('مقدرناش نقرأ ملفك من السيرفر — اتأكد من النت وحاول تاني.')
+      return false
+    }
+    if (checked.doc) {
+      setHasDriverDoc(true)
+      return true
+    }
+    showNotice('لازم موافقة الإدارة على طلب تسجيلك الأول — كمّل الاستمارة من اختيار المركبة.')
+    setVehiclePick({ vehicle: null })
+    setDriverFormOpen(false)
+    return false
+  }
+
+  /** (v83) حفظ بيانات الكابتن من الملف الشخصي — محمي ببوابة الموافقة
+   *  (canWriteDriverDoc): كابتن جديد من غير ملف ولا طلب متوافق عليه
+   *  مينفعش ينشئ ملف سواق من هنا. */
+  async function saveDriverProfile() {
+    if (!state.driver.name.trim() || !state.driver.phone.trim()) return
+    if (!(await canWriteDriverDoc())) return
+    setDriverFormOpen(false)
+    setVehiclePickable(false)
+    if (driverCodeIsCurrent(state.driver)) {
+      void saveDoc('drivers', state.driver.code, { name: state.driver.name.trim(), plate: state.driver.plate, color: state.driver.color, model: state.driver.model, role: driverRoleOf(state.driver), workMode: roleToWorkMode(driverRoleOf(state.driver)), vehicleType: driverRoleOf(state.driver) === 'courier' ? 'motorcycle' : state.driver.vehicleType })
+    }
   }
 
   /** (v72) إرسال طلب انضمام كمندوب مطاعم — من الملف الشخصي لكابتن
@@ -3696,6 +4115,9 @@ export default function App() {
 
   async function uploadIdCard() {
     if (!idCardFile) return
+    // (v83) بوابة الموافقة — من غير ملف سواق ولا طلب متوافق عليه،
+    // رفع البطاقة كان ينشئ ملف السواق من غير إذن الأدمن.
+    if (!(await canWriteDriverDoc())) return
     // الصورة بتتضغط محلياً وتتخزن Base64 داخل مستند السواق في Firestore — بدون Storage.
     let url: string
     try {
@@ -3734,6 +4156,8 @@ export default function App() {
       void saveDoc('passengers', passenger.phone, { photoUrl: url })
       showNotice('صورتك اتحفظت وهتظهر للكابتن.')
     } else {
+      // (v83) بوابة الموافقة — نفس سبب رفع البطاقة.
+      if (!(await canWriteDriverDoc())) return
       const driver = { ...state.driver, photoUrl: url }
       update({ driver })
       // (v48) حفظ الصورة بس + حارس الكود (نفس سبب رفع البطاقة).
@@ -6908,20 +7332,147 @@ export default function App() {
    *  السواق الجديد يختار مركبته صراحةً (مفيش اختيار افتراضي).
    *  التسجيل الذاتي = كابتن مشاوير بس (الدور ثابت)؛ مندوب المطاعم
    *  بيتعيّن من الإدارة — مش من التسجيل. */
+  /** (v83) طلب تسجيل الكابتن نفسه — المعلق بيحكم شاشة الانتظار،
+   *  والمرفوض بيحكم شاشة الرفض؛ والمتوافق عليه أو وجود ملف سواق
+   *  بيخلي الكابتن يشتغل عادي من غير أي شاشة تسجيل. (أرقام الإدارة
+   *  والمتابعة والدعم مستثناة — لو رقم أدمن قدّم طلب، شاشة الانتظار
+   *  كانت هتحجبه عن لوحة الإدارة اللي هيوافق منها على طلبه أصلاً.) */
+  const myPendingCaptainApp = appRole === 'driver' && myCaptainApplication?.status === 'pending' && !hasDriverDoc && !isAdmin && !isMonitor && !isSupport ? myCaptainApplication : null
+  const myRejectedCaptainApp = appRole === 'driver' && myCaptainApplication?.status === 'rejected' && !hasDriverDoc && !isAdmin && !isMonitor && !isSupport ? myCaptainApplication : null
+
+  // (v83) اختيار المركبة عند التسجيل — حسب تصميم جيمناي (الصورة 1):
+  // كارتين أبيضين برسمة التوكتوك والموتوسيكل، وملاحظة ذهبية إن
+  // الإدارة بتراجع الطلب قبل استقبال الأوردرات. (كابتن مشاوير —
+  // مشاوير ركاب وطلب خاص، عمولة 10%؛ مندوب المطاعم بيتعيّن من
+  // الإدارة، مش من التسجيل.)
   const vehiclePickView = vehiclePick ? (
-    <div className="card kh-dark">
-      <div className="kh-card-head">
-        <div>
-          <span className="lbl">أول مرة تسجّل كسواق</span>
-          <b>اختار مركبتك 🛺</b>
+    <div className="v83-page">
+      <header className="v83-head">
+        <span className="v83-eyebrow">تسجيل كابتن جديد</span>
+        <h1>اختار مركبتك</h1>
+      </header>
+      <div className="v83-veh-list">
+        <button type="button" className={`v83-veh-card${vehiclePick.vehicle === 'tuk-tuk' ? ' selected' : ''}`} onClick={() => setVehiclePick({ vehicle: 'tuk-tuk' })}>
+          <img className="v83-veh-img" src={captainTuktukImg} alt="توكتوك" />
+          <span className="v83-veh-text"><b>توكتوك</b><span>ركاب</span></span>
+          <span className="v83-veh-pill">{vehiclePick.vehicle === 'tuk-tuk' ? '✓ ركاب' : 'ركاب'}</span>
+        </button>
+        <button type="button" className={`v83-veh-card${vehiclePick.vehicle === 'motorcycle' ? ' selected' : ''}`} onClick={() => setVehiclePick({ vehicle: 'motorcycle' })}>
+          <img className="v83-veh-img" src={captainMotorcycleImg} alt="موتوسيكل" />
+          <span className="v83-veh-text"><b>موتوسيكل</b><span>مشاوير وتوصيل</span></span>
+          <span className="v83-veh-pill">{vehiclePick.vehicle === 'motorcycle' ? '✓ مشاوير وتوصيل' : 'مشاوير وتوصيل'}</span>
+        </button>
+      </div>
+      <p className="v83-note">⚠️ بعد ما تبعت بياناتك، الإدارة هتراجع طلبك الأول — ومش هتستقبل طلبات لحد ما يتوافق عليك.</p>
+      <button className="v83-btn-gold" disabled={!vehiclePickReady(vehiclePick.vehicle)} onClick={() => confirmVehiclePick()}>تأكيد الاختيار ✓</button>
+      {/* (v83-fix) خروج واضح — قبل كده الشاشة دي مكانش فيها أي مخرج،
+          فسواق موجود اتحوّل ليها غصب كان بيتحبس فيها. */}
+      <button className="v83-btn-ghost" type="button" onClick={() => clearDriverVerification()}>تسجيل الخروج 🚪</button>
+    </div>
+  ) : null
+
+  // (v83) استمارة تسجيل الكابتن — حسب تصميم جيمناي (الصورة 2):
+  // الاسم إلزامي، التليفون معبأ من الرقم الموثق وreadOnly، والصور
+  // الخمس إلزامية قبل «تم». (الصور بتترفع من PhotoPicker الموجود
+  // وتتضغط وتتخزن Base64 في Firestore — نفس نمط رفع البطاقة.)
+  const captainRegFormView = captainRegFormOpen ? (
+    <div className="v83-page">
+      <header className="v83-head">
+        <span className="v83-eyebrow">الخطوة الثانية • تسجيل كابتن {captainRegVehicle === 'motorcycle' ? 'موتوسيكل' : 'توكتوك'}</span>
+        <h1>سجّل بياناتك</h1>
+      </header>
+      {myCaptainApplication?.status === 'rejected' && myCaptainApplication.rejectReason && (
+        <div className="v83-reject-banner">
+          <b>طلبك اترفض قبل كده:</b> {myCaptainApplication.rejectReason}
+          <span>عدّل اللي ناقص وابعت تاني.</span>
         </div>
+      )}
+      <div className="v83-form-card">
+        <label className="v83-field-lbl" htmlFor="v83-reg-name">الاسم الكامل *</label>
+        <input id="v83-reg-name" className="v83-field-input" placeholder="اكتب اسمك الكامل" value={captainRegName} onChange={(e) => setCaptainRegName(e.target.value)} />
+        <label className="v83-field-lbl" htmlFor="v83-reg-phone">رقم التليفون</label>
+        <input id="v83-reg-phone" className="v83-field-input" dir="ltr" value={effectiveDriver.phone || state.driver.phone} readOnly />
+        <span className="v83-field-hint">رقمك موثق ✓</span>
+        <div className="v83-photo-list">
+          {CAPTAIN_PHOTO_KEYS.map((key) => {
+            const slot = captainRegPhotos[key]
+            const uploaded = Boolean(slot?.file || slot?.url)
+            return (
+              <div key={key} className={`v83-photo-box${uploaded ? ' uploaded' : ''}`}>
+                <PhotoPicker
+                  label={captainPhotoLabel(key, captainRegVehicle)}
+                  onPick={(file) => pickCaptainRegPhoto(key, file)}
+                />
+                <span className="v83-photo-info">
+                  {key === 'selfie' && 'صورة شخصية واضحة لوجهك'}
+                  {key === 'idFront' && 'اضغط لرفع وجه بطاقة الرقم القومي'}
+                  {key === 'idBack' && 'اضغط لرفع ظهر بطاقة الرقم القومي'}
+                  {key === 'idWithSelfie' && 'صورة سيلفي وأنت تحمل بطاقتك بوضوح'}
+                  {key === 'vehicle' && (captainRegVehicle === 'motorcycle' ? 'صورة واضحة للموتوسيكل تظهر حالته ولوحته' : 'صورة واضحة للتوكتوك تظهر حالته ولوحته')}
+                </span>
+                {uploaded && (
+                  <span className="v83-photo-done">
+                    {slot?.preview ? <img className="v83-photo-thumb" src={slot.preview} alt={captainPhotoLabel(key, captainRegVehicle)} /> : slot?.url ? <img className="v83-photo-thumb" src={slot.url} alt={captainPhotoLabel(key, captainRegVehicle)} /> : null}
+                    تم الرفع ✓
+                  </span>
+                )}
+              </div>
+            )
+          })}
+        </div>
+        <button className="v83-btn-gold" disabled={captainRegBusy} onClick={() => void submitCaptainApplication()}>{captainRegBusy ? 'بيتبعت…' : 'تم ✅'}</button>
+        <button className="v83-btn-ghost" type="button" disabled={captainRegBusy} onClick={() => { setCaptainRegFormOpen(false); setVehiclePick({ vehicle: null }) }}>رجوع لاختيار المركبة</button>
+        {/* (v83-fix) خروج واضح — نفس سبب زرار الخروج في اختيار المركبة. */}
+        <button className="v83-btn-ghost" type="button" disabled={captainRegBusy} onClick={() => clearDriverVerification()}>تسجيل الخروج 🚪</button>
       </div>
-      <p className="muted">هتتسجل كابتن مشاوير — مشاوير ركاب وطلب خاص (عمولة 10%)، وبتفتح وتقفل براحتك. اختار مركبتك: توكتوك أو موتوسيكل. (مندوب توصيل المطاعم بيتعيّن من الإدارة — مش من التسجيل.)</p>
-      <div className="kh-veh">
-        <button type="button" className={vehiclePick.vehicle === 'tuk-tuk' ? 'active' : ''} onClick={() => setVehiclePick({ vehicle: 'tuk-tuk' })}>🛺 توكتوك</button>
-        <button type="button" className={vehiclePick.vehicle === 'motorcycle' ? 'active' : ''} onClick={() => setVehiclePick({ vehicle: 'motorcycle' })}>🏍️ موتوسيكل</button>
+    </div>
+  ) : null
+
+  // (v83) شاشة انتظار المراجعة — حسب تصميم جيمناي (الصورة 3):
+  // ساعة رملية، ونص إن الإدارة بتراجع الطلب وهتبعتله، وملخص الطلب.
+  const captainPendingView = myPendingCaptainApp ? (
+    <div className="v83-page">
+      <header className="v83-head">
+        <span className="v83-eyebrow">حالة الطلب</span>
+        <h1>طلبك قيد المراجعة</h1>
+      </header>
+      <div className="v83-pending-card">
+        <img className="v83-hourglass" src={captainHourglassImg} alt="قيد المراجعة" />
+        <h2>⏳ طلبك قيد المراجعة</h2>
+        <p>الإدارة بتراجع بياناتك وصورك، وهنبعتلك أول ما يتقرر — متقلقش، طلبك وصل.</p>
+        <div className="v83-summary">
+          <div className="v83-summary-row"><span>المركبة</span><b>{VEHICLE_LABELS[myPendingCaptainApp.vehicle]}</b></div>
+          <div className="v83-summary-row"><span>الصور المرسلة</span><b>تم إرسال 5 صور</b></div>
+          <div className="v83-summary-row"><span>رقم الطلب</span><b>#{myPendingCaptainApp.appNo}</b></div>
+        </div>
+        {/* (v83-fix) كان «العودة للرئيسية ✓» — بس فعلياً هو تسجيل
+            خروج كامل لشاشة اختيار الدور، فالاسم الجديد أوضح وبيطابق
+            باقي شاشات التسجيل (نفس المعالج، متغيرش). */}
+        <button className="v83-btn-gold" onClick={() => clearDriverVerification()}>تسجيل الخروج 🚪</button>
       </div>
-      <button className="btn" disabled={!vehiclePickReady(vehiclePick.vehicle)} onClick={() => confirmVehiclePick()}>تأكيد مركبتي ✅</button>
+    </div>
+  ) : null
+
+  // (v83) شاشة الرفض — سدّ فجوة (مش في الرسومات): الكابتن بيشوف سبب
+  // الرفض ويقدر يقدّم تاني والاستمارة بتتفتح معبأة من الطلب المرفوض.
+  const captainRejectedView = myRejectedCaptainApp ? (
+    <div className="v83-page">
+      <header className="v83-head">
+        <span className="v83-eyebrow">حالة الطلب</span>
+        <h1>طلبك اترفض</h1>
+      </header>
+      <div className="v83-pending-card">
+        <div className="v83-reject-card">
+          <b>سبب الرفض:</b>
+          <p>{myRejectedCaptainApp.rejectReason || 'من غير سبب محدد'}</p>
+        </div>
+        <p>عدّل اللي ناقص وقدّم تاني — طلبك الجديد هيتراجع من الأول.</p>
+        <button className="v83-btn-gold" onClick={() => void reopenCaptainApplication()}>قدّم تاني 🔄</button>
+        {/* (v83-fix) نفس الزرار كان «العودة للرئيسية» — بس فعلياً هو
+            تسجيل خروج كامل لشاشة اختيار الدور، فالاسم الجديد أوضح
+            وبيطابق باقي شاشات التسجيل. */}
+        <button className="v83-btn-ghost" type="button" onClick={() => clearDriverVerification()}>تسجيل الخروج 🚪</button>
+      </div>
     </div>
   ) : null
 
@@ -7022,7 +7573,7 @@ export default function App() {
           {state.driver.photoUrl && <img src={state.driver.photoUrl} alt="صورتي الشخصية" className="avatar avatar-lg" />}
           <PhotoPicker onFail={showNotice} onPick={setProfilePhotoFile} label="اختار صورتي" />
           <button className="btn" onClick={() => uploadProfilePhoto('driver')} disabled={!profilePhotoFile}>حفظ صورتي</button>
-          <button className="btn" onClick={() => { setDriverFormOpen(false); setVehiclePickable(false); if (driverCodeIsCurrent(state.driver)) void saveDoc('drivers', state.driver.code, { name: state.driver.name.trim(), plate: state.driver.plate, color: state.driver.color, model: state.driver.model, role: driverRoleOf(state.driver), workMode: roleToWorkMode(driverRoleOf(state.driver)), vehicleType: driverRoleOf(state.driver) === 'courier' ? 'motorcycle' : state.driver.vehicleType }) }} disabled={!state.driver.name.trim() || !state.driver.phone.trim()}>حفظ بياناتي</button>
+          <button className="btn" onClick={() => void saveDriverProfile()} disabled={!state.driver.name.trim() || !state.driver.phone.trim()}>حفظ بياناتي</button>
           </section>
         </>
       ) : (
@@ -9834,10 +10385,14 @@ export default function App() {
     [state.courierDues, nowTick],
   )
   // (v2) شارة "جديد" على زر الإدارة — بطاقات مستنية + مطاعم غير معتمدة + دعم محتاج تدخلك
+  /** (v83) عدد طلبات تسجيل الكباتن المعلقة — شارة على بلاطة القسم
+   *  وجزء من عدّاد الإدارة في الفوتر. */
+  const pendingCaptainApps = state.captainApplications.filter((a) => a.status === 'pending').length
   const pendingAdminCount =
     pendingIdCards.length +
     state.restaurants.filter((r) => !r.approved).length +
-    state.supportChats.filter((c) => c.needsAdmin).length
+    state.supportChats.filter((c) => c.needsAdmin).length +
+    pendingCaptainApps
 
   /** الأدمن يقلب مفتاح الإطلاق (v44) — يشتغل فوراً من غير تحديث للتطبيق:
    *  الركاب بيقروا العلم من السيرفر في كل مرة قبل إنشاء الطلب.
@@ -11478,6 +12033,86 @@ export default function App() {
     </>
   )
 
+  /** (v83) قسم طلبات تسجيل الكباتن الجدد — حسب تصميم جيمناي
+   *  (الصورتين 4 و5): قايمة المعلقة بترتيب الطابور (الأقدم الأول،
+   *  والمتخطي في الآخر)، دوسة على الصف بتفتح التفاصيل مع الخمس
+   *  صور و«معاينة» بتكبّر الصورة، وحقل سبب الرفض، وزرار موافقة/
+   *  رفض/تخطي. الطلبات المتقررة تحت للقراءة بس (أحدث 10). */
+  const captainApplicationsSection = (() => {
+    const pendingQueue = sortCaptainApplicationsQueue(state.captainApplications.filter((a) => a.status === 'pending'))
+    const decided = [...state.captainApplications]
+      .filter((a) => a.status !== 'pending')
+      .sort((a, b) => (b.decidedAt ?? b.createdAt) - (a.decidedAt ?? a.createdAt))
+      .slice(0, 10)
+    const selected = adminCaptainSel ? state.captainApplications.find((a) => a.id === adminCaptainSel) ?? null : null
+    if (selected && selected.status === 'pending') {
+      const idx = pendingQueue.findIndex((a) => a.id === selected.id)
+      return (
+        <>
+          <h3><span className="icon-chip sm">🛺</span>تفاصيل طلب الكابتن</h3>
+          <button className="v83-back" type="button" onClick={() => setAdminCaptainSel(null)}>← رجوع للقائمة</button>
+          <p className="v83-counter">طلب {idx + 1} من أصل {pendingQueue.length} طلبات معلقة</p>
+          <div className="v83-detail-card">
+            <div className="v83-summary-row"><span>رقم الطلب</span><b>#{selected.appNo}</b></div>
+            <div className="v83-summary-row"><span>الاسم</span><b>{selected.name}</b></div>
+            <div className="v83-summary-row"><span>التليفون</span><b><a className="phone-chip" href={`tel:${selected.phone}`}><IconPhone /> {selected.phone}</a></b></div>
+            <div className="v83-summary-row"><span>المركبة</span><b>{VEHICLE_LABELS[selected.vehicle]}</b></div>
+            <div className="v83-summary-row"><span>اتقدّم</span><b>{fmtTime(selected.createdAt)}</b></div>
+          </div>
+          <div className="v83-photo-grid">
+            {CAPTAIN_PHOTO_KEYS.map((key) => {
+              const url = adminCaptainPhotos[key]
+              return (
+                <div key={key} className="v83-photo-cell">
+                  {url ? <img src={url} alt={captainPhotoLabel(key, selected.vehicle)} /> : <span className="v83-photo-missing">جاري التحميل…</span>}
+                  <span>{captainPhotoLabel(key, selected.vehicle)}</span>
+                  {url && <button type="button" className="v83-preview-btn" onClick={() => setLightbox(url)}>معاينة 🔍</button>}
+                </div>
+              )
+            })}
+          </div>
+          <label className="v83-field-lbl" htmlFor="v83-reject-reason">سبب الرفض (إلزامي لو هترفض)</label>
+          <textarea id="v83-reject-reason" className="v83-field-input" rows={2} placeholder="اكتب سبب الرفض — الكابتن هيشوفه" value={adminCaptainRejectReason} onChange={(e) => setAdminCaptainRejectReason(e.target.value)} />
+          <div className="row">
+            <button className="btn" disabled={captainAppBusy === selected.id} onClick={() => void reviewCaptainApplication(selected, 'approve')}>موافقة ✅</button>
+            <button className="btn danger" disabled={captainAppBusy === selected.id} onClick={() => void reviewCaptainApplication(selected, 'reject')}>رفض ❌</button>
+          </div>
+          <button className="v83-btn-ghost" type="button" disabled={captainAppBusy === selected.id} onClick={() => void reviewCaptainApplication(selected, 'skip')}>تخطي للطلب التالي ⏭️</button>
+          <p className="v83-note">الطلب سيظل معلقًا وسيُعرض في نهاية القائمة لاحقًا.</p>
+        </>
+      )
+    }
+    return (
+      <>
+        <h3><span className="icon-chip sm">🛺</span>طلبات الكباتن الجدد ({pendingQueue.length} معلقة)</h3>
+        <p className="muted">كباتن جداد عايزين يسجلوا — راجع بياناتهم وصورهم قبل الموافقة. التخطي بيرجّع الطلب لآخر القايمة.</p>
+        {pendingQueue.length === 0 && <p>مفيش طلبات تسجيل معلقة.</p>}
+        {pendingQueue.map((a) => {
+          const selfie = captainAppSelfies[`${a.phone}_${a.createdAt}`]
+          return (
+            <div key={a.id} className="ride v83-app-row" onClick={() => openCaptainApplicationDetail(a.id)}>
+              {selfie ? <img className="v83-app-thumb" src={selfie} alt={a.name} /> : <span className="v83-app-thumb-missing">🛺</span>}
+              <div>
+                <b>{a.name}</b> — <a className="phone-chip" href={`tel:${a.phone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {a.phone}</a>
+                <br />المركبة: {VEHICLE_LABELS[a.vehicle]} — اتقدّم: {fmtTime(a.createdAt)} — <span className="v83-badge">قيد المراجعة</span>
+              </div>
+            </div>
+          )
+        })}
+        {decided.length > 0 && (
+          <>
+            <h4>طلبات اتقررت</h4>
+            {decided.map((a) => (
+              <div key={a.id} className="ride">
+                <b>{a.name}</b> ({a.phone}) — {VEHICLE_LABELS[a.vehicle]} — {a.status === 'approved' ? '✅ اتوافق عليه' : `❌ مرفوض${a.rejectReason ? ` — ${a.rejectReason}` : ''}`} — {fmtTime(a.decidedAt ?? a.createdAt)}
+              </div>
+            ))}
+          </>
+        )}
+      </>
+    )
+  })()
+
   const monitorContent = (() => {
     const hours: ShiftHours = { shift1Start: state.admin.shift1Start ?? 12, shift1End: state.admin.shift1End ?? 24, shift2Start: state.admin.shift2Start ?? 15, shift2End: state.admin.shift2End ?? 3 }
     const activeOrderFor = (d: DriverProfile): RestaurantOrder | null =>
@@ -11724,6 +12359,9 @@ export default function App() {
           </section>
           <section className="v79-mon-sec">
             {courierApplicationsSection}
+          </section>
+          <section className="v79-mon-sec">
+            {captainApplicationsSection}
           </section>
           <section className="v79-mon-sec">
             <div className="v79-mon-sec-head"><h3><Wallet size={16} /> التحصيل اليومي — {cairoDateStr(nowTick)}</h3></div>
@@ -12505,11 +13143,13 @@ export default function App() {
           { id: 'v79-more-promos', title: 'أكواد خصم', Icon: TicketPercent },
           { id: 'v79-more-staff', title: 'موظفي دعم', Icon: Headset },
           { id: 'v79-more-applications', title: 'طلبات انضمام كمندوب', Icon: UserPlus },
+          { id: 'v79-more-captain-apps', title: 'طلبات الكباتن الجدد', Icon: Car },
           { id: 'v79-more-waitlist', title: 'قايمة انتظار', Icon: ListOrdered },
         ].map((t) => (
           <button key={t.id} type="button" className="v79-adm-tile" onClick={() => document.getElementById(t.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
             <span className="v79-adm-tile-ic"><t.Icon size={17} /></span>
             <span className="v79-adm-tile-lbl">{t.title}</span>
+            {t.id === 'v79-more-captain-apps' && pendingCaptainApps > 0 && <span className="v83-tile-count">{pendingCaptainApps}</span>}
           </button>
         ))}
       </div>
@@ -12603,6 +13243,7 @@ export default function App() {
       ))}
       </section>
       <div id="v79-more-applications" className="v79-adm-more-sec">{courierApplicationsSection}</div>
+      <div id="v79-more-captain-apps" className="v79-adm-more-sec">{captainApplicationsSection}</div>
       <section id="v79-more-waitlist" className="v79-adm-more-sec">
       <h3 className="v79-adm-sec"><Bell size={15} />قايمة انتظار 🔔</h3>
       <p className="muted">أرقام سابها عملاء عشان نبلغهم (قايمة قديمة من قبل التوسع): {state.waitlist.length}</p>
@@ -13218,6 +13859,12 @@ export default function App() {
             </div>
           </div>
         </div>
+      ) : myPendingCaptainApp ? (
+        captainPendingView
+      ) : myRejectedCaptainApp ? (
+        captainRejectedView
+      ) : captainRegFormOpen ? (
+        captainRegFormView
       ) : vehiclePick ? (
         vehiclePickView
       ) : (

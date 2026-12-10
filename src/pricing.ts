@@ -1,5 +1,5 @@
 import { FARE_MAX, FARE_MIN, vehicleCanServe } from './types.ts'
-import type { CourierApplication, DriverRole, ServiceKind, VehicleType, WorkMode } from './types.ts'
+import type { CaptainApplication, CourierApplication, DriverRole, ServiceKind, VehicleType, WorkMode } from './types.ts'
 
 /** (v34) أجرة التوصيل من المسافة — مصدر واحد للحقيقة (single source of
  *  truth) لكل حسابات أجرة توصيل المطاعم: الكيلومتر الجزئي يتحسب كيلو
@@ -618,6 +618,52 @@ export function courierApplicationDecision(app: CourierApplication, approve: boo
   return {
     application,
     driverPatch: approve ? { role: 'courier', vehicleType: 'motorcycle', workMode: 'orders' } : null,
+  }
+}
+
+// ---------------------------------------------------------------------------
+//  تسجيل كابتن جديد بموافقة الأدمن (v83) — طلب واحد لكل رقم تليفون
+//  (المعرّف هو الرقم نفسه)، والموافقة بتنشئ ملف السواق ككابتن
+//  مشاوير بالمركبة المختارة، والرفض بيحفظ السبب عشان الكابتن يشوفه
+//  ويعيد التقديم، والتخطي بيرجّع الطلب لآخر الطابور من غير قرار.
+// ---------------------------------------------------------------------------
+
+/** (v83) طلب تسجيل كابتن جديد — الحالة pending لحد ما الأدمن أو
+ *  مسؤول المتابعة يوافق أو يرفض. */
+export function newCaptainApplication(phone: string, name: string, vehicle: VehicleType, appNo: number, now: number): CaptainApplication {
+  return {
+    id: phone,
+    phone,
+    name: name.trim() || 'كابتن',
+    vehicle,
+    appNo,
+    status: 'pending',
+    createdAt: now,
+    decidedAt: null,
+    decidedBy: null,
+    rejectReason: null,
+    skippedAt: null,
+  }
+}
+
+/** (v83) ترتيب طابور طلبات الكباتن المعلقة — الأقدم أولاً، واللي
+ *  اتخطى آخر مرة بيتأخر لآخر الطابور (skippedAt الأحدث = آخر واحد)؛
+ *  والمتخطيين بين نفسهم بالأقدم تخطياً أولاً. */
+export function sortCaptainApplicationsQueue(apps: CaptainApplication[]): CaptainApplication[] {
+  return [...apps].sort((a, b) => (a.skippedAt ?? 0) - (b.skippedAt ?? 0) || a.createdAt - b.createdAt)
+}
+
+/** (v83) قرار على طلب تسجيل كابتن — الموافقة بتعلّم الطلب approved
+ *  (وملف السواق نفسه بيتعمل في App من بيانات الطلب)؛ الرفض بيحفظ
+ *  سبب الرفض عشان الكابتن يشوفه ويعيد التقديم. */
+export function captainApplicationDecision(app: CaptainApplication, approve: boolean, decidedBy: string, now: number, rejectReason: string): CaptainApplication {
+  return {
+    ...app,
+    status: approve ? 'approved' : 'rejected',
+    decidedAt: now,
+    decidedBy,
+    rejectReason: approve ? null : rejectReason.trim() || 'من غير سبب محدد',
+    skippedAt: null,
   }
 }
 

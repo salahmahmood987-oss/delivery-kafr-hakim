@@ -1,5 +1,6 @@
 import type {
   AdminSettings,
+  CaptainApplication,
   CourierApplication,
   CourierDue,
   DriverProfile,
@@ -39,6 +40,8 @@ export interface AppState {
   offlineGaps: OfflineGap[]
   /** (v72) طلبات الانضمام كمندوب توصيل مطاعم — للأدمن وموظف المتابعة */
   courierApplications: CourierApplication[]
+  /** (v83) طلبات تسجيل الكباتن الجداد — للأدمن وموظف المتابعة */
+  captainApplications: CaptainApplication[]
   /** (v73) مستحقات المناديب اليومية لصلاح (عمولة + توصيل) — للأدمن
    *  (تحصيل) وموظف المتابعة (عرض بس) */
   courierDues: CourierDue[]
@@ -139,6 +142,7 @@ export function defaultState(): AppState {
     salaryPayments: [],
     offlineGaps: [],
     courierApplications: [],
+    captainApplications: [],
     courierDues: [],
     waitlist: [],
     launchWaitlist: [],
@@ -179,6 +183,7 @@ export function loadState(): AppState {
       salaryPayments: [],
       offlineGaps: [],
       courierApplications: [],
+      captainApplications: [],
       courierDues: [],
       waitlist: [],
       launchWaitlist: [],

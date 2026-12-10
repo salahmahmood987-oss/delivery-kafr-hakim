@@ -1,7 +1,7 @@
 // Node logic test for src/pricing.ts (v37) — run with:
 //   node --experimental-strip-types src/pricing.test.ts   (from the app dir)
 // or: node src/pricing.test.ts  (Node 24 strips types by default)
-import { absentShiftAlertMessage, breakElapsedMinutes, breakRemainingForShift, breakRemainingMinutes, breakShiftKeyFor, cairoDateStr, calcDeliveryFee, calcPromoDiscount, calcRestaurantDeliveryFee, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, commissionDeductedFor, courierApplicationDecision, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverPayKind, driverRoleOf, driverTitle, foodChargedFor, hasPendingApplication, hourInShift, isCourierDeductOrder, isDriverOnBreak, isDriverReachable, isDriverVanished, isStageLate, lateShiftAlertMessage, lateStatusForShift, monthKeyOf, monthLabelAr, newCourierApplication, payToRestaurantFor, pickupCodeFor, promoTotalAfterDiscount, registrationRoleForNewDriver, restaurantMonthTotals, restoreDriverServerFields, returnAmountFor, roleAllowsService, shiftRemainingMinutes, shiftStartDate, stageAllowedMinutes, vehiclePickReady } from './pricing.ts'
+import { absentShiftAlertMessage, breakElapsedMinutes, breakRemainingForShift, breakRemainingMinutes, breakShiftKeyFor, cairoDateStr, calcDeliveryFee, calcPromoDiscount, calcRestaurantDeliveryFee, captainApplicationDecision, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, commissionDeductedFor, courierApplicationDecision, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverPayKind, driverRoleOf, driverTitle, foodChargedFor, hasPendingApplication, hourInShift, isCourierDeductOrder, isDriverOnBreak, isDriverReachable, isDriverVanished, isStageLate, lateShiftAlertMessage, lateStatusForShift, monthKeyOf, monthLabelAr, newCaptainApplication, newCourierApplication, payToRestaurantFor, pickupCodeFor, promoTotalAfterDiscount, registrationRoleForNewDriver, restaurantMonthTotals, restoreDriverServerFields, returnAmountFor, roleAllowsService, shiftRemainingMinutes, shiftStartDate, sortCaptainApplicationsQueue, stageAllowedMinutes, vehiclePickReady } from './pricing.ts'
 
 let failures = 0
 function check(name: string, actual: unknown, expected: unknown) {
@@ -285,6 +285,25 @@ check('v72 join: approval forces motorcycle', courierApplicationDecision(joinApp
 check('v72 join: approval marks application approved', courierApplicationDecision(joinApp, true, '+201550364683', JOIN_NOW + 1000).application.status, 'approved')
 check('v72 join: rejection leaves role unchanged', courierApplicationDecision(joinApp, false, '+201550364683', JOIN_NOW + 1000).driverPatch, null)
 check('v72 join: rejection marks application rejected', courierApplicationDecision(joinApp, false, '+201550364683', JOIN_NOW + 1000).application.status, 'rejected')
+
+// (v83) طلب تسجيل كابتن جديد — طلب واحد لكل رقم، pending لحد القرار،
+// والموافقة بتعلّمه approved، والرفض بيحفظ السبب، والتخطي بيرجّعه
+// لآخر الطابور (الأقدم أولاً، والمتخطي بيتأخر حسب وقت التخطي).
+const CAP_NOW = 1796860000000
+const capApp = newCaptainApplication('+201550364699', 'كابتن-4699', 'motorcycle', 101, CAP_NOW)
+check('v83 captain: new application is pending', capApp.status, 'pending')
+check('v83 captain: id is the phone', capApp.id, '+201550364699')
+check('v83 captain: keeps name + vehicle + appNo', `${capApp.name}|${capApp.vehicle}|${capApp.appNo}`, 'كابتن-4699|motorcycle|101')
+check('v83 captain: approval marks approved', captainApplicationDecision(capApp, true, '+201550364683', CAP_NOW + 1000, '').status, 'approved')
+check('v83 captain: approval clears reject reason', captainApplicationDecision(capApp, true, '+201550364683', CAP_NOW + 1000, '').rejectReason, null)
+check('v83 captain: rejection stores reason', captainApplicationDecision(capApp, false, '+201550364683', CAP_NOW + 1000, 'الصورة مش واضحة').rejectReason, 'الصورة مش واضحة')
+check('v83 captain: rejection without reason gets default', captainApplicationDecision(capApp, false, '+201550364683', CAP_NOW + 1000, '   ').rejectReason, 'من غير سبب محدد')
+const capA = newCaptainApplication('+201550364691', 'أ', 'tuk-tuk', 101, CAP_NOW)
+const capB = newCaptainApplication('+201550364692', 'ب', 'motorcycle', 102, CAP_NOW + 1000)
+const capC = newCaptainApplication('+201550364693', 'ج', 'motorcycle', 103, CAP_NOW + 2000)
+check('v83 captain: queue is oldest first', sortCaptainApplicationsQueue([capC, capA, capB]).map((a) => a.appNo), [101, 102, 103])
+check('v83 captain: skipped goes to end of queue', sortCaptainApplicationsQueue([{ ...capA, skippedAt: CAP_NOW + 5000 }, capB, capC]).map((a) => a.appNo), [102, 103, 101])
+check('v83 captain: two skipped keep skip order', sortCaptainApplicationsQueue([{ ...capA, skippedAt: CAP_NOW + 9000 }, { ...capB, skippedAt: CAP_NOW + 5000 }, capC]).map((a) => a.appNo), [103, 102, 101])
 
 // (v70) نوع الأجر حسب الدور — المرتب للمناديب بس، كابتن المشاوير عمولة
 check('pay kind: courier -> salary', driverPayKind('courier'), 'salary')

@@ -194,6 +194,54 @@ export interface CourierApplication {
   decidedBy?: string | null
 }
 
+// ---------------------------------------------------------------------------
+//  تسجيل كابتن جديد بموافقة الأدمن (v83) — كابتن لسه مسجلش بيبعت
+//  بياناته و5 صور (سيلفي + بطاقة وش وظهر + صورة مع البطاقة + صورة
+//  المركبة)، والأدمن يوافق أو يرفض من لوحة الإدارة أو شاشة المتابعة.
+//  الموافقة بتنشئ ملف السواق ككابتن مشاوير بالمركبة المختارة؛ الرفض
+//  بيحفظ السبب والكابتن يقدر يعيد التقديم. التخطي بيرجّع الطلب لآخر
+//  الطابور (skippedAt) من غير ما ياخد قرار.
+// ---------------------------------------------------------------------------
+
+/** مفتاح صورة من صور طلب التسجيل الخمس — الصور نفسها مستندات منفصلة
+ *  في المجموعة الفرعية captainApplications/{phone}/photos/{key}
+ *  (Data URL مضغوطة) — 5 صور في مستند واحد كانت هتعدي حد الـ 1MB
+ *  بتاع Firestore. */
+export type CaptainApplicationPhotoKey = 'selfie' | 'idFront' | 'idBack' | 'idWithSelfie' | 'vehicle'
+
+export const CAPTAIN_PHOTO_KEYS: CaptainApplicationPhotoKey[] = ['selfie', 'idFront', 'idBack', 'idWithSelfie', 'vehicle']
+
+export const CAPTAIN_PHOTO_LABELS: Record<CaptainApplicationPhotoKey, string> = {
+  selfie: 'صورة شخصية / سيلفي',
+  idFront: 'البطاقة وش',
+  idBack: 'البطاقة ظهر',
+  idWithSelfie: 'صورة مع البطاقة',
+  vehicle: 'صورة المركبة',
+}
+
+/** طلب تسجيل كابتن جديد — مستند captainApplications/{phone}
+ *  (المعرّف هو رقم التليفون E.164: طلب واحد لكل رقم، وإعادة التقديم
+ *  بعد الرفض بتكتب فوق نفس المستند). */
+export interface CaptainApplication {
+  /** معرّف المستند — رقم التليفون E.164 */
+  id: string
+  phone: string
+  name: string
+  vehicle: VehicleType
+  /** رقم الطلب المتسلسل للعرض (101، 102…) — من عدّاد السيرفر */
+  appNo: number
+  status: 'pending' | 'approved' | 'rejected'
+  createdAt: number
+  decidedAt: number | null
+  decidedBy: string | null
+  /** سبب الرفض (لما status = 'rejected') */
+  rejectReason: string | null
+  /** آخر مرة اتخطى فيها الطلب (ms) — null لو متخطاش أبداً. التخطي
+   *  بيرجّع الطلب لآخر الطابور (الترتيب: الأقدم أولاً، والمتخطي
+   *  بيتأخر حسب وقت التخطي). */
+  skippedAt: number | null
+}
+
 export type RideStatus =
   | 'searching'
   | 'matched'

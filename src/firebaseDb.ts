@@ -47,7 +47,7 @@ import { isFirebaseConfigured } from './firebaseConfig'
 import { getFirebaseApp } from './firebaseApp'
 import { preparePhotoForFirestore } from './imageUpload'
 import { cleanAddressLabel, cleanFloorValue, calcPromoDiscount, cairoDateStr } from './pricing'
-import type { AdminSettings, CourierApplication, CourierDue, CourierDueLine, DriverProfile, LaunchWaitlistEntry, LocationTrail, MenuItem, MonitoringAlert, OfflineGap, OrderChat, OrderChatMessage, PassengerProfile, PaymentRequest, PromoCode, PromoRedemption, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, SalaryPayment, SavedAddress, ShiftId, ShiftReport, SupportChat, SupportMessage, SupportTicket, VehicleType, WaitlistEntry, WorkMode } from './types'
+import type { AdminSettings, CaptainApplication, CaptainApplicationPhotoKey, CourierApplication, CourierDue, CourierDueLine, DriverProfile, LaunchWaitlistEntry, LocationTrail, MenuItem, MonitoringAlert, OfflineGap, OrderChat, OrderChatMessage, PassengerProfile, PaymentRequest, PromoCode, PromoRedemption, Restaurant, RestaurantCategory, RestaurantOrder, RestaurantOrderStatus, Ride, RideCall, SalaryPayment, SavedAddress, ShiftId, ShiftReport, SupportChat, SupportMessage, SupportTicket, VehicleType, WaitlistEntry, WorkMode } from './types'
 import { COMMISSION_RATE, RESTAURANT_COMMISSION_RATE } from './types'
 
 export const firebaseEnabled = isFirebaseConfigured
@@ -1328,6 +1328,118 @@ export function subscribeCourierApplications(cb: (apps: CourierApplication[]) =>
   } catch (e) {
     reportError('مزامنة طلبات الانضمام', e)
     return () => {}
+  }
+}
+
+// ---------------------------------------------------------------------------
+//  تسجيل كابتن جديد بموافقة الأدمن (v83) — مستند
+//  captainApplications/{phone} (المعرّف هو رقم التليفون E.164: طلب
+//  واحد لكل رقم)، والصور الخمس مستندات منفصلة في المجموعة الفرعية
+//  captainApplications/{phone}/photos/{key} (Data URL مضغوطة) —
+//  5 صور في مستند واحد كانت هتعدي حد الـ 1MB بتاع Firestore.
+// ---------------------------------------------------------------------------
+
+export function normalizeCaptainApplication(id: string, data: Record<string, unknown>): CaptainApplication {
+  const d = data as unknown as Partial<CaptainApplication>
+  return {
+    id: d.id ?? id,
+    phone: d.phone ?? id,
+    name: d.name ?? 'كابتن',
+    vehicle: d.vehicle === 'motorcycle' ? 'motorcycle' : 'tuk-tuk',
+    appNo: typeof d.appNo === 'number' ? d.appNo : 0,
+    status: d.status === 'approved' ? 'approved' : d.status === 'rejected' ? 'rejected' : 'pending',
+    createdAt: typeof d.createdAt === 'number' ? d.createdAt : 0,
+    decidedAt: typeof d.decidedAt === 'number' ? d.decidedAt : null,
+    decidedBy: typeof d.decidedBy === 'string' ? d.decidedBy : null,
+    rejectReason: typeof d.rejectReason === 'string' ? d.rejectReason : null,
+    skippedAt: typeof d.skippedAt === 'number' ? d.skippedAt : null,
+  }
+}
+
+/** (v83) يحفظ طلب تسجيل كابتن — الكابتن بيبعته من الاستمارة،
+ *  والأدمن/المشرف بيقرر عليه من لوحة الإدارة أو المتابعة. */
+export async function saveCaptainApplication(app: CaptainApplication): Promise<void> {
+  await saveDoc('captainApplications', app.id, { ...app })
+}
+
+/** (v83) اشتراك حي في طلبات تسجيل الكباتن — للأدمن وموظف المتابعة. */
+export function subscribeCaptainApplications(cb: (apps: CaptainApplication[]) => void): () => void {
+  try {
+    const db = getDb()
+    if (!db) return () => {}
+    const unsub = onSnapshot(
+      query(collection(db, 'captainApplications'), limit(100)),
+      (snap) => cb(snap.docs.map((d) => normalizeCaptainApplication(d.id, d.data() as Record<string, unknown>))),
+      (err) => reportError('مزامنة طلبات تسجيل الكباتن', err),
+    )
+    return () => unsub()
+  } catch (e) {
+    reportError('مزامنة طلبات تسجيل الكباتن', e)
+    return () => {}
+  }
+}
+
+/** (v83) اشتراك حي في طلب تسجيل رقم واحد — الكابتن المتقدم بيشوف
+ *  حالة طلبه (معلق/متوافق/مرفوض) لحظياً من غير ما يعيد الدخول. */
+export function subscribeCaptainApplication(phone: string, cb: (app: CaptainApplication | null) => void): () => void {
+  try {
+    const db = getDb()
+    if (!db) return () => {}
+    const unsub = onSnapshot(
+      doc(db, 'captainApplications', phone),
+      (snap) => cb(snap.exists() ? normalizeCaptainApplication(snap.id, snap.data() as Record<string, unknown>) : null),
+      (err) => reportError('مزامنة طلب التسجيل', err),
+    )
+    return () => unsub()
+  } catch (e) {
+    reportError('مزامنة طلب التسجيل', e)
+    return () => {}
+  }
+}
+
+/** (v83) يحفظ صورة واحدة من صور طلب التسجيل — مستند منفصل في
+ *  المجموعة الفرعية (عشان حد الـ 1MB للمستند الواحد). */
+export async function saveCaptainApplicationPhoto(phone: string, key: CaptainApplicationPhotoKey, dataUrl: string): Promise<void> {
+  await saveDoc(`captainApplications/${phone}/photos`, key, { dataUrl })
+}
+
+/** (v83) يقرأ صورة واحدة من صور طلب التسجيل — null لو لسه مرفعتش. */
+export async function loadCaptainApplicationPhoto(phone: string, key: CaptainApplicationPhotoKey): Promise<string | null> {
+  const docData = await loadDoc(`captainApplications/${phone}/photos`, key)
+  const url = docData?.dataUrl
+  return typeof url === 'string' && url ? url : null
+}
+
+/** (v83) يقرأ صور طلب التسجيل الخمس — اللي اترفع بس بيتملي. */
+export async function loadCaptainApplicationPhotos(phone: string): Promise<Partial<Record<CaptainApplicationPhotoKey, string>>> {
+  const keys: CaptainApplicationPhotoKey[] = ['selfie', 'idFront', 'idBack', 'idWithSelfie', 'vehicle']
+  const out: Partial<Record<CaptainApplicationPhotoKey, string>> = {}
+  await Promise.all(
+    keys.map(async (key) => {
+      const url = await loadCaptainApplicationPhoto(phone, key)
+      if (url) out[key] = url
+    }),
+  )
+  return out
+}
+
+/** (v83) رقم طلب تسجيل متسلسل — عدّاد مستقل (settings/counters.captainAppSeq):
+ *  أول طلب #101، وبعدين #102... بمعاملة ذرّية عشان طلبين ميتكررش رقمهم. */
+export async function nextCaptainApplicationNumber(): Promise<number> {
+  try {
+    const db = getDb()
+    if (!db) return 100 + Math.floor(Math.random() * 900)
+    const n = await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'settings', 'counters')
+      const snap = await tx.get(ref)
+      const cur = Number(snap.data()?.captainAppSeq ?? 0)
+      tx.set(ref, { captainAppSeq: increment(1) }, { merge: true })
+      return cur + 1
+    })
+    return 100 + n
+  } catch (e) {
+    reportError('رقم طلب التسجيل', e)
+    return 100 + Math.floor(Math.random() * 900)
   }
 }
 
