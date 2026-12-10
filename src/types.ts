@@ -175,6 +175,10 @@ export interface DriverProfile {
   idCardStatus: 'none' | 'pending' | 'approved' | 'rejected'
   currentLat: number | null
   currentLng: number | null
+  /** (v86) قاعدة اليوم — موقع فتح الشفت أول مرة في اليوم (بتوقيت
+   *  القاهرة)، بتتسجل أوتوماتيك لما المندوب يبقى متاح بنفسه، ومبتتغيرش
+   *  بفتحات نفس اليوم. null لو لسه متسجلتش النهاردة. */
+  homeBase?: { lat: number; lng: number; date: string } | null
 }
 
 /** (v72) طلب انضمام كمندوب توصيل مطاعم — كابتن المشاوير بيبعته من

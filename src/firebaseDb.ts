@@ -364,6 +364,16 @@ export function subscribePayments(cb: (payments: PaymentRequest[]) => void, cons
 }
 
 /** يحوّل مستند سواق من Firestore لملف سواق كامل (تاريخ التسجيل 0 لو مش موجود). */
+/** (v86) قاعدة اليوم — كائن سليم {lat, lng, date} يعدّي، وأي حاجة تانية = null. */
+function normalizeHomeBase(v: unknown): { lat: number; lng: number; date: string } | null {
+  if (v == null || typeof v !== 'object') return null
+  const h = v as { lat?: unknown; lng?: unknown; date?: unknown }
+  if (typeof h.lat !== 'number' || !Number.isFinite(h.lat)) return null
+  if (typeof h.lng !== 'number' || !Number.isFinite(h.lng)) return null
+  if (typeof h.date !== 'string' || h.date === '') return null
+  return { lat: h.lat, lng: h.lng, date: h.date }
+}
+
 function normalizeDriver(id: string, data: Record<string, unknown>): DriverProfile {
   const d = data as unknown as Partial<DriverProfile>
   return {
@@ -402,6 +412,8 @@ function normalizeDriver(id: string, data: Record<string, unknown>): DriverProfi
     idCardStatus: d.idCardStatus ?? 'none',
     currentLat: d.currentLat ?? null,
     currentLng: d.currentLng ?? null,
+    // (v86) قاعدة اليوم — مستندات قديمة أو قيم بايظة = مفيش قاعدة.
+    homeBase: normalizeHomeBase(d.homeBase),
     // (v39) أجهزة + آخر IP — للتحقق من تكرار عروض أول طلب.
     deviceIds: Array.isArray(d.deviceIds) ? (d.deviceIds as string[]) : [],
     lastRegisterIp: d.lastRegisterIp ?? null,

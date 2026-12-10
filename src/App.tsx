@@ -53,7 +53,7 @@ const menuItemPhotoSrc = (m: MenuItem): string | null => m.photoUrl ?? V76_ITEM_
 const menuItemDesc = (m: MenuItem): string => m.description || V76_ITEM_DESC_FALLBACK[m.name] || ''
 import { APP_VERSION, VERSION_URL } from './version'
 import { DRIVER_ROLE_LABELS, SHIFT_LABELS } from './types'
-import { absentShiftAlertMessage, BREAK_BUDGET_MINUTES, breakElapsedMinutes, breakRemainingForShift, breakRemainingMinutes, breakShiftKeyFor, breakUsedInShift, cairoDateStr, calcPromoDiscount, calcRestaurantDeliveryFee, captainApplicationDecision, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, commissionDeductedFor, courierApplicationDecision, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverPayKind, driverRoleOf, driverTitle, hasPendingApplication, isCourierDeductOrder, isDriverOnBreak, isDriverReachable, isDriverVanished, isStageLate, lateShiftAlertMessage, lateStatusForShift, monthKeyOf, monthLabelAr, newCaptainApplication, newCourierApplication, payToRestaurantFor, promoTotalAfterDiscount, registrationRoleForNewDriver, restaurantMonthTotals, restoreDriverServerFields, returnAmountFor, roleAllowsService, roleToWorkMode, shiftActiveAt, shiftRemainingMinutes, shiftStartDate, sortCaptainApplicationsQueue, vehiclePickReady, type ShiftHours } from './pricing'
+import { absentShiftAlertMessage, BREAK_BUDGET_MINUTES, breakElapsedMinutes, breakRemainingForShift, breakRemainingMinutes, breakShiftKeyFor, breakUsedInShift, cairoDateStr, calcPromoDiscount, calcRestaurantDeliveryFee, captainApplicationDecision, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, commissionDeductedFor, courierApplicationDecision, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverPayKind, driverRoleOf, driverTitle, hasPendingApplication, isCourierDeductOrder, isDriverOnBreak, isDriverReachable, isDriverVanished, isStageLate, lateShiftAlertMessage, lateStatusForShift, monthKeyOf, monthLabelAr, newCaptainApplication, newCourierApplication, payToRestaurantFor, promoTotalAfterDiscount, registrationRoleForNewDriver, restaurantMonthTotals, restoreDriverServerFields, returnAmountFor, RETURN_TRIP_HOLDBACK_MS, RETURN_TRIP_MIN_GAIN_KM, RETURN_TRIP_NEAR_RESTAURANT_KM, returnTripGainKm, roleAllowsService, roleToWorkMode, shiftActiveAt, shiftRemainingMinutes, shiftStartDate, sortCaptainApplicationsQueue, vehiclePickReady, type ShiftHours } from './pricing'
 import { accrueCourierDueTx, approvePaymentTx, applyCommissionTx, applyRatingTx, applySettlementTx, claimRestaurantOrderTx, collectCourierDueTx, createRestaurantOrder, createRestaurantOrderWithPromoTx, createSupportTicket, deleteDocById, firebaseEnabled, loadAdminSettings, loadCaptainApplicationPhoto, loadCaptainApplicationPhotos, loadDoc, loadDocChecked, loadLaunch, loadLaunchChecked, loadSupportPhones, markOrderChatRead, nextCaptainApplicationNumber, nextOrderNumber, nextRestaurantOrderNumber, normalizeCaptainApplication, normalizeSavedAddress, orderChatThreadId, promoRejectMessage, saveAdminSettings, saveCaptainApplication, saveCaptainApplicationPhoto, saveCourierApplication, saveLocationTrail, saveMenuItem, saveMonitoringAlert, saveMonitoringPhones, saveOfflineGap, savePromoCode, saveRestaurant, saveSalaryPayment, saveShiftReport, saveSupportPhones, sendOrderChatMessage, sendSupportMessage, setFirestoreErrorHandler, settleDriverOwedTx, subscribeCall, subscribeCaptainApplication, subscribeCaptainApplications, subscribeCourierApplications, subscribeCourierDues, subscribeDrivers, subscribeLaunchWaitlist, subscribeMenuItems, subscribeMonitoringAlerts, subscribeMonitoringPhones, subscribeMySupportChats, subscribeMySupportTickets, subscribeOfflineGaps, subscribeOrderChat, subscribePassengers, subscribePayments, subscribePromoCodes, subscribeRestaurantOrders, subscribeRestaurants, subscribeRides, subscribeSalaryPayments, subscribeShiftReports, subscribeSupportChat, subscribeSupportChats, subscribeSupportPhones, subscribeSupportTickets, subscribeWaitlist, supportThreadIdFor, transferBreakdownOrderTx, transferRestaurantOrderTx, updateCallDoc, updateRestaurantOrder, updateSupportTicket, uploadImageAsDataUrl, saveDoc, validatePromoCode } from './firebaseDb'
 import { VoiceCall } from './voiceCall'
 import type { VoiceCallEvent } from './voiceCall'
@@ -4419,6 +4419,21 @@ export default function App() {
     try {
       const pos = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 })
       const onlineSince = Date.now()
+      // (v86) قاعدة اليوم — أول فتحة (للمندوب) في اليوم بتسجل موقعه
+      // الحالي كقاعدة اليوم؛ فتحات نفس اليوم مش بتغيرها (محلي أو
+      // سيرفر). من غير GPS مفيش فتحة أصلاً (الـ await ده بيرمي)،
+      // فمفيش قاعدة من غير موقع. الفتح الإجباري من الأدمن مبيسجّلش.
+      const today = cairoDateStr(onlineSince)
+      const existingBase =
+        state.driver.homeBase?.date === today
+          ? state.driver.homeBase
+          : myDriverServerDoc?.homeBase?.date === today
+            ? myDriverServerDoc.homeBase
+            : null
+      const homeBasePatch =
+        myRole === 'courier'
+          ? { homeBase: existingBase ?? { lat: pos.coords.latitude, lng: pos.coords.longitude, date: today } }
+          : {}
       update({
         driver: {
           ...state.driver,
@@ -4428,6 +4443,7 @@ export default function App() {
           sharingLocation: true,
           currentLat: pos.coords.latitude,
           currentLng: pos.coords.longitude,
+          ...homeBasePatch,
         },
       })
       if (driverCodeIsCurrent(state.driver)) {
@@ -4437,6 +4453,7 @@ export default function App() {
           workMode: mode,
           currentLat: pos.coords.latitude,
           currentLng: pos.coords.longitude,
+          ...homeBasePatch,
         })
       }
       // (v50) بقى متاح ببوابة GPS — أي استعادة بعد كده تعيد التحقق من الأول.
@@ -4545,6 +4562,36 @@ export default function App() {
   // (أو الاتنين)، من غير ما يختار: بيتحرك للمطعم والأكل بيتجهز، ويستلمه
   // سخن لما يجهز. الأولوية: الجاهز أولاً، وبعدين الأقدم؛ وجوّه نفس
   // الأولوية الأقرب لموقع المطعم، واللي من غير موقع بيتاخد بالأقدم.
+  // (v86) قبل ده كله: الأوردر الراجع ليّا (وجهته بتقرّبني من قاعدة يومي
+  // 5 كم على الأقل) بيتقدّم على الكل؛ والأوردر الراجع لمندوب تاني قريب
+  // من المطعم بيستنى 90 ثانية من إنشائه قبل ما يبقى قابل للحجز من عندي
+  // (بيتفحص كل 30 ثانية مع nowTick).
+  // (v86) مهلة الرجوع — الأوردر ده راجع لمندوب تاني (مش أنا)؟ مندوب
+  // توصيل تاني متاح (أونلاين، مش في بريك، واصل، معاه قاعدة النهاردة،
+  // قريب من المطعم، معهوش أوردر/مشوار نشط) ووجهة الأوردر بتقرّبه من
+  // قاعدة يومه 5 كم على الأقل. لو أيوه، الأوردر بيستنى 90 ثانية من
+  // إنشائه قبل ما يبقى قابل للحجز من عندي (عشان هو ياخده الأول).
+  // صامت — من غير أي علامة على الأوردر.
+  function isReturnOrderHeldBack(o: RestaurantOrder, rest: { lat: number | null; lng: number | null } | undefined): boolean {
+    const destPos = o.addressLat != null && o.addressLng != null ? { lat: o.addressLat, lng: o.addressLng } : null
+    const restPos = rest && rest.lat != null && rest.lng != null ? { lat: rest.lat, lng: rest.lng } : null
+    if (!destPos || !restPos) return false
+    if (Date.now() - o.createdAt >= RETURN_TRIP_HOLDBACK_MS) return false
+    const today = cairoDateStr(Date.now())
+    return state.drivers.some((d) => {
+      if (d.code === myDriverCode) return false
+      if (driverRoleOf(d) !== 'courier') return false
+      if (!isDriverReachable(d, Date.now())) return false
+      if (isDriverOnBreak(d)) return false
+      if (!d.homeBase || d.homeBase.date !== today) return false
+      if (d.currentLat == null || d.currentLng == null) return false
+      const otherPos = { lat: d.currentLat, lng: d.currentLng }
+      if (distanceKm(otherPos, restPos) > RETURN_TRIP_NEAR_RESTAURANT_KM) return false
+      if (state.restaurantOrders.some((x) => x.driverCode === d.code && [...CLAIMABLE_RESTAURANT_STATUSES, 'picked_up'].includes(x.status))) return false
+      if (state.rides.some((r) => r.driverCode === d.code && ['matched', 'driver_arrived', 'on_trip'].includes(r.status))) return false
+      return returnTripGainKm(otherPos, d.homeBase, destPos) >= RETURN_TRIP_MIN_GAIN_KM
+    })
+  }
   useEffect(() => {
     if (appRole !== 'driver') return
     if (!state.driver.online) return
@@ -4569,12 +4616,31 @@ export default function App() {
     }
     const candidates = state.restaurantOrders.filter((o) => CLAIMABLE_RESTAURANT_STATUSES.includes(o.status) && !o.driverCode && !attemptedAutoClaimRef.current.has(o.id))
     if (candidates.length === 0) return
-    const withDist = candidates.map((o) => {
+    // (v86) مهلة الرجوع — الأوردر الراجع لمندوب تاني قريب من المطعم
+    // بيستنى 90 ثانية من إنشائه قبل ما يبقى قابل للحجز من عندي.
+    // (المحجوب مش بيتسجل محاولة — بيتعاد فحصه كل 30 ثانية مع nowTick.)
+    const claimable = candidates.filter((o) => {
+      const rest = state.restaurants.find((r) => r.id === o.restaurantId)
+      return !isReturnOrderHeldBack(o, rest)
+    })
+    if (claimable.length === 0) return
+    const today = cairoDateStr(Date.now())
+    const myHomeBase =
+      state.driver.homeBase?.date === today
+        ? state.driver.homeBase
+        : myDriverServerDoc?.homeBase?.date === today
+          ? myDriverServerDoc.homeBase
+          : null
+    const withDist = claimable.map((o) => {
       const rest = state.restaurants.find((r) => r.id === o.restaurantId)
       const dist = driverPos && rest && rest.lat != null && rest.lng != null ? distanceKm(driverPos, { lat: rest.lat, lng: rest.lng }) : Infinity
-      return { o, dist, ready: o.status === 'ready' ? 0 : 1 }
+      // (v86) أوردر راجع ليّا؟ — وجهته بتقرّبني من قاعدة يومي 5 كم
+      // على الأقل. الراجع ليّا بيتقدّم على الجاهز والأقرب والأقدم.
+      const destPos = o.addressLat != null && o.addressLng != null ? { lat: o.addressLat, lng: o.addressLng } : null
+      const myGain = driverPos && destPos && myHomeBase ? returnTripGainKm(driverPos, myHomeBase, destPos) : 0
+      return { o, dist, ready: o.status === 'ready' ? 0 : 1, isReturn: myGain >= RETURN_TRIP_MIN_GAIN_KM ? 0 : 1 }
     })
-    withDist.sort((a, b) => a.ready - b.ready || a.dist - b.dist || a.o.createdAt - b.o.createdAt)
+    withDist.sort((a, b) => a.isReturn - b.isReturn || a.ready - b.ready || a.dist - b.dist || a.o.createdAt - b.o.createdAt)
     const target = withDist[0].o
     attemptedAutoClaimRef.current.add(target.id)
     autoClaimBusyRef.current = true
@@ -4593,7 +4659,7 @@ export default function App() {
       }
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appRole, state.driver.online, state.driver.code, state.driver.breakStartedAt, myCurrentRide, myActiveRestaurantOrder, myPendingReturnOrder, state.restaurantOrders, state.restaurants, driverPos])
+  }, [appRole, state.driver.online, state.driver.code, state.driver.breakStartedAt, myCurrentRide, myActiveRestaurantOrder, myPendingReturnOrder, state.restaurantOrders, state.restaurants, state.drivers, driverPos, nowTick])
 
   // (v68) نهاية الشفت — الشفت خلص والكابتن لسه متاح من غير طلب نشط:
   // بينزل أوفلاين لوحده مع تنبيه. ولو معاه طلب نشط بيكمله الأول،

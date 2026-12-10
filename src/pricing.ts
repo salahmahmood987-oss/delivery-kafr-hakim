@@ -345,6 +345,47 @@ export function calcRestaurantDeliveryFee(
 }
 
 // ---------------------------------------------------------------------------
+//  أوردرات الرجوع الذكية (v86) — «رجّع اللي كده كده هيرجع»: المندوب
+//  البعيد عن قاعدة يومه بياخد الأولوية للأوردرات اللي بتقرّبه من بيته.
+//  القاعدة بتتسجل أوتوماتيك من مكان فتح الشفت أول مرة في اليوم (من غير
+//  أي تحديد يدوي). صامت تماماً — مفيش أي علامة أو نص عن الرجوع في الواجهة.
+// ---------------------------------------------------------------------------
+
+/** مسافة هافرساين بالكيلومتر (من غير تقريب) — نسخة pricing من distanceKm
+ *  اللي في App.tsx (اللي بتقرّب لعُشر كيلو). */
+function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const R = 6371
+  const dLat = ((b.lat - a.lat) * Math.PI) / 180
+  const dLng = ((b.lng - a.lng) * Math.PI) / 180
+  const la1 = (a.lat * Math.PI) / 180
+  const la2 = (b.lat * Math.PI) / 180
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(la1) * Math.cos(la2) * Math.sin(dLng / 2) ** 2
+  return 2 * R * Math.asin(Math.sqrt(h))
+}
+
+/** (v86) حد الرجوع — الأوردر يعتبر راجع لو بيقرّب المندوب من قاعدة
+ *  يومه 5 كم على الأقل (1-2 كم ضوضاء). */
+export const RETURN_TRIP_MIN_GAIN_KM = 5
+/** (v86) مهلة الانتظار — لو الأوردر راجع لمندوب تاني قريب من المطعم،
+ *  استنى 90 ثانية من إنشاء الأوردر قبل ما تحاول تحجزه (عشان ياخده هو الأول). */
+export const RETURN_TRIP_HOLDBACK_MS = 90 * 1000
+/** (v86) أقصى مسافة بين المندوب التاني والمطعم عشان يتحسب منافس على
+ *  الأوردر الراجع (لازم يكون قريب من الاستلام). */
+export const RETURN_TRIP_NEAR_RESTAURANT_KM = 10
+
+/** (v86) كام كيلو هيقرّب الأوردر ده المندوب من قاعدة يومه بعد التوصيل —
+ *  مسافته الحالية من القاعدة ناقص مسافة الوجهة من القاعدة. موجب = بيقرّب
+ *  (رجوع كامل أو خطوة لقدام)، سالب = بيبعّد. من غير قاعدة = 0. */
+export function returnTripGainKm(
+  currentPos: { lat: number; lng: number },
+  homeBase: { lat: number; lng: number } | null | undefined,
+  destPos: { lat: number; lng: number },
+): number {
+  if (!homeBase) return 0
+  return haversineKm(currentPos, homeBase) - haversineKm(destPos, homeBase)
+}
+
+// ---------------------------------------------------------------------------
 //  الشفتات (v68) — شفتين 12 ساعة: الأول 12 ظهراً–12 بالليل، والتاني
 //  3 عصراً–3 فجراً (بيعدّي نص الليل). الساعات 0–24، والنهاية 24 يعني
 //  نص الليل.

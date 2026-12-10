@@ -1,7 +1,7 @@
 // Node logic test for src/pricing.ts (v37) — run with:
 //   node --experimental-strip-types src/pricing.test.ts   (from the app dir)
 // or: node src/pricing.test.ts  (Node 24 strips types by default)
-import { absentShiftAlertMessage, breakElapsedMinutes, breakRemainingForShift, breakRemainingMinutes, breakShiftKeyFor, cairoDateStr, calcDeliveryFee, calcPromoDiscount, calcRestaurantDeliveryFee, captainApplicationDecision, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, commissionDeductedFor, courierApplicationDecision, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverPayKind, driverRoleOf, driverTitle, foodChargedFor, hasPendingApplication, hourInShift, isCourierDeductOrder, isDriverOnBreak, isDriverReachable, isDriverVanished, isStageLate, lateShiftAlertMessage, lateStatusForShift, monthKeyOf, monthLabelAr, newCaptainApplication, newCourierApplication, payToRestaurantFor, pickupCodeFor, promoTotalAfterDiscount, registrationRoleForNewDriver, restaurantMonthTotals, restoreDriverServerFields, returnAmountFor, roleAllowsService, shiftRemainingMinutes, shiftStartDate, sortCaptainApplicationsQueue, stageAllowedMinutes, vehiclePickReady } from './pricing.ts'
+import { absentShiftAlertMessage, breakElapsedMinutes, breakRemainingForShift, breakRemainingMinutes, breakShiftKeyFor, cairoDateStr, calcDeliveryFee, calcPromoDiscount, calcRestaurantDeliveryFee, captainApplicationDecision, cleanAddressLabel, cleanFloorValue, cleanSupportMessageText, commissionDeductedFor, courierApplicationDecision, dedupeSuggestions, deliveredOrdersCommission, displayDriverCode, displayDriverName, displayNoFor, driverPayKind, driverRoleOf, driverTitle, foodChargedFor, hasPendingApplication, hourInShift, isCourierDeductOrder, isDriverOnBreak, isDriverReachable, isDriverVanished, isStageLate, lateShiftAlertMessage, lateStatusForShift, monthKeyOf, monthLabelAr, newCaptainApplication, newCourierApplication, payToRestaurantFor, pickupCodeFor, promoTotalAfterDiscount, registrationRoleForNewDriver, restaurantMonthTotals, restoreDriverServerFields, returnAmountFor, returnTripGainKm, roleAllowsService, shiftRemainingMinutes, shiftStartDate, sortCaptainApplicationsQueue, stageAllowedMinutes, vehiclePickReady } from './pricing.ts'
 
 let failures = 0
 function check(name: string, actual: unknown, expected: unknown) {
@@ -9,6 +9,16 @@ function check(name: string, actual: unknown, expected: unknown) {
   if (!ok) {
     failures++
     console.error(`FAIL ${name}: got ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`)
+  } else {
+    console.log(`ok   ${name}`)
+  }
+}
+
+function checkClose(name: string, actual: number, expected: number, tol: number) {
+  const ok = Math.abs(actual - expected) <= tol
+  if (!ok) {
+    failures++
+    console.error(`FAIL ${name}: got ${actual}, expected ${expected} ± ${tol}`)
   } else {
     console.log(`ok   ${name}`)
   }
@@ -40,6 +50,14 @@ check('3.2km -> km 4, fee 20', calcRestaurantDeliveryFee(3.2), { fee: 20, blocke
 check('0km -> fee 20', calcRestaurantDeliveryFee(0), { fee: 20, blocked: false, km: 0 })
 check('custom tiers honored', calcRestaurantDeliveryFee(6, { tier1Km: 5, tier1Fee: 20, tier2Km: 7, tier2Fee: 25, maxKm: 10, tier3Fee: 30 }), { fee: 25, blocked: false, km: 6 })
 check('custom tiers + per-km honored', calcRestaurantDeliveryFee(12, { tier1Km: 5, tier1Fee: 20, tier2Km: 7, tier2Fee: 25, maxKm: 10, tier3Fee: 30, extraPerKm: 5, hardMaxKm: 20 }), { fee: 40, blocked: false, km: 12 })
+
+// (v86) أوردرات الرجوع الذكية — الكسب = مسافة الحالي من القاعدة ناقص مسافة الوجهة من القاعدة (0.009° خط عرض ≈ 1 كم)
+const HOME = { lat: 30.0, lng: 31.0 }
+checkClose('return: Sadfa — 12km away, dest at home -> gain ~12', returnTripGainKm({ lat: 30.108, lng: 31.0 }, HOME, HOME), 12, 0.5)
+checkClose('return: Tahta hop — 30km away, dest 20km from home -> gain ~10', returnTripGainKm({ lat: 30.27, lng: 31.0 }, HOME, { lat: 30.18, lng: 31.0 }), 10, 0.5)
+checkClose('return: away from home — at home, dest 10km out -> gain ~-10', returnTripGainKm(HOME, HOME, { lat: 30.09, lng: 31.0 }), -10, 0.5)
+check('return: no homeBase -> 0', returnTripGainKm({ lat: 30.108, lng: 31.0 }, null, HOME), 0)
+check('return: dest == current pos -> 0', returnTripGainKm({ lat: 30.108, lng: 31.0 }, HOME, { lat: 30.108, lng: 31.0 }), 0)
 
 // (v68) الشفتات — الأول 12–24، والتاني 15–3 (بيعدّي نص الليل)
 check('shift1 12:00 in', hourInShift(12, 12, 24), true)
