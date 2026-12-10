@@ -1,6 +1,6 @@
 {
-  "version": 89,
+  "version": 90,
   "apkUrl": "https://raw.githubusercontent.com/salahmahmood987-oss/delivery-kafr-hakim/main/delivery-kafr-hakim-latest.apk",
-  "sha256": "8706f3242f2901b5528f408da602bcae7d849903b98ada0609716f51ce402f41",
-  "notes": "الملاحة جوّه التطبيق اتصلحت: بتستنى الشبكة أطول، ولو الخط مجاش بتقولك وتديلك زرار حاول تاني 🧭"
+  "sha256": "b6c346d30c33ab63f788794f0c2dd97fe8aec1a6a77ed7defd455e823d76a2a1",
+  "notes": "المندوب مبقاش بيختار الأوردرات — الأوردر بيتسند له أوتوماتيك ✅"
 }
