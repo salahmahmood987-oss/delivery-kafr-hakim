@@ -703,13 +703,20 @@ button.kh-addr-card { font-family: inherit; color: inherit; text-align: start; w
 .kh-order-card-compact { padding: 8px 10px; margin: 6px 0; border-radius: 14px; }
 .kh-order-card-compact .kh-order-card-num { font-size: 17px; }
 .kh-order-card-compact .kh-order-card-rest { font-size: 13px; }
-/* الخط الزمني الصغير: بيتجهز ← الكابتن في الطريق ← تم التوصيل / ملغي */
-.kh-order-timeline { display: flex; align-items: center; gap: 4px; margin: 8px 0 2px; font-size: 12px; font-weight: 700; color: #94a3b8; flex-wrap: wrap; }
-.kh-tl-step { padding: 2px 7px; border-radius: 999px; background: #f1f5f9; }
-.kh-tl-step.done { background: #dcfce7; color: #15803d; }
-.kh-tl-step.now { background: #fef3c7; color: #92400e; }
-.kh-tl-step.cancelled { background: #fee2e2; color: #b91c1c; }
-.kh-tl-sep { color: #cbd5e1; }
+/* (v96) الخط الزمني الصغير — دواير مرقّمة زي رسم جيمناي 3D (شاشة 3):
+ *  بيتجهز ← الكابتن في الطريق ← تم التوصيل / ملغي. الدايرة الخضرا ✓
+ *  للخطوة اللي عدّت، والدهبية للخطوة الحالية، والرمادية للي بعدها. */
+.kh-order-timeline { display: flex; align-items: flex-start; gap: 0; margin: 10px 0 2px; }
+.kh-tl-item { display: flex; flex-direction: column; align-items: center; gap: 5px; flex-shrink: 0; }
+.kh-tl-dot { width: 28px; height: 28px; border-radius: 50%; background: #E2E8F0; color: #94A3B8; font-size: 13px; font-weight: 900; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 1px 0 rgba(255,255,255,.9) inset, 0 3px 8px rgba(15,23,42,.18); }
+.kh-tl-dot.done { background: linear-gradient(180deg, #22C55E, #16A34A); color: #fff; }
+.kh-tl-dot.active { background: linear-gradient(180deg, #F59E0B, #D97706); color: #fff; box-shadow: 0 1px 0 rgba(255,255,255,.5) inset, 0 4px 12px rgba(217,119,6,.45); }
+.kh-tl-lbl { font-size: 11px; font-weight: 800; color: #94A3B8; white-space: nowrap; }
+.kh-tl-lbl.done { color: #15803D; }
+.kh-tl-lbl.active { color: #0F172A; }
+.kh-tl-conn { flex: 1; min-width: 18px; height: 3px; background: #E2E8F0; border-radius: 2px; margin-top: 13px; }
+.kh-tl-conn.done { background: #16A34A; }
+.kh-tl-step.cancelled { padding: 2px 7px; border-radius: 999px; background: #fee2e2; color: #b91c1c; font-size: 12px; font-weight: 700; }
 /* ===== v73 — اختيار الملاحة (خريطة التطبيق / خارجية) ===== */
 .kh-nav-choice { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
 .kh-nav-choice button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 14px; border-radius: 14px; border: 2px solid #0f172a; background: #fff; color: #0f172a; font-size: 16px; font-weight: 800; font-family: inherit; cursor: pointer; text-align: start; }
@@ -2745,3 +2752,77 @@ button.kh-addr-card { font-family: inherit; color: inherit; text-align: start; w
 
 /* زرار إغلاق نافذة الملاحة */
 .v91-nav-close { background: none; border: none; color: #64748B; font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; white-space: nowrap; }
+
+/* ===== v96 — شاشات تنفيذ الطلب 3D (رسم Gemini) =====
+ *  السلة + خطوة العنوان + تتبع الطلب: كروت بارزة بعمق وظلال ناعمة،
+ *  أزرار دهبية متدرجة بظل، نفس هوية v75 (كحلي #0F172A، دهبي #D97706،
+ *  خلفية #F8F9FA). الشكل والترتيب بس — مفيش تغيير في الحقول أو التدفق. */
+
+/* --- السلة (شاشة 1) --- */
+.v96-cart-sheet .v75-cart-head { background: linear-gradient(180deg, #1E293B, #0F172A); border-radius: 0 0 22px 22px; padding: 18px 16px; box-shadow: 0 8px 20px rgba(15,23,42,.35); }
+.v96-cart-sheet .v75-cart-head h1 { font-size: 18px; }
+.v96-cart-sheet .v75-cart-clear { color: #FBBF24; font-weight: 800; display: inline-flex; align-items: center; gap: 4px; }
+.v96-cart-sheet .v75-cart-row { border-radius: 18px; box-shadow: 0 1px 0 rgba(255,255,255,.95) inset, 0 12px 24px rgba(15,23,42,.12), 0 3px 8px rgba(15,23,42,.08); padding: 14px; }
+.v96-cart-sheet .v75-cart-thumb, .v96-cart-sheet .v75-cart-thumb-ic { width: 72px; height: 72px; border-radius: 50%; box-shadow: 0 6px 14px rgba(15,23,42,.22); }
+.v96-cart-sheet .v75-cart-thumb-ic { background: #FEF3C7; }
+.v96-cart-sheet .v75-qty { background: #F1F5F9; border-radius: 14px; padding: 5px; box-shadow: 0 2px 6px rgba(15,23,42,.10) inset; }
+.v96-cart-sheet .v75-qty button { border-radius: 10px; box-shadow: 0 1px 0 rgba(255,255,255,.95) inset, 0 3px 7px rgba(15,23,42,.18); }
+.v96-cart-sheet .v75-upsell-head h3 { font-size: 15px; }
+.v96-cart-sheet .v75-upsell-row { flex-direction: column; overflow-x: visible; gap: 10px; }
+.v96-cart-sheet .v75-upsell-card { min-width: 0; display: flex; align-items: center; gap: 12px; padding: 12px; box-shadow: 0 1px 0 rgba(255,255,255,.95) inset, 0 12px 24px rgba(15,23,42,.12), 0 3px 8px rgba(15,23,42,.08); }
+.v96-cart-sheet .v75-upsell-photo { height: 56px; width: 56px; flex-shrink: 0; margin-bottom: 0; }
+.v96-cart-sheet .v75-upsell-photo img, .v96-cart-sheet .v75-upsell-photo-ic { border-radius: 50%; box-shadow: 0 4px 10px rgba(15,23,42,.20); }
+.v96-cart-sheet .v75-upsell-card > button { width: 36px; height: 36px; border-radius: 12px; background: linear-gradient(180deg, #F59E0B, #D97706); border: none; color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; box-shadow: 0 1px 0 rgba(255,255,255,.5) inset, 0 4px 10px rgba(217,119,6,.45); }
+.v96-cart-sheet .v75-upsell-info { flex: 1; min-width: 0; }
+.v96-cart-sheet .v75-upsell-info h4 { font-size: 14px; }
+.v96-cart-sheet .v75-upsell-info span { font-size: 13px; }
+.v96-cart-sheet .v75-notes { background: #fff; border: 1px solid #E2E8F0; border-radius: 18px; padding: 14px; box-shadow: 0 1px 0 rgba(255,255,255,.95) inset, 0 12px 24px rgba(15,23,42,.10), 0 3px 8px rgba(15,23,42,.06); }
+.v96-cart-sheet .v75-notes label { font-weight: 800; font-size: 14px; color: #0F172A; }
+.v96-cart-sheet .v75-notes textarea { border: 1px solid #E2E8F0; border-radius: 12px; padding: 10px 12px; box-shadow: 0 2px 6px rgba(15,23,42,.06) inset; font-family: inherit; }
+.v96-cart-sheet .v96-promo { background: #fff; border: 1px solid #E2E8F0; border-radius: 18px; padding: 14px; box-shadow: 0 1px 0 rgba(255,255,255,.95) inset, 0 12px 24px rgba(15,23,42,.10), 0 3px 8px rgba(15,23,42,.06); }
+.v96-cart-sheet .v96-promo .btn { background: linear-gradient(180deg, #F59E0B, #D97706); color: #fff; box-shadow: 0 1px 0 rgba(255,255,255,.5) inset, 0 4px 12px rgba(217,119,6,.45); }
+.v96-cart-sheet .v96-promo-ok { margin-top: 8px; background: #F0FDF4; border: 1px solid #BBF7D0; color: #15803D; border-radius: 12px; padding: 8px 12px; font-size: 13px; font-weight: 700; }
+.v96-cart-sheet .v96-promo-ok button { background: none; border: none; color: #DC2626; font-family: inherit; font-size: 12px; font-weight: 800; cursor: pointer; }
+.v96-cart-sheet .kh-totals.v75-invoice { box-shadow: 0 1px 0 rgba(255,255,255,.95) inset, 0 12px 24px rgba(15,23,42,.12), 0 3px 8px rgba(15,23,42,.08); }
+.v96-cart-sheet .v75-checkout-btn { background: linear-gradient(180deg, #F59E0B, #D97706); border-radius: 18px; padding: 16px 20px; font-size: 16px; box-shadow: 0 1px 0 rgba(255,255,255,.5) inset, 0 -3px 0 rgba(146,64,14,.45) inset, 0 12px 26px rgba(217,119,6,.45), 0 4px 10px rgba(15,23,42,.15); }
+.v96-cart-sheet .v75-checkout-btn:active { transform: translateY(2px); }
+.v96-cart-sheet .v75-checkout-label svg { color: #fff; }
+.v96-cart-sheet .v75-checkout-total { color: #fff; font-size: 17px; }
+
+/* --- خطوة العنوان (شاشة 2) --- */
+.v96-addr-sheet .kh-sheet-head { border-radius: 0 0 22px 22px; box-shadow: 0 8px 20px rgba(15,23,42,.35); }
+.v96-addr-sheet .kh-sheet-head h3 { font-size: 18px; }
+.v96-addr-sheet .v96-fee-chip { display: inline-block; background: #FEF3C7; color: #92400E; border-radius: 999px; padding: 5px 12px; font-size: 12px; font-weight: 800; margin-top: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+.v96-addr-sheet .kh-addr-card { border-radius: 18px; background: #fff; border: 1px solid #E2E8F0; box-shadow: 0 1px 0 rgba(255,255,255,.95) inset, 0 12px 24px rgba(15,23,42,.10), 0 3px 8px rgba(15,23,42,.06); }
+.v96-addr-sheet .kh-addr-card.selected { border: 2px solid #D97706; background: #FEF3C7; box-shadow: 0 1px 0 rgba(255,255,255,.8) inset, 0 12px 26px rgba(217,119,6,.25), 0 3px 8px rgba(15,23,42,.08); }
+.v96-addr-sheet .kh-addr-card b { font-size: 14px; color: #0F172A; }
+.v96-addr-sheet .v96-addr-hint { background: #FEF3C7; border: 1px solid #FDE68A; border-radius: 12px; padding: 10px 12px; font-size: 13px; font-weight: 700; color: #92400E; }
+.v96-addr-sheet .v96-addr-map { border-radius: 18px; overflow: hidden; box-shadow: 0 1px 0 rgba(255,255,255,.9) inset, 0 16px 32px rgba(15,23,42,.20), 0 5px 12px rgba(15,23,42,.10); margin: 10px 0; }
+.v96-addr-sheet .v96-addr-map .map-box { margin: 0; border: none; outline: none; box-shadow: none; border-radius: 0; }
+.v96-addr-sheet .v96-gps-btn { background: #fff; border: 1px solid #E2E8F0; border-radius: 999px; padding: 8px 14px; font-weight: 800; font-size: 13px; color: #0F172A; box-shadow: 0 1px 0 rgba(255,255,255,.95) inset, 0 4px 12px rgba(15,23,42,.14); cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; gap: 6px; }
+.v96-addr-sheet .v96-pin-ok { background: #F0FDF4; border: 1px solid #BBF7D0; color: #15803D; border-radius: 999px; padding: 6px 12px; font-size: 12px; font-weight: 800; }
+.v96-addr-sheet .kh-sheet-body label { font-weight: 800; font-size: 13px; color: #0F172A; }
+.v96-addr-sheet .kh-sheet-body input { border: 1px solid #E2E8F0; border-radius: 12px; padding: 12px; box-shadow: 0 2px 6px rgba(15,23,42,.06) inset; }
+.v96-addr-sheet .kh-sheet-foot .btn.big { background: linear-gradient(180deg, #F59E0B, #D97706); color: #fff; border-radius: 18px; box-shadow: 0 1px 0 rgba(255,255,255,.5) inset, 0 -3px 0 rgba(146,64,14,.45) inset, 0 12px 26px rgba(217,119,6,.45), 0 4px 10px rgba(15,23,42,.15); text-shadow: none; }
+.v96-addr-sheet .kh-sheet-foot .btn.big.soft { background: linear-gradient(180deg, #fff, #F1F5F9); color: #0F172A; border: 1px solid #E2E8F0; box-shadow: 0 1px 0 rgba(255,255,255,.95) inset, 0 6px 14px rgba(15,23,42,.12); text-shadow: none; }
+
+/* --- تتبع الطلب (شاشة 3 — كارت العميل في «طلباتي») --- */
+.v96-customer-card { border-radius: 20px; box-shadow: 0 1px 0 rgba(255,255,255,.95) inset, 0 16px 32px rgba(15,23,42,.14), 0 5px 12px rgba(15,23,42,.08); }
+.v96-customer-card .kh-money-box { box-shadow: 0 1px 0 rgba(255,255,255,.9) inset, 0 8px 18px rgba(15,23,42,.10); border-radius: 14px; }
+.v96-customer-card .v79-detail-box { border-radius: 18px; box-shadow: 0 1px 0 rgba(255,255,255,.95) inset, 0 12px 24px rgba(15,23,42,.10), 0 3px 8px rgba(15,23,42,.06); }
+.v96-customer-card .v79-stage.done .v79-stage-fill { background: #16A34A; }
+.v96-customer-card .v79-stage.done .v79-stage-lbl { color: #15803D; }
+.v96-customer-card .v79-items-table { border-radius: 12px; overflow: hidden; }
+/* (v96) خريطة التتبع الحي — إطار 3D + شريحة ETA فوق الخريطة */
+.v96-track-map { position: relative; border-radius: 18px; overflow: hidden; box-shadow: 0 1px 0 rgba(255,255,255,.9) inset, 0 16px 32px rgba(15,23,42,.20), 0 5px 12px rgba(15,23,42,.10); margin: 10px 0; }
+.v96-track-map .map-box { margin: 0; border: none; outline: none; box-shadow: none; border-radius: 0; }
+.v96-eta-chip { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); max-width: 82%; z-index: 600; background: rgba(255,255,255,.96); color: #0F172A; border-radius: 999px; padding: 7px 14px; font-size: 12px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 4px 14px rgba(15,23,42,.35); border: 1px solid #FDE68A; }
+/* (v96) سطر الكابتن حسب الرسم — أيقونة مركبة + الاسم والمركبة واللوحة + زرار اتصال دهبي غامق */
+.v96-captain-row { display: flex; align-items: center; gap: 10px; background: #F8F9FA; border: 1px solid #E2E8F0; border-radius: 16px; padding: 10px 12px; margin-top: 10px; box-shadow: 0 1px 0 rgba(255,255,255,.95) inset, 0 6px 14px rgba(15,23,42,.08); }
+.v96-captain-ic { width: 44px; height: 44px; border-radius: 50%; background: #0F172A; color: #FBBF24; display: inline-flex; align-items: center; justify-content: center; font-size: 22px; flex-shrink: 0; box-shadow: 0 4px 10px rgba(15,23,42,.35); }
+.v96-captain-info { flex: 1; min-width: 0; font-size: 13px; font-weight: 800; color: #0F172A; line-height: 1.5; }
+.v96-captain-info .muted { font-weight: 600; }
+.v96-call-btn { background: linear-gradient(180deg, #334155, #0F172A); color: #FBBF24; border-radius: 12px; padding: 10px 14px; font-size: 13px; font-weight: 800; text-decoration: none; white-space: nowrap; box-shadow: 0 1px 0 rgba(255,255,255,.4) inset, 0 6px 14px rgba(15,23,42,.35); flex-shrink: 0; }
+.v96-bowl-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.v96-bowl-row img { width: 52px; height: 52px; border-radius: 50%; object-fit: cover; box-shadow: 0 4px 10px rgba(15,23,42,.22); flex-shrink: 0; }
+.v96-bowl-row b { font-size: 13px; color: #0F172A; }

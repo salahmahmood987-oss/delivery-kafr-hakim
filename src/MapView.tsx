@@ -59,6 +59,11 @@ interface MapViewProps {
   /** (v46) وضع المتابعة — خريطة الكابتن بس: الخريطة بتفضل مركّزة على
    *  موقعه وهو ماشي. undefined يعني السلوك القديم (fitBounds على النقاط). */
   followDriver?: boolean
+  /** (v96) حشوة علوية لضبط الحدود (بكسل) — لما فيه شريحة/بانر فوق
+   *  الخريطة (شريحة ETA في خريطة تتبع الطلب)، الدبابيس اللي قرب
+   *  الحد الشمالي كانت بتتغطى بالشريحة عند الزوم الافتراضي؛
+   *  الافتراضي 50 زي قبل كده. */
+  fitTopPadding?: number
   /** (v46) مفتاح بيتغيّر كل مرة المتابعة بتتفعّل من جديد (إعادة تمركز /
    *  بقى متاح) — عشان الخريطة تركّز من أول وجديد على زوم الشارع. */
   followKey?: number
@@ -351,6 +356,7 @@ export default function MapView({
   route = null,
   followDriver,
   followKey = 0,
+  fitTopPadding = 50,
   onUserPan,
   onMapReady,
   driverHeading,
@@ -491,53 +497,99 @@ export default function MapView({
         /* مصدر openmaptiles مش موجود في الستايل ده — تجاهل */
       }
     }
-    if (!map.getSource('nav-route')) {
-      map.addSource('nav-route', { type: 'geojson', data: routeGeoJSON(routeRef.current) })
-      // (v95) كيس أبيض تحت الخط الأزرق — الخط بيبان على أي خلفية
-      // (شوارع أو قمر صناعي) وعلى المباني الـ 3D.
-      map.addLayer({
-        id: 'nav-route-casing',
-        type: 'line',
-        source: 'nav-route',
-        paint: {
-          'line-color': '#ffffff',
-          'line-width': 9,
-          'line-opacity': 0.95,
-          'line-cap': 'round',
-          'line-join': 'round',
-        },
-      } as maplibregl.LineLayerSpecification)
-      map.addLayer({
-        id: 'nav-route-line',
-        type: 'line',
-        source: 'nav-route',
-        paint: {
-          'line-color': '#2563eb',
-          'line-width': 6,
-          'line-opacity': 0.95,
-          'line-cap': 'round',
-          'line-join': 'round',
-        },
-      } as maplibregl.LineLayerSpecification)
+    // (v96) كل خطوة لوحدها ومحمية — لو addLayer رمى في النص (مثلاً
+    // طبقة موجودة أصلاً بعد سباق إعادة تحميل ستايل)، المصدر ميفضلش
+    // من غير طبقاته للأبد (حالة src=Y line=N اللي خلّت الخط الأزرق
+    // يختفي خالص رغم إن بيانات المسار واصلة): كل خطوة بتتفحص
+    // وتتضاف لوحدها، وفشل واحدة مبيوقفش الباقي.
+    const safeGetSource = (id: string) => {
+      try { return map.getSource(id) } catch { return undefined }
     }
-    if (!map.getSource('hot-zones')) {
-      map.addSource('hot-zones', { type: 'geojson', data: hotZonesGeoJSON(hotZonesRef.current) })
+    const safeGetLayer = (id: string) => {
+      try { return map.getLayer(id) } catch { return undefined }
+    }
+    if (!safeGetSource('nav-route')) {
+      try {
+        map.addSource('nav-route', { type: 'geojson', data: routeGeoJSON(routeRef.current) })
+      } catch {
+        /* تجاهل — هيتعاد إنشاؤه في المرة الجاية */
+      }
+    }
+    // (v95) كيس أبيض تحت الخط الأزرق — الخط بيبان على أي خلفية
+    // (شوارع أو قمر صناعي) وعلى المباني الـ 3D.
+    if (safeGetSource('nav-route') && !safeGetLayer('nav-route-casing')) {
+      try {
+        map.addLayer({
+          id: 'nav-route-casing',
+          type: 'line',
+          source: 'nav-route',
+          // (v96) line-cap/line-join خصائص LAYOUT مش paint — وجودهم في
+          // paint كان بيخلّي التحقق من الستايل يرفض الطبقة بصمت من غير
+          // أي استثناء (الخط الأزرق مظهرش أبدًا من v32 رغم وصول البيانات).
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: {
+            'line-color': '#ffffff',
+            'line-width': 9,
+            'line-opacity': 0.95,
+          },
+        } as maplibregl.LineLayerSpecification)
+      } catch {
+        /* تجاهل — هيتعاد إنشاؤه في المرة الجاية */
+      }
+    }
+    if (safeGetSource('nav-route') && !safeGetLayer('nav-route-line')) {
+      try {
+        map.addLayer({
+          id: 'nav-route-line',
+          type: 'line',
+          source: 'nav-route',
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: {
+            'line-color': '#2563eb',
+            'line-width': 6,
+            'line-opacity': 0.95,
+          },
+        } as maplibregl.LineLayerSpecification)
+      } catch {
+        /* تجاهل — هيتعاد إنشاؤه في المرة الجاية */
+      }
+    }
+    if (!safeGetSource('hot-zones')) {
+      try {
+        map.addSource('hot-zones', { type: 'geojson', data: hotZonesGeoJSON(hotZonesRef.current) })
+      } catch {
+        /* تجاهل — هيتعاد إنشاؤه في المرة الجاية */
+      }
+    }
+    if (safeGetSource('hot-zones')) {
       ;([1, 2, 3] as const).forEach((level) => {
         const s = HOT_ZONE_STYLE[level]
-        map.addLayer({
-          id: `hot-zones-fill-${level}`,
-          type: 'fill',
-          source: 'hot-zones',
-          filter: ['==', ['get', 'level'], level],
-          paint: { 'fill-color': s.fillColor, 'fill-opacity': s.fillOpacity },
-        } as maplibregl.FillLayerSpecification)
-        map.addLayer({
-          id: `hot-zones-line-${level}`,
-          type: 'line',
-          source: 'hot-zones',
-          filter: ['==', ['get', 'level'], level],
-          paint: { 'line-color': s.color, 'line-width': s.weight, 'line-opacity': s.opacity },
-        } as maplibregl.LineLayerSpecification)
+        if (!safeGetLayer(`hot-zones-fill-${level}`)) {
+          try {
+            map.addLayer({
+              id: `hot-zones-fill-${level}`,
+              type: 'fill',
+              source: 'hot-zones',
+              filter: ['==', ['get', 'level'], level],
+              paint: { 'fill-color': s.fillColor, 'fill-opacity': s.fillOpacity },
+            } as maplibregl.FillLayerSpecification)
+          } catch {
+            /* تجاهل — هيتعاد إنشاؤه في المرة الجاية */
+          }
+        }
+        if (!safeGetLayer(`hot-zones-line-${level}`)) {
+          try {
+            map.addLayer({
+              id: `hot-zones-line-${level}`,
+              type: 'line',
+              source: 'hot-zones',
+              filter: ['==', ['get', 'level'], level],
+              paint: { 'line-color': s.color, 'line-width': s.weight, 'line-opacity': s.opacity },
+            } as maplibregl.LineLayerSpecification)
+          } catch {
+            /* تجاهل — هيتعاد إنشاؤه في المرة الجاية */
+          }
+        }
       })
     }
   }
@@ -547,15 +599,19 @@ export default function MapView({
   // البيانات. قبل كده كان بيتخطى بصمت لو الستايل لسه متحملش، ولو
   // تحميل الستايل فات من غير ما يرجّع الطبقات كان الخط بيضيع خالص
   // (الكارت الأسود شغال من بيانات التطبيق، والخط من الخريطة).
+  // (v96) التأكد دايماً مش بس لما المصدر مش موجود: المصدر ممكن يبقى
+  // موجود وطبقة الخط مفقودة (سباق إعادة تحميل ستايل — حالة src=Y
+  // line=N)، فالطبقة المفقودة لازم ترجع حتى والمصدر موجود.
   const applyRouteData = () => {
     const map = mapRef.current
     if (!map) return
-    let src = map.getSource('nav-route') as maplibregl.GeoJSONSource | undefined
-    if (!src && map.getStyle()) {
-      ensureCustomLayers()
-      src = map.getSource('nav-route') as maplibregl.GeoJSONSource | undefined
+    try {
+      if (map.getStyle()) ensureCustomLayers()
+      const src = map.getSource('nav-route') as maplibregl.GeoJSONSource | undefined
+      if (src) src.setData(routeGeoJSON(routeRef.current))
+    } catch {
+      /* تجاهل — هيتعاد تطبيقه مع style.load أو تغيير المسار */
     }
-    if (src) src.setData(routeGeoJSON(routeRef.current))
   }
 
   const applyHotZonesData = () => {
@@ -819,6 +875,11 @@ export default function MapView({
 
   // السلوك القديم — أي خريطة مش خريطة كابتن (عميل/مطعم/إدمن): حدود
   // الخريطة بتتظبط على النقاط مع كل تغيير (زي ما كان بالظبط).
+  // (v96) زي نمط v47 في خريطة الكابتن: resize قبل الـ fit وارتفاع
+  // الخريطة في الـ deps — الـ ResizeObserver بيظبط مقاس الكانفس بس
+  // ومبيعِيدش ضبط الحدود، فلو الـ fit اتحسب والحاوية لسه بتستقر
+  // (فتح كارت/شيت) الكاميرا بتفضل غلط للأبد والدبوس بيطلع في مكان
+  // مختلف من مرة للتانية.
   useEffect(() => {
     if (followDriver !== undefined) return
     const map = mapRef.current
@@ -832,9 +893,11 @@ export default function MapView({
     if (route && route.length > 1) {
       route.forEach((p) => points.push(p))
     }
-    if (points.length > 1) map.fitBounds(boundsOf(points), { padding: 50, duration: 0 })
-    else if (points.length === 1) map.jumpTo({ center: [points[0].lng, points[0].lat], zoom: 15 })
-  }, [pickup, destination, driver, drivers, driverMarkers, route, followDriver])
+    if (points.length > 1) {
+      map.resize()
+      map.fitBounds(boundsOf(points), { padding: { top: fitTopPadding, bottom: 50, left: 50, right: 50 }, duration: 0 })
+    } else if (points.length === 1) map.jumpTo({ center: [points[0].lng, points[0].lat], zoom: 15 })
+  }, [pickup, destination, driver, drivers, driverMarkers, route, followDriver, fitTopPadding, height])
 
   // (v32) خط سير الملاحة — خط أزرق بيتشال لما الملاحة تقف
   useEffect(() => {

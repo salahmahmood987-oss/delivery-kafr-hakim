@@ -18,6 +18,9 @@ import coverZizoImg from './assets/cover-zizo.jpg'
 import coverGrillImg from './assets/cover-grill.jpg'
 import kosharyMediumImg from './assets/koshary-medium.jpg'
 import kosharyLargeImg from './assets/koshary-large.jpg'
+/** (v96) طبق الكشري 3D — مقصوص من رسم جيمناي لشاشة السلة (مش أيقونة
+ *  مرسومة من الكود): بديل الأصناف اللي ملهاش صورة في السلة والتتبع. */
+import koshary3dImg from './assets/koshary-3d.jpg'
 /** (v83) رسومات Gemini لشاشات تسجيل الكابتن — مقصوصة من الصور
  *  المرسومة نفسها (مش أيقونات مرسومة من الكود): توكتوك وموتوسيكل
  *  من صورة اختيار المركبة، والساعة الرملية من صورة انتظار المراجعة. */
@@ -702,6 +705,79 @@ function clearAllPersistedCarts() {
   }
 }
 
+/** (v96) خريطة التتبع الحي في كارت طلب العميل — حسب رسم جيمناي 3D
+ *  (شاشة 3): دبوس المطعم البرتقالي + دبوس العميل «أنت» الأزرق +
+ *  علامة الكابتن (موتوسيكل) + خط سير أزرق + شريحة ETA. الخريطة
+ *  نفسها MapView (مباني 3D جاهزة فيه)، والخط من OSRM زي ملاحة
+ *  الكابتن. مكوّن على مستوى الملف (مش جوّه App) عشان الـ hooks
+ *  والخريطة ميتعادش إنشاؤهم مع كل ريندر.
+ *  - الكابتن استلم (picked_up): الخط من الكابتن للعميل + ETA بالدقايق.
+ *  - الكابتن مسند ولسه مستلمش: الخط من الكابتن للمطعم.
+ *  - لسه متسندش: الخط من المطعم للعميل (مسار التوصيل).
+ *  مفيش إحداثيات مطعم أو عميل = مفيش خريطة (الكارت بيرجع للخط
+ *  الزمني والمراحل بس). */
+function CustomerOrderTrackingMap({ o, restaurant, courier }: {
+  o: RestaurantOrder
+  restaurant: Restaurant | null
+  courier: DriverProfile | null
+}) {
+  const restPos = restaurant?.lat != null && restaurant?.lng != null
+    ? { lat: restaurant.lat, lng: restaurant.lng, label: o.restaurantName } : null
+  const custPos = o.addressLat != null && o.addressLng != null
+    ? { lat: o.addressLat, lng: o.addressLng, label: 'أنت' } : null
+  const courierPos = courier?.currentLat != null && courier?.currentLng != null
+    ? { lat: courier.currentLat, lng: courier.currentLng, label: displayDriverName({ name: o.driverName, phone: o.driverPhone }), vehicleType: courier.vehicleType } : null
+  const [route, setRoute] = useState<NavRoute | null>(null)
+  const routeKeyRef = useRef('')
+  const isActive = !['delivered', 'cancelled'].includes(o.status)
+  const pickedUp = o.status === 'picked_up'
+  // (v96) وجهة الكابتن الحالية: العميل لو استلم، والمطعم لو لسه.
+  const routeFrom = courierPos ?? restPos
+  const routeTo = courierPos ? (pickedUp ? custPos : restPos) : custPos
+  const etaMin = pickedUp && courierPos && route && route.durationS > 0 ? Math.max(1, Math.round(route.durationS / 60)) : null
+  useEffect(() => {
+    if (!isActive || !routeFrom || !routeTo) return
+    // إعادة الجلب بس لما النقطة تتغيّر أكتر من ~110م (خانة toFixed(3))
+    // — مش مع كل تحديث GPS، عشان الخط ميتقطعش والخريطة متقفزش.
+    const key = `${o.id}|${routeFrom.lat.toFixed(3)},${routeFrom.lng.toFixed(3)}|${routeTo.lat.toFixed(3)},${routeTo.lng.toFixed(3)}`
+    if (key === routeKeyRef.current) return
+    routeKeyRef.current = key
+    setRoute(null)
+    let alive = true
+    void fetchOsrmRoute(routeFrom, routeTo).then((r) => {
+      if (!alive) return
+      setRoute(r)
+    })
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [o.id, isActive, routeFrom?.lat, routeFrom?.lng, routeTo?.lat, routeTo?.lng])
+  if (!isActive || !restPos || !custPos) return null
+  return (
+    <div className="v96-track-map">
+      <MapView
+        height={230}
+        pickup={restPos}
+        pickupKind="restaurant"
+        destination={custPos}
+        destinationKind="customer"
+        driver={courierPos}
+        route={route?.points ?? null}
+        pickMode="view"
+        onPick={() => {}}
+        // (v96) حشوة علوية 100 بكسل عشان شريحة ETA (top: 10px، ارتفاع
+        // ~31 بكسل) متغطيش الدبابيس عند الزوم الافتراضي: الدبوس الأزرق
+        // «أنت» والدبوس البرتقالي ارتفاعهم 48 بكسل فوق نقطتهم، فالنقطة
+        // الشمالية لازم تبقى 41 (آخر الشريحة) + 48 + فراغ ≈ 100 بكسل
+        // تحت حافة الخريطة. الشريحة نفسها متلمستش.
+        fitTopPadding={100}
+      />
+      <div className="v96-eta-chip">
+        {etaMin != null ? `⏱️ الكابتن في الطريق — يوصل خلال ${etaMin} دقائق` : courierPos ? '🛵 الكابتن في الطريق للمطعم' : '🍽️ بيتجهز — لسه متسندش لكابتن'}
+      </div>
+    </div>
+  )
+}
+
 export default function App() {
   const [state, setState] = useState<AppState>(() => loadState())
   const [role, setRole] = useState<Role>(() => {
@@ -1357,7 +1433,6 @@ export default function App() {
   // (v34) تفاصيل طلب العميل في «طلباتي» — الكارت المتوسع + حارس إلغاء
   // العميل لطلبه (دبل-تاب ميلغيش مرتين).
   const [expandedCustomerOrderId, setExpandedCustomerOrderId] = useState<string | null>(null)
-  const [cancelCustomerOrderBusy, setCancelCustomerOrderBusy] = useState<string | null>(null)
   // إدارة المطاعم (الأدمن يضيف مطعم، وصاحب المطعم يضيف أصناف)
   const [newRestaurantName, setNewRestaurantName] = useState('')
   const [newRestaurantPhone, setNewRestaurantPhone] = useState('')
@@ -6211,7 +6286,7 @@ export default function App() {
   }
 
   const promoBox = () => (
-    <div className="box" style={{ marginTop: 10 }}>
+    <div className="box v96-promo" style={{ marginTop: 10 }}>
       <b>🎟️ عندك كود خصم؟</b>
       <div className="row" style={{ marginTop: 8 }}>
         <input
@@ -6226,7 +6301,7 @@ export default function App() {
         </button>
       </div>
       {promoApplied ? (
-        <p style={{ marginTop: 6, color: '#16a34a' }}>✅ الكود {promoApplied.code} مطبّق — خصم {money(promoDiscountNow)} من تمن الأكل. <button type="button" className="btn small soft" onClick={() => { setPromoApplied(null); setPromoInput(''); setPromoMsg('') }}>إلغاء الكود</button></p>
+        <p className="v96-promo-ok">✅ الكود {promoApplied.code} مطبّق — خصم {money(promoDiscountNow)} من تمن الأكل. <button type="button" onClick={() => { setPromoApplied(null); setPromoInput(''); setPromoMsg('') }}>إلغاء الكود</button></p>
       ) : null}
       {promoMsg ? <p className="muted" style={{ marginTop: 6 }}>{promoMsg}</p> : null}
     </div>
@@ -6291,12 +6366,18 @@ export default function App() {
     const steps = ['بيتجهز', 'الكابتن في الطريق', 'تم التوصيل']
     return (
       <div className="kh-order-timeline">
-        {steps.map((label, i) => (
-          <span key={label} className="kh-tl-item">
-            {i > 0 && <span className="kh-tl-sep">←</span>}
-            <span className={`kh-tl-step${i + 1 < active ? ' done' : i + 1 === active ? ' active' : ''}`}>{label}</span>
-          </span>
-        ))}
+        {steps.map((label, i) => {
+          // (v96) دواير مرقّمة زي رسم جيمناي 3D (شاشة 3): اللي عدّى ✓
+          // أخضر، والحالية دهبية، واللي بعدها رمادية.
+          const st = i + 1 < active ? 'done' : i + 1 === active ? 'active' : ''
+          return (
+            <span key={label} className="kh-tl-item">
+              {i > 0 && <span className={`kh-tl-conn${i < active ? ' done' : ''}`} />}
+              <span className={`kh-tl-dot${st ? ` ${st}` : ''}`}>{st === 'done' ? '✓' : i + 1}</span>
+              <span className={`kh-tl-lbl${st ? ` ${st}` : ''}`}>{label}</span>
+            </span>
+          )
+        })}
       </div>
     )
   }
@@ -6334,6 +6415,8 @@ export default function App() {
       <div className="kh-money-box">
         <div className="kh-money-main">💵 الإجمالي كاش: <b>{money(collect)}</b></div>
         <div className="muted">الأكل: {money(o.foodTotal)}{discountNote} — التوصيل: {money(o.deliveryFee)}</div>
+        {/* (v96) حسب رسم التتبع 3D — الدفع كاش عند الاستلام بس. */}
+        <div className="muted">الدفع كاش عند الاستلام 💵</div>
       </div>
     ) : (
       <div className="kh-money-box">
@@ -6350,7 +6433,7 @@ export default function App() {
       ? <div className="muted">الكابتن: لسه متسندش لكابتن</div>
       : <div className="muted">الكابتن: {displayDriverName({ name: o.driverName, phone: o.driverPhone })} ({displayDriverCode({ code: o.driverCode, phone: o.driverPhone })}){o.driverPhone ? <> — <a className="phone-chip" href={`tel:${o.driverPhone}`} onClick={(e) => e.stopPropagation()}><IconPhone /> {o.driverPhone}</a></> : ' —'}</div>
     return (
-      <div className={`kh-order-card${props.className ? ` ${props.className}` : ''}`} onClick={props.onClick} style={props.onClick ? { cursor: 'pointer' } : undefined}>
+      <div className={`kh-order-card${view === 'customer' ? ' v96-customer-card' : ''}${props.className ? ` ${props.className}` : ''}`} onClick={props.onClick} style={props.onClick ? { cursor: 'pointer' } : undefined}>
         <span className="kh-ord-ic">🍽️</span>
         <div className="kh-ord-info">
           <div className="kh-ord-top">
@@ -8629,12 +8712,12 @@ export default function App() {
    *  (دبوس على الخريطة + حقول يدوية)، والدبوس إجباري. */
   const foodAddressSheet = foodAddrOpen && orderRestaurant ? (
     <div className="kh-sheet-overlay" onClick={() => closeFoodAddressStep()}>
-      <div className="kh-sheet" onClick={(e) => e.stopPropagation()}>
+      <div className="kh-sheet v96-addr-sheet" onClick={(e) => e.stopPropagation()}>
         <div className="kh-sheet-head">
           <button type="button" className="kh-sheet-close" onClick={() => closeFoodAddressStep()} aria-label="إغلاق">✕</button>
           <h3>📍 عنوان التوصيل</h3>
           <p>{orderRestaurant.name} — {foodAddrFee != null ? <>الإجمالي {money(cartFoodTotal + foodAddrFee)} (كاش 💵)</> : <>الأكل {money(cartFoodTotal)} + التوصيل حسب المسافة (كاش 💵)</>}</p>
-          {foodAddrFeeInfo ? (foodAddrFeeInfo.blocked ? <p className="warn">🚚 العنوان ده بعيد أكتر من {restaurantTiers.hardMaxKm} كم عن المطعم — مفيش توصيل للمنطقة دي دلوقتي.</p> : <p className="muted">🚚 التوصيل: {money(foodAddrFeeInfo.fee ?? 0)} (المسافة {foodAddrFeeInfo.km} كم)</p>) : <p className="muted">🚚 أجرة التوصيل هتتحسب من العنوان اللي هتختاره.</p>}
+          {foodAddrFeeInfo ? (foodAddrFeeInfo.blocked ? <p className="warn">🚚 العنوان ده بعيد أكتر من {restaurantTiers.hardMaxKm} كم عن المطعم — مفيش توصيل للمنطقة دي دلوقتي.</p> : <p className="v96-fee-chip">التوصيل: {money(foodAddrFeeInfo.fee ?? 0)} (المسافة {foodAddrFeeInfo.km} كم)</p>) : <p className="muted">🚚 أجرة التوصيل هتتحسب من العنوان اللي هتختاره.</p>}
         </div>
         <div className="kh-sheet-body">
           {state.passenger?.savedAddress && state.passenger.savedAddress.lat != null && state.passenger.savedAddress.lng != null && (
@@ -8664,20 +8747,22 @@ export default function App() {
           </button>
           {foodAddrChoice === 'new' && (
             <>
-              <p className="muted">📍 الدبوس هو الأساس — الكابتن هيمشي عليه. دوس على الخريطة أو «موقعي الحالي».</p>
-              <MapView
-                height="30vh"
-                pickup={customerLoc ? { ...customerLoc, label: 'أنت' } : null}
-                pickupKind="customer"
-                destination={foodAddrPin ? { ...foodAddrPin, label: 'عنوان التوصيل' } : null}
-                driver={null}
-                pickMode="destination"
-                onPick={(lat, lng) => setFoodAddrPin({ lat, lng })}
-              />
+              <p className="muted v96-addr-hint">📍 الدبوس هو الأساس — الكابتن هيمشي عليه. دوس على الخريطة أو «موقعي الحالي».</p>
+              <div className="v96-addr-map">
+                <MapView
+                  height="30vh"
+                  pickup={customerLoc ? { ...customerLoc, label: 'أنت' } : null}
+                  pickupKind="customer"
+                  destination={foodAddrPin ? { ...foodAddrPin, label: 'عنوان التوصيل' } : null}
+                  driver={null}
+                  pickMode="destination"
+                  onPick={(lat, lng) => setFoodAddrPin({ lat, lng })}
+                />
+              </div>
               <div className="row">
                 <button
                   type="button"
-                  className="btn small"
+                  className="btn small v96-gps-btn"
                   onClick={() => {
                     navigator.geolocation?.getCurrentPosition(
                       (pos) => setFoodAddrPin({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
@@ -8688,7 +8773,7 @@ export default function App() {
                 >
                   <IconPin /> موقعي الحالي
                 </button>
-                {foodAddrPin ? <span className="muted">✅ الدبوس متحدد</span> : <span className="warn">⚠️ لازم تحدد الدبوس على الخريطة الأول</span>}
+                {foodAddrPin ? <span className="v96-pin-ok">✅ الدبوس متحدد</span> : <span className="warn">⚠️ لازم تحدد الدبوس على الخريطة الأول</span>}
               </div>
               {addrDraft && (
                 <>
@@ -8729,71 +8814,6 @@ export default function App() {
     </div>
   ) : null
 
-  /** (v53) العميل يلغي طلب مطعمه — مفيش إلغاء فوري: الطلب «بيتجهز» فلازم
-   *  يكلم الدعم، والدعم هو اللي يسأله عن السبب في الشات ويقرر يلغي ولا لأ
-   *  (من زر «إلغاء الطلب» في كونسول الدعم — منطق إلغاء الدعم نفسه
-   *  متغيّرش). الدوسة على «إلغاء الطلب» بتفتح رسالة «الطلب بيتجهز، مش
-   *  هينفع تلغيه — كلم الدعم» مع زر «كلم الدعم 🎧» اللي بيعمل تذكرة
-   *  دعم مربوطة بالطلب («عايز ألغي الطلب») وبيفتح شات الدعم الحي.
-   *  لو قفل الرسالة من غير ما يكلم الدعم، الطلب بيفضل زي ما هو — مفيش
-   *  إلغاء. (قبل كده كان بيلغي فوراً من هنا.) */
-  async function cancelMyRestaurantOrder(o: RestaurantOrder) {
-    if (cancelCustomerOrderBusy) return
-    if (!['new', 'confirmed', 'preparing', 'ready'].includes(o.status)) {
-      showNotice('الطلب ده مينفعش يتلغي دلوقتي.')
-      return
-    }
-    const goToSupport = await askConfirm({ title: 'الطلب بيتجهز', message: 'الطلب بيتجهز، مش هينفع تلغيه — كلم الدعم.', confirmLabel: 'كلم الدعم 🎧' })
-    if (!goToSupport) return
-    // (v53) لو فيه بلاغ إلغاء مفتوح لنفس الطلب، منعملش تذكرة مكررة —
-    // نفتح الشات على طول.
-    const alreadyReported = myTickets.some((t) => t.status === 'open' && t.orderId === o.id && t.problemKey === 'عايز ألغي الطلب')
-    if (!mySupportPhone || appRole === null) {
-      showNotice('سجّل برقم تليفونك الأول.')
-      return
-    }
-    setCancelCustomerOrderBusy(o.id)
-    try {
-      if (!alreadyReported) {
-        // (v53) إنشاء التذكرة هنا مباشرة (مش submitSupportTicket) عشان
-        // نعرف نجحت ولا لأ قبل ما نفتح الشات: لو فشلت، تنبيه وبس —
-        // والطلب بيفضل زي ما هو.
-        const item = supportOrderItemForRestaurantOrder(o)
-        const ticketId = await createSupportTicket({
-          reporterPhone: mySupportPhone,
-          reporterRole: appRole,
-          reporterName: mySupportName,
-          kind: 'order',
-          orderId: item.id,
-          orderNo: item.orderNo,
-          orderKind: 'restaurant',
-          stage: supportOrderStage(item),
-          problemKey: 'عايز ألغي الطلب',
-          problemLabel: 'عايز ألغي الطلب',
-        })
-        if (!ticketId) {
-          showNotice('مقدرناش نبعت الطلب للدعم — اتأكد من النت وحاول تاني.')
-          return
-        }
-        await sendSupportMessage({ phone: mySupportPhone, role: appRole, name: mySupportName, sender: 'customer', text: `🎧 بلاغ جديد: عايز ألغي الطلب — طلب #${displayNoFor(o.orderNo, o.id)}`, threadId: supportThreadIdFor(mySupportPhone, o.id), order: { id: o.id, no: displayNoFor(o.orderNo, o.id), kind: 'restaurant' } })
-      } else {
-        showNotice('بعت طلب الإلغاء للدعم قبل كده ✅ — كلمهم في الشات')
-      }
-      // (v54) افتح شاشة الدعم على الشات الحي — الطلب ده حالي فالشات
-      // بيتفتح مباشرة (نفس قاعدة v25). لازم العلامة قبلها: إفكت
-      // تبديل الدور (v25) بيصفّر القايمة لـ 'menu' لما role يبقى
-      // 'support'، والعلامة بتفوّت التصفير مرة واحدة — من غيرها
-      // الـ setSupportMenu اللي فوق بيتشال والعميل بيوصل لشاشة
-      // الدعم الرئيسية بدل الشات (ده اللي حصل في v53).
-      // (v64) الشات اللي بيتفتح هو خيط الطلب ده مش الشات العام.
-      setSupportChatOrder(supportOrderItemForRestaurantOrder(o))
-      supportMenuPresetRef.current = true
-      setSupportMenu({ view: 'chat' })
-      setRole('support')
-    } finally {
-      setCancelCustomerOrderBusy(null)
-    }
-  }
 
   /** العميل يطلب من مطعم — الأكل + أجرة التوصيل، والدفع كاش عند الاستلام */
   /** (v29) طلب مطعم — نفس إصلاح requestRide: busy من أول لحظة + حارس
@@ -9233,7 +9253,7 @@ export default function App() {
    *  + زر «إتمام الطلب» الكبير. العنوان والكود زي ما هما جوّه. */
   const cartDrawer = cartOpen ? (
     <div className="kh-sheet-overlay" onClick={() => setCartOpen(false)}>
-      <div className="kh-sheet v75-cart-sheet" onClick={(e) => e.stopPropagation()}>
+      <div className="kh-sheet v75-cart-sheet v96-cart-sheet" onClick={(e) => e.stopPropagation()}>
         <div className="v75-cart-head">
           <button type="button" className="v75-cart-back" onClick={() => setCartOpen(false)} aria-label="رجوع"><ArrowRight size={18} /></button>
           <div>
@@ -9241,7 +9261,7 @@ export default function App() {
             <span>{orderRestaurant ? orderRestaurant.name : 'لسه مخترتش مطعم'}</span>
           </div>
           {cartItems.length > 0 && (
-            <button type="button" className="v75-cart-clear" onClick={() => setCart({})}>إفراغ السلة</button>
+            <button type="button" className="v75-cart-clear" onClick={() => setCart({})}><Trash2 size={13} /> إفراغ السلة</button>
           )}
         </div>
         {cartItems.length === 0 ? (
@@ -9256,7 +9276,7 @@ export default function App() {
             <div className="v75-cart-scroll">
               {cartItems.map((i) => (
                 <div key={i.lineKey} className="v75-cart-row">
-                  {i.photoUrl ? <img src={i.photoUrl} alt={i.name} className="v75-cart-thumb" /> : <span className="v75-cart-thumb-ic">🍽️</span>}
+                  {i.photoUrl ? <img src={i.photoUrl} alt={i.name} className="v75-cart-thumb" /> : i.name.includes('كشري') ? <img src={koshary3dImg} alt={i.name} className="v75-cart-thumb" /> : <span className="v75-cart-thumb-ic">🍽️</span>}
                   <div className="v75-cart-row-info">
                     <h3>{i.name}</h3>
                     {i.details ? <p>{i.details}</p> : null}
@@ -9281,11 +9301,13 @@ export default function App() {
                     {upsellItems.map((u) => (
                       <div key={u.id} className="v75-upsell-card">
                         <div className="v75-upsell-photo">
-                          {(() => { const photo = menuItemPhotoSrc(u); return photo ? <img src={photo} alt={u.name} /> : <span className="v75-upsell-photo-ic">🍽️</span> })()}
-                          <button type="button" aria-label="أضف" onClick={() => addCartItem(u)}><Plus size={15} /></button>
+                          {(() => { const photo = menuItemPhotoSrc(u); return photo ? <img src={photo} alt={u.name} /> : u.name.includes('كشري') ? <img src={koshary3dImg} alt={u.name} /> : <span className="v75-upsell-photo-ic">🍽️</span> })()}
                         </div>
-                        <h4>{u.name}</h4>
-                        <span>{money(u.price)}</span>
+                        <div className="v75-upsell-info">
+                          <h4>{u.name}</h4>
+                          <span>{money(u.price)}</span>
+                        </div>
+                        <button type="button" aria-label="أضف" onClick={() => addCartItem(u)}><Plus size={15} /></button>
                       </div>
                     ))}
                   </div>
@@ -9627,45 +9649,46 @@ export default function App() {
       {state.restaurantOrders.filter((o) => state.passenger && o.customerPhone === state.passenger.phone && (v79OrdersFilter === 'all' || (v79OrdersFilter === 'cancelled' ? o.status === 'cancelled' : o.status !== 'cancelled'))).sort((a, b) => b.createdAt - a.createdAt).map((o) => {
         // (v34) الكارت بيتفتح لتفاصيل/تتبع الطلب — قبل كده الضغط عليه
         // مكنش بيعمل حاجة خالص، ومفيش كود شباك للعميل.
-        const cancellable = ['new', 'confirmed', 'preparing', 'ready'].includes(o.status)
         const expanded = expandedCustomerOrderId === o.id
         // (v79) مراحل الطلب من الحالة الحقيقية: تم الاستلام ← قيد
         // التجهيز ← في الطريق ← مكتمل؛ والملغي حالة حمرا خاصة.
         const v79StageIndex = o.status === 'new' ? 0 : o.status === 'confirmed' || o.status === 'preparing' ? 1 : o.status === 'ready' || o.status === 'picked_up' ? 2 : o.status === 'delivered' ? 3 : -1
-        const v79TlStep = o.status === 'cancelled' ? -1 : o.status === 'new' ? 0 : o.status === 'confirmed' || o.status === 'preparing' ? 1 : 2
-        const v79TlSteps = ['الطلب', 'التجهيز', 'التوصيل']
+        // (v96) الكابتن المسند (لو فيه) — للخريطة الحية وسطر الكابتن.
+        const orderCourier = o.driverCode ? state.drivers.find((d) => d.code === o.driverCode) ?? null : null
         return (
         <OrderCard
           key={o.id}
           o={o}
           view="customer"
-          timeline={(
-            <div className="v79-mini-timeline">
-              {v79TlSteps.map((step, idx) => (
-                <span key={step} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span className={`v79-tl-dot${o.status === 'cancelled' && idx === 0 ? ' cancel' : idx <= v79TlStep ? ' on' : ''}`} />
-                  <span className={`v79-tl-lbl${o.status !== 'cancelled' && idx <= v79TlStep ? ' on' : ''}`}>{step}</span>
-                  {idx < v79TlSteps.length - 1 && <span className="v79-tl-line" />}
-                </span>
-              ))}
-            </div>
-          )}
+          // (v96) الخط الزمني المرقّم (بيتجهز ← الكابتن في الطريق ← تم
+          // التوصيل) بيترسم جوّه OrderCard نفسه — مفيش timeline prop
+          // هنا عشان ميتكررش مرتين زي ما كان المصغّر القديم بيعمل.
           onClick={(e) => { if ((e.target as HTMLElement).closest('a,button')) return; setExpandedCustomerOrderId(expanded ? null : o.id) }}
           expanded={expanded}
           onToggleExpand={() => setExpandedCustomerOrderId(expanded ? null : o.id)}
           details={(
             <div className="v79-detail-box" onClick={(e) => e.stopPropagation()}>
+              {/* (v96) خريطة التتبع الحي حسب رسم 3D (شاشة 3) — بتظهر بس
+                  والطلب شغال وللمطعم والعميل إحداثيات. */}
+              <CustomerOrderTrackingMap o={o} restaurant={restaurantForOrder(o)} courier={orderCourier} />
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                 <b style={{ fontSize: 12 }}>مراحل الطلب</b>
                 {o.status === 'cancelled' && <span style={{ fontSize: 11, fontWeight: 800, color: '#DC2626' }}>الطلب ملغى</span>}
               </div>
               <div className="v79-stage-bar">
                 {['تم الاستلام', 'قيد التجهيز', 'في الطريق', 'مكتمل'].map((label, idx) => (
-                  <div key={label} className={`v79-stage${o.status === 'cancelled' ? ' cancel' : idx <= v79StageIndex ? ' on' : ''}`}>
+                  // (v96) اللي عدّى أخضر، والحالية دهبية — زي رسم 3D.
+                  <div key={label} className={`v79-stage${o.status === 'cancelled' ? ' cancel' : idx < v79StageIndex ? ' done' : idx === v79StageIndex ? ' on' : ''}`}>
                     <div className="v79-stage-fill" />
                     <div className="v79-stage-lbl">{label}</div>
                   </div>
                 ))}
+              </div>
+              {/* (v96) ملخص الأصناف زي رسم 3D — صورة الطبق (كشري بس لو
+                  الطلب فيه كشري) + عدد الأصناف والكميات. */}
+              <div className="v96-bowl-row">
+                {o.items.some((i) => i.name.includes('كشري')) && <img src={koshary3dImg} alt="كشري" />}
+                <b>{o.items.length} صنف: {o.items.map((i) => `${i.name} × ${i.qty}`).join('، ')}</b>
               </div>
               <table className="v79-items-table">
                 <thead>
@@ -9682,9 +9705,22 @@ export default function App() {
                 </tbody>
               </table>
               <div className="v79-detail-total"><span>الإجمالي</span><b>{money(orderCustomerTotal(o))}</b></div>
+              {/* (v96) سطر الكابتن حسب رسم 3D — الاسم + المركبة واللوحة +
+                  زرار الاتصال. */}
+              {o.driverName ? (
+                <div className="v96-captain-row">
+                  <span className="v96-captain-ic">🏍️</span>
+                  <div className="v96-captain-info">
+                    <div>الكابتن: {displayDriverName({ name: o.driverName, phone: o.driverPhone })}</div>
+                    <div className="muted">{orderCourier ? VEHICLE_LABELS[orderCourier.vehicleType] : 'موتوسيكل 🏍️'}{orderCourier?.plate ? ` (${orderCourier.plate})` : ''}</div>
+                  </div>
+                  {o.driverPhone && <a className="v96-call-btn" href={`tel:${o.driverPhone}`}>📞 اتصل بالكابتن</a>}
+                </div>
+              ) : null}
               <div className="muted" style={{ marginTop: 8 }}>اتبعت: {fmtDate(o.createdAt)} — {fmtTime(o.createdAt)}</div>
               {!o.driverName && ['new', 'confirmed', 'preparing', 'ready'].includes(o.status) && <div className="muted">لسه متسندش لكابتن — أول ما يتسند هيظهر هنا.</div>}
-              {cancellable && <div className="row" style={{ marginTop: 8 }}><button className="btn danger" disabled={cancelCustomerOrderBusy === o.id} onClick={() => void cancelMyRestaurantOrder(o)}>{cancelCustomerOrderBusy === o.id ? 'بيتلغي…' : 'إلغاء الطلب'}</button></div>}
+              {/* (v96) مفيش زرار «إلغاء الطلب» هنا خالص — الإلغاء من الدعم
+                  بس، وزرار «كلم الدعم 🎧» موجود تحت الكارت دايماً. */}
             </div>
           )}
           actions={(
@@ -11066,7 +11102,8 @@ export default function App() {
     // (v66) منع التكرار — لو فيه بلاغ مفتوح لنفس الطلب ونفس المشكلة
     // (أو نفس المشكلة الشخصية ونفس التفاصيل)، منعملش تذكرة جديدة
     // ولا رسالة نظام جديدة — نفتح خيط البلاغ الموجود على طول.
-    // نفس نمط reportCustomerUnreachable وcancelMyRestaurantOrder
+    // نفس نمط reportCustomerUnreachable (الدالة اتشالت في v96 مع زرار
+    // إلغاء العميل — الإلغاء من الدعم بس دلوقتي).
     // (myTickets اشتراك حي برقم المُبلِّغ، فالبلاغ اللي اتعمل من
     // دقيقتين باين فيه). من غير ده، الإبلاغ مرتين عن نفس المشكلة
     // كان بيعمل تذكرتين مفتوحتين على نفس الطلب.
