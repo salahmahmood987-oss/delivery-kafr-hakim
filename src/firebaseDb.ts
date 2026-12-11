@@ -1923,6 +1923,8 @@ function normalizeRestaurantOrder(id: string, data: Record<string, unknown>): Re
     restaurantName: d.restaurantName ?? 'مطعم',
     customerName: d.customerName ?? 'عميل',
     customerPhone: d.customerPhone ?? '',
+    // (v95) معرّف جهاز العميل وقت إنشاء الطلب — طلبات قديمة = null.
+    deviceId: typeof d.deviceId === 'string' ? d.deviceId : null,
     items: d.items ?? [],
     foodTotal: d.foodTotal ?? 0,
     deliveryFee: d.deliveryFee ?? 0,
@@ -2051,7 +2053,10 @@ export async function createRestaurantOrder(order: RestaurantOrder): Promise<voi
 //  الخصم على الأكل بس، والعمولة على تمن الأكل الكامل. القفل ضد التكرار
 //  هو وجود مستند الاسترداد نفسه (معرّف فريد لكل جهاز + كود) — المعاملة
 //  اللي بتنشئ الطلب بتفحصه ذرّياً، فمسح الحساب أو رقم جديد على نفس
-//  الجهاز مبيفتحش العرض تاني.
+//  الجهاز مبيفتحش العرض تاني. (v95) و«أول طلب بس» بيتفحص على مستوى
+//  الجهاز كمان (hasPriorRestaurantOrderOnDevice): رقم جديد على تليفون
+//  طلب قبل كده مينفعش ياخد خصم أول طلب أصلاً، حتى قبل ما يتسجل أي
+//  استرداد على الجهاز ده.
 // ---------------------------------------------------------------------------
 
 export function normalizePromoCode(id: string, raw: Record<string, unknown>): PromoCode {
@@ -2120,6 +2125,32 @@ export async function hasPriorRestaurantOrder(phone: string): Promise<boolean> {
   }
 }
 
+/** (v95) هل الجهاز ده عمل أي طلب مطعم قبل كده — بأي رقم؟ «أول طلب
+ *  بس» بيتقفل على مستوى الجهاز مش الرقم بس: رقم جديد على نفس
+ *  التليفون مينفعش ياخد خصم أول طلب لو التليفون ده طلب قبل كده
+ *  (حتى لو برقم تاني أو حساب تاني). بيفحص الطلبات المسجلة بالـ
+ *  deviceId (من v95)، وكمان أرقام الركاب المسجلة على الجهاز ده
+ *  (deviceIds في ملف الراكب) عشان الطلبات القديمة اللي ملهاش
+ *  deviceId على الطلب نفسه. */
+export async function hasPriorRestaurantOrderOnDevice(deviceId: string): Promise<boolean> {
+  try {
+    const db = getDb()
+    if (!db || !deviceId) return false
+    const q = query(collection(db, 'restaurantOrders'), where('deviceId', '==', deviceId), limit(1))
+    const snap = await getDocs(q)
+    if (!snap.empty) return true
+    const pq = query(collection(db, 'passengers'), where('deviceIds', 'array-contains', deviceId), limit(10))
+    const psnap = await getDocs(pq)
+    for (const d of psnap.docs) {
+      if (await hasPriorRestaurantOrder(d.id)) return true
+    }
+    return false
+  } catch (e) {
+    reportError('فحص طلبات الجهاز السابقة', e)
+    return false
+  }
+}
+
 /** أسباب رفض الكود — نفس النصوص بتظهر للعميل بالعربي في الشيك-أوت. */
 export type PromoRejectReason = 'not_found' | 'inactive' | 'expired' | 'used_up' | 'already_used_device' | 'not_first_order'
 
@@ -2157,7 +2188,7 @@ export async function validatePromoCode(
   } catch (e) {
     reportError('فحص استرداد الكود', e)
   }
-  if (code.firstOrderOnly && (await hasPriorRestaurantOrder(phone))) {
+  if (code.firstOrderOnly && ((await hasPriorRestaurantOrder(phone)) || (await hasPriorRestaurantOrderOnDevice(deviceId)))) {
     return { ok: false, reason: 'not_first_order' }
   }
   return { ok: true, code, discountEgp: calcPromoDiscount(foodTotal, code.discountPct, code.maxDiscountEgp) }
@@ -2186,7 +2217,7 @@ export async function createRestaurantOrderWithPromoTx(
     // الذرّي الحقيقي هو مستند الاسترداد (جهاز + كود) جوه المعاملة:
     // سباق جهازين بنفس الرقم في نفس اللحظة هو الحد النظري الوحيد.
     const promoPre = await loadPromoCode(codeText)
-    if (promoPre?.firstOrderOnly && (await hasPriorRestaurantOrder(phone))) {
+    if (promoPre?.firstOrderOnly && ((await hasPriorRestaurantOrder(phone)) || (await hasPriorRestaurantOrderOnDevice(deviceId)))) {
       return { ok: false, reason: 'not_first_order' }
     }
     const result = await runTransaction(db, async (tx) => {

@@ -438,6 +438,10 @@ export interface RestaurantOrder {
   restaurantName: string
   customerName: string
   customerPhone: string
+  /** (v95) معرّف جهاز العميل وقت إنشاء الطلب — أساس قفل «أول طلب بس»
+   *  على مستوى الجهاز: رقم جديد على نفس التليفون مينفعش ياخد خصم
+   *  أول طلب لو التليفون ده طلب قبل كده. null للطلبات القديمة. */
+  deviceId?: string | null
   /** الأصناف: اسم + سعر الوحدة + كمية */
   items: { menuItemId: string; name: string; price: number; qty: number }[]
   /** إجمالي سعر الأكل (من غير التوصيل) */

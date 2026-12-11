@@ -4742,7 +4742,7 @@ export default function App() {
       try {
         const ok = await claimOrder(target)
         if (ok) {
-          showNotice(`تم إسناد طلب مطعم ليك تلقائيًا 🍽️ — ${target.restaurantName} → ${target.address} — أجرتك ${money(target.deliveryFee)}`)
+          showNotice(`تم إسناد طلب مطعم ليك تلقائيًا 🍽️ — ${target.restaurantName} → ${target.address} — خدمة التوصيل ${money(target.deliveryFee)}`)
           ring()
           // (v21) نافذة الإسناد — بتظهر 3 ثواني بس، والطلب بيفضل في القايمة تحت
           setAssignedPopup({ orderId: target.id, restaurantName: target.restaurantName, fee: target.deliveryFee })
@@ -4759,6 +4759,8 @@ export default function App() {
   // بينزل أوفلاين لوحده مع تنبيه. ولو معاه طلب نشط بيكمله الأول،
   // وبعدين ينزل لوحده لما الطلب يخلص (التأثير بيرجع يشتغل لما
   // الطلب النشط يختفي). بيتفحص كل 30 ثانية (nowTick) مش كل render.
+  // (v95) حارس التحقق من السيرفر قبل القفل — شوف التعليق جوّه.
+  const shiftCloseVerifyingRef = useRef(false)
   useEffect(() => {
     if (appRole !== 'driver') return
     if (!state.driver.online) return
@@ -4778,35 +4780,65 @@ export default function App() {
     if (forceOpenAt != null && forceOpenStillValid(shift, hours, forceOpenAt, new Date(nowTick))) return
     if (shiftActiveAt(shift, hours, new Date(nowTick))) return
     if (myActiveRestaurantOrder || myCurrentRide || myPendingReturnOrder) return
-    const pending = state.restaurantOrders.filter((o) => o.driverCode === myDriverCode && CLAIMABLE_RESTAURANT_STATUSES.includes(o.status))
-    for (const o of pending) void updateRestaurantOrder(o.id, { driverCode: null, driverName: null, driverPhone: null })
-    // (v73) الشفت خلص والبريك لسه شغال — البريك بينتهي مع الشفت
-    // (القطعة اللي خلصت بتتضاف للمستخدم في الشفت ده). بتتطوى في
-    // نفس التحديث عشان update بيستبدل كائن السواق كله — تحديث
-    // منفصل كان هيرجّع البريك تاني.
-    const breakEnd = isDriverOnBreak(state.driver)
-      ? { breakStartedAt: null, breakUsedMinutes: breakUsedInShift(state.driver, state.driver.breakShiftKey ?? '') + breakElapsedMinutes(state.driver, Date.now()) }
-      : {}
-    // (v87) النسخة المغطاة خلصت — العلَم بيتمسح مع القفل التلقائي.
-    const clearForceOpen = forceOpenAt != null ? { shiftForceOpenAt: null } : {}
-    update({ driver: { ...state.driver, online: false, onlineSince: null, ...breakEnd, ...clearForceOpen } })
-    onlineValidationRef.current = null
-    if (driverCodeIsCurrent(state.driver)) {
-      void saveDoc('drivers', state.driver.code, { online: false, onlineSince: null, ...breakEnd, ...clearForceOpen })
-    }
-    void saveMonitoringAlert({
-      id: `shiftend-${myDriverCode}-${new Date(nowTick).toISOString().slice(0, 10)}-${shift}`,
-      driverCode: myDriverCode,
-      driverName: displayDriverName(effectiveDriver),
-      kind: 'shiftEnded',
-      orderId: null,
-      message: `🌙 الشفت خلص — ${displayDriverName(effectiveDriver)} نزل أوفلاين لوحده`,
-      createdAt: Date.now(),
-      resolved: true,
-      lat: null,
-      lng: null,
-    })
-    showNotice('شفتك خلص — نزلناك أوفلاين، استريح 🌙')
+    // (v95) قبل القفل التلقائي لازم تأكيد من السيرفر نفسه — الحالة
+    // المحلية ممكن تبقى قديمة: في 11 ديسمبر الساعة 14:34 التأثير قفل
+    // شفت مفتوح قسري (اتفتح 14:31) بعد 3 دقايق بس، وهو لسه شغال في
+    // الأوردر — العلَم والأوردر كانوا على السيرفر بس التطبيق لسه
+    // مسحبهمش (شبكة ضعيفة)، فالحالة المحلية شافت «مفيش علم ومفيش
+    // أوردر» وقفلت. دلوقتي: بنقرا مستند السواق من السيرفر؛ لو العلَم
+    // ساري مبيقفلش وبيرجّع العلَم للحالة المحلية، ولو القراءة نفسها
+    // فشلت مبيقفلش وبيستنى الجولة الجاية — القفل التلقائي مبيشتغلش
+    // أبداً على بيانات مش مؤكدة. الشفت المفتوح قسري ميتقفلش إلا لما
+    // نسخته تخلص أو لما المتابعة/الأدمن يقفلوه.
+    if (shiftCloseVerifyingRef.current) return
+    shiftCloseVerifyingRef.current = true
+    const closeCode = myDriverCode
+    const closeShift = shift
+    const closeHours = hours
+    const closeForceOpenAt = forceOpenAt
+    void (async () => {
+      try {
+        const checked = await loadDocChecked('drivers', closeCode)
+        if (!checked.ok) return
+        const serverForceOpenAt = typeof checked.doc?.shiftForceOpenAt === 'number' ? checked.doc.shiftForceOpenAt : null
+        if (serverForceOpenAt != null && forceOpenStillValid(closeShift, closeHours, serverForceOpenAt, new Date())) {
+          update({ driver: { ...stateRef.current.driver, shiftForceOpenAt: serverForceOpenAt } })
+          return
+        }
+        const d = stateRef.current.driver
+        const pending = stateRef.current.restaurantOrders.filter((o) => o.driverCode === closeCode && CLAIMABLE_RESTAURANT_STATUSES.includes(o.status))
+        for (const o of pending) void updateRestaurantOrder(o.id, { driverCode: null, driverName: null, driverPhone: null })
+        // (v73) الشفت خلص والبريك لسه شغال — البريك بينتهي مع الشفت
+        // (القطعة اللي خلصت بتتضاف للمستخدم في الشفت ده). بتتطوى في
+        // نفس التحديث عشان update بيستبدل كائن السواق كله — تحديث
+        // منفصل كان هيرجّع البريك تاني.
+        const breakEnd = isDriverOnBreak(d)
+          ? { breakStartedAt: null, breakUsedMinutes: breakUsedInShift(d, d.breakShiftKey ?? '') + breakElapsedMinutes(d, Date.now()) }
+          : {}
+        // (v87) النسخة المغطاة خلصت — العلَم بيتمسح مع القفل التلقائي.
+        const clearForceOpen = closeForceOpenAt != null || serverForceOpenAt != null ? { shiftForceOpenAt: null } : {}
+        update({ driver: { ...d, online: false, onlineSince: null, ...breakEnd, ...clearForceOpen } })
+        onlineValidationRef.current = null
+        if (driverCodeIsCurrent(d)) {
+          void saveDoc('drivers', d.code, { online: false, onlineSince: null, ...breakEnd, ...clearForceOpen })
+        }
+        void saveMonitoringAlert({
+          id: `shiftend-${closeCode}-${new Date(nowTick).toISOString().slice(0, 10)}-${closeShift}`,
+          driverCode: closeCode,
+          driverName: displayDriverName(effectiveDriver),
+          kind: 'shiftEnded',
+          orderId: null,
+          message: `🌙 الشفت خلص — ${displayDriverName(effectiveDriver)} نزل أوفلاين لوحده`,
+          createdAt: Date.now(),
+          resolved: true,
+          lat: null,
+          lng: null,
+        })
+        showNotice('شفتك خلص — نزلناك أوفلاين، استريح 🌙')
+      } finally {
+        shiftCloseVerifyingRef.current = false
+      }
+    })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appRole, state.driver.online, nowTick, myActiveRestaurantOrder, myCurrentRide, myPendingReturnOrder])
 
@@ -6223,7 +6255,7 @@ export default function App() {
       return (
         <div className="v91-money-rows">
           <div className="v91-money-row boxed"><span>المطلوب تحصيله كاش:</span><b>{money(collect)}</b></div>
-          <div className="v91-money-row"><span>أجرتك:</span><b>{money(o.deliveryFee ?? 0)}</b><span className="v91-money-note">(تضاف للمحفظة)</span></div>
+          <div className="v91-money-row"><span>خدمة التوصيل:</span><b>{money(o.deliveryFee ?? 0)}</b><span className="v91-money-note">(بتتحصّل من العميل)</span></div>
           <div className="v91-money-row boxed"><span>المستحق عليك لصلاح من الطلب ده:</span><b>{money(due)}</b></div>
         </div>
       )
@@ -6232,7 +6264,7 @@ export default function App() {
       <div className="v91-money-rows">
         <div className="v91-money-row boxed"><span>تدفع للمطعم:</span><b>{money(pay)}</b></div>
         <div className="v91-money-row"><span>تاخد من العميل:</span><b>{money(collect)}</b><span className="v91-money-note">(شامل التوصيل){discountNote}</span></div>
-        <div className="v91-money-row boxed"><span>مستحق عليك:</span><b>{money(due)}</b><span className="v91-money-note">(أجرتك {money(o.deliveryFee ?? 0)})</span></div>
+        <div className="v91-money-row boxed"><span>مستحق عليك:</span><b>{money(due)}</b><span className="v91-money-note">(خدمة التوصيل {money(o.deliveryFee ?? 0)})</span></div>
       </div>
     )
   }
@@ -6978,7 +7010,7 @@ export default function App() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 10, flexWrap: 'wrap' }}>
           <span className="kh-window-code">🪟 شباك {orderPickupCode(o)} — طلب #{orderDisplayNo(o)}</span>
         </div>
-        <div style={{ marginTop: 8 }}>أجرتك: <b>{money(o.deliveryFee)}</b> — الدفع كاش عند الاستلام 💵</div>
+        <div style={{ marginTop: 8 }}>خدمة التوصيل: <b>{money(o.deliveryFee)}</b> — الدفع كاش عند الاستلام 💵</div>
         <button className="btn" style={{ marginTop: 8 }} onClick={() => { dismissArrival(item.id); openOrderNavChooser(o) }}>🧭 اتجه للمطعم</button>
       </div>
     )
@@ -7345,7 +7377,7 @@ export default function App() {
                     <div className="v91-order-rest">{o.restaurantName}</div>
                     {rest && rest.address ? <div className="v91-order-addr">{rest.address}</div> : null}
                     <div className="v91-order-status">{picked ? 'تم الاستلام من المطعم ✓ — في الطريق للعميل' : 'تم التكليف بالطلب ← جاري التوجه للمطعم للاستلام'}</div>
-                    <div className="v91-order-money">المطلوب تحصيله: <b>{money(orderCustomerTotal(o))}</b> (كاش) • أجرتك: <b>{money(o.deliveryFee ?? 0)}</b></div>
+                    <div className="v91-order-money">المطلوب تحصيله: <b>{money(orderCustomerTotal(o))}</b> (كاش) • خدمة التوصيل: <b>{money(o.deliveryFee ?? 0)}</b></div>
                     <button type="button" className="v91-gold-btn" onClick={() => setOrderDetailOpen(true)}>عرض تفاصيل الأوردر والملاحة ←</button>
                   </div>
                 )
@@ -7384,7 +7416,7 @@ export default function App() {
       {assignedPopup && (
         <div className="notice-overlay" onClick={() => setAssignedPopup(null)}>
           <div className="notice-modal" onClick={(e) => e.stopPropagation()}>
-            <p>🍽️ طلب جديد!<br />{assignedPopup.restaurantName}<br />أجرتك: <b>{money(assignedPopup.fee)}</b></p>
+            <p>🍽️ طلب جديد!<br />{assignedPopup.restaurantName}<br />خدمة التوصيل: <b>{money(assignedPopup.fee)}</b></p>
             <button className="btn" onClick={() => setAssignedPopup(null)}>تمام</button>
           </div>
         </div>
@@ -7577,11 +7609,11 @@ export default function App() {
                   </div>
                   <div className="v91-trip-foot">
                     <button type="button" className="v91-trip-detail" onClick={() => setTripDetailId(open ? null : o.id)}>تفاصيل المشوار {open ? '⌃' : '←'}</button>
-                    <div className="v91-trip-fare">الأجرة: {money(o.deliveryFee)}</div>
+                    <div className="v91-trip-fare">خدمة التوصيل: {money(o.deliveryFee)}</div>
                   </div>
                   {open && (
                     <div className="v91-trip-detail-box">
-                      أجرتك (التوصيل): {money(o.deliveryFee)} — من غير عمولة<br />
+                      خدمة التوصيل: {money(o.deliveryFee)} — من غير عمولة<br />
                       {fmtDate(walletDeliveryTime(o))} {fmtTime(walletDeliveryTime(o))}
                     </div>
                   )}
@@ -8825,6 +8857,10 @@ export default function App() {
         return
       }
       const deliveryFee = feeInfo && feeInfo.fee != null ? feeInfo.fee : fare
+      // (v95) معرّف الجهاز بيتسجل على الطلب نفسه — أساس قفل «أول طلب
+      // بس» على مستوى الجهاز (رقم جديد على نفس التليفون مينفعش ياخد
+      // خصم أول طلب لو التليفون طلب قبل كده).
+      const orderDeviceId = await getDeviceId()
       // (v22) رقم طلب متسلسل من عدّاد مستقل — أول طلب 1001. المعرّف
       // (RO-...) بيفضل زي ما هو (مستند Firestore).
       const order: RestaurantOrder = {
@@ -8834,6 +8870,7 @@ export default function App() {
         restaurantName: orderRestaurant.name,
         customerName: state.passenger.name,
         customerPhone: state.passenger.phone,
+        deviceId: orderDeviceId,
         items,
         foodTotal,
         deliveryFee,
@@ -10327,6 +10364,10 @@ export default function App() {
   // (v69) كابتن المشاوير: مكسبه = أجرة المشاوير ناقص عمولة 10%؛
   // وعمولته المستحقة = مديونية الـ debt (مش المستحق للإدارة).
   const walletOwed = myDriverServerDoc?.owedToAdmin ?? effectiveDriver.owedToAdmin ?? 0
+  // (v95) إجمالي المستحق للتحويل — لما يبقى صفر (الأدمن حصّل الفلوس
+  // خلاص) قسم «حوّل للإدارة» بيختفي من عند الكابتن خالص، مش لازم
+  // يحوّل حاجة.
+  const transferOwed = isCourier ? walletOwed + (state.driver.debt ?? 0) : (state.driver.debt ?? 0)
   const walletRate = state.admin.rideCommissionRate ?? 0.1
   const walletRidesDone = walletMyRides.filter((r) => r.status === 'completed')
   const walletRideFares = Math.round(walletRidesDone.reduce((s, r) => s + (r.fare ?? 0), 0) * 100) / 100
@@ -10419,19 +10460,25 @@ export default function App() {
       ))}
       {/* (v91) زرار «تم التحصيل» من الرسم — مفيش مسار تحصيل منفصل في
           التطبيق، فالزرار بيعبّي مبلغ التحويل بالمستحق وينزّل لقسم
-          «حوّل للإدارة» الموجود. */}
-      <button
-        type="button"
-        className="v91-gold-btn"
-        onClick={() => {
-          const amt = isCourier ? walletOwed : state.driver.debt
-          if (amt > 0) setPayAmount(String(amt))
-          document.getElementById('v91-transfer')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-        }}
-      >
-        ✓ تم التحصيل
-      </button>
-      <p className="v91-collect-note">اضغط لتأكيد استلام المبلغ من المشرف أو عبر المحفظة.</p>
+          «حوّل للإدارة» الموجود.
+          (v95) لما مفيش مستحق أصلاً (الأدمن حصّل خلاص) الزرار بيختفي
+          مع قسم التحويل — مفيش حاجة يحوّلها. */}
+      {transferOwed > 0 && (
+        <>
+          <button
+            type="button"
+            className="v91-gold-btn"
+            onClick={() => {
+              const amt = isCourier ? walletOwed : state.driver.debt
+              if (amt > 0) setPayAmount(String(amt))
+              document.getElementById('v91-transfer')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            }}
+          >
+            ✓ تم التحصيل
+          </button>
+          <p className="v91-collect-note">اضغط لتأكيد استلام المبلغ من المشرف أو عبر المحفظة.</p>
+        </>
+      )}
       <section className="v79-wallet-rows">
         {isCourier ? (
           <>
@@ -10478,22 +10525,32 @@ export default function App() {
       )}
       <p>رصيدك في المحفظة:{' '}<b style={{ color: 'var(--green)' }}>{money(state.driver.balance ?? 0)}</b>{' '}— لو حوّلت أكتر من المستحق عليك الزيادة بتتحفظ هنا.</p>
       {!isCourier && isDebtBlocked(state.driver.debt) && <p className="warn">⛔ وصلت للحد الأقصى للمديونية ({money(MAX_DEBT_EGP)}) — مش هتستقبل رحلات جديدة لحد ما تسدد.</p>}
-      <div className="kh-sec-head" id="v91-transfer"><h3>حوّل للإدارة</h3></div>
-      <p>محفظة الإدارة: <b>{state.admin.walletNumber || 'لم يحددها الأدمن بعد'}</b>{state.admin.walletName ? ` (${state.admin.walletName})` : ''}</p>
-      <input placeholder="المبلغ المحوّل (جنيه)" inputMode="numeric" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} />
-      {walletOwed > 0 && (
-        <button className="btn small soft" onClick={() => setPayAmount(String(walletOwed))}>
-          سدد المستحق كامل ({money(walletOwed)})
-        </button>
+      {/* (v95) قسم التحويل بيظهر بس لما يكون عليك مستحق فعلاً — لما
+          الأدمن يعلّم «تم التحصيل» والمستحق يبقى صفر، القسم كله
+          بيختفي من عند الكابتن (مش لازم يحوّل حاجة). «طلباتي» تحت
+          بتفضل ظاهرة كسجل لتحويلاته. */}
+      {transferOwed > 0 ? (
+        <>
+          <div className="kh-sec-head" id="v91-transfer"><h3>حوّل للإدارة</h3></div>
+          <p>محفظة الإدارة: <b>{state.admin.walletNumber || 'لم يحددها الأدمن بعد'}</b>{state.admin.walletName ? ` (${state.admin.walletName})` : ''}</p>
+          <input placeholder="المبلغ المحوّل (جنيه)" inputMode="numeric" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} />
+          {walletOwed > 0 && (
+            <button className="btn small soft" onClick={() => setPayAmount(String(walletOwed))}>
+              سدد المستحق كامل ({money(walletOwed)})
+            </button>
+          )}
+          {!isCourier && state.driver.debt > 0 && (
+            <button className="btn small soft" onClick={() => setPayAmount(String(state.driver.debt))}>
+              سدد العمولة كاملة ({money(state.driver.debt)})
+            </button>
+          )}
+          <PhotoPicker onFail={showNotice} onPick={setPayShot} label="اختار صورة التحويل" />
+          <p>صورة التحويل بتتضغط تلقائياً قبل الإرسال (الحد حوالي 250 كيلوبايت).</p>
+          <button className="btn" disabled={payBusy} onClick={submitPayment}>{payBusy ? 'بيتبعت…' : 'ابعت طلب التحويل + صورة التحويل'}</button>
+        </>
+      ) : (
+        <p className="muted">✅ تم التحصيل — مفيش عليك حاجة دلوقتي.</p>
       )}
-      {!isCourier && state.driver.debt > 0 && (
-        <button className="btn small soft" onClick={() => setPayAmount(String(state.driver.debt))}>
-          سدد العمولة كاملة ({money(state.driver.debt)})
-        </button>
-      )}
-      <PhotoPicker onFail={showNotice} onPick={setPayShot} label="اختار صورة التحويل" />
-      <p>صورة التحويل بتتضغط تلقائياً قبل الإرسال (الحد حوالي 250 كيلوبايت).</p>
-      <button className="btn" disabled={payBusy} onClick={submitPayment}>{payBusy ? 'بيتبعت…' : 'ابعت طلب التحويل + صورة التحويل'}</button>
       <div className="kh-sec-head"><h3>طلباتي</h3></div>
       {state.payments.filter((p) => p.driverCode === myDriverCode).length === 0 && <p className="muted">مفيش طلبات تحويل لسه.</p>}
       {state.payments.filter((p) => p.driverCode === myDriverCode).map((p) => (
@@ -10511,7 +10568,7 @@ export default function App() {
           مخترع. sticky فوق شريط التنقل السفلي عشان ميغطيش المحتوى. */}
       {walletMyDeliveries.length > 0 && (
         <footer className="v79-total-bar">
-          <span>إجمالي أجور التوصيل</span>
+          <span>إجمالي رسوم التوصيل</span>
           <b>{money(v79WalletDeliveryFeesTotal)}</b>
         </footer>
       )}

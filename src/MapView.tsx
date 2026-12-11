@@ -493,14 +493,28 @@ export default function MapView({
     }
     if (!map.getSource('nav-route')) {
       map.addSource('nav-route', { type: 'geojson', data: routeGeoJSON(routeRef.current) })
+      // (v95) كيس أبيض تحت الخط الأزرق — الخط بيبان على أي خلفية
+      // (شوارع أو قمر صناعي) وعلى المباني الـ 3D.
+      map.addLayer({
+        id: 'nav-route-casing',
+        type: 'line',
+        source: 'nav-route',
+        paint: {
+          'line-color': '#ffffff',
+          'line-width': 9,
+          'line-opacity': 0.95,
+          'line-cap': 'round',
+          'line-join': 'round',
+        },
+      } as maplibregl.LineLayerSpecification)
       map.addLayer({
         id: 'nav-route-line',
         type: 'line',
         source: 'nav-route',
         paint: {
           'line-color': '#2563eb',
-          'line-width': 5,
-          'line-opacity': 0.9,
+          'line-width': 6,
+          'line-opacity': 0.95,
           'line-cap': 'round',
           'line-join': 'round',
         },
@@ -528,10 +542,19 @@ export default function MapView({
     }
   }
 
+  // (v95) تطبيق بيانات خط الملاحة — بيصلّح نفسه لوحده: لو المصدر مش
+  // موجود أصلاً والستايل متحمل، بيعيد إنشاء الطبقات الأول وبعدين يحط
+  // البيانات. قبل كده كان بيتخطى بصمت لو الستايل لسه متحملش، ولو
+  // تحميل الستايل فات من غير ما يرجّع الطبقات كان الخط بيضيع خالص
+  // (الكارت الأسود شغال من بيانات التطبيق، والخط من الخريطة).
   const applyRouteData = () => {
     const map = mapRef.current
     if (!map) return
-    const src = map.getSource('nav-route') as maplibregl.GeoJSONSource | undefined
+    let src = map.getSource('nav-route') as maplibregl.GeoJSONSource | undefined
+    if (!src && map.getStyle()) {
+      ensureCustomLayers()
+      src = map.getSource('nav-route') as maplibregl.GeoJSONSource | undefined
+    }
     if (src) src.setData(routeGeoJSON(routeRef.current))
   }
 
