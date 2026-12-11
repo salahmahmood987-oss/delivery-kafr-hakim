@@ -2666,6 +2666,11 @@ button.kh-addr-card { font-family: inherit; color: inherit; text-align: start; w
 .v91-trip-title { font-size: 16px; font-weight: 900; color: #0F172A; }
 .v91-trip-time { font-size: 12px; color: #64748B; font-weight: 700; white-space: nowrap; }
 .v91-trip-lines { font-size: 13px; color: #334155; font-weight: 700; margin-top: 8px; line-height: 1.9; }
+.v91-trip-line { display: flex; align-items: center; gap: 6px; }
+.v91-trip-line.muted { color: #64748B; }
+.v91-trip-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 10px; }
+.v91-trip-foot .v91-trip-detail { margin-top: 0; }
+.v91-trip-foot .v91-trip-fare { margin-top: 0; }
 .v91-trip-fare { font-size: 14px; font-weight: 900; color: #0F172A; margin-top: 6px; }
 .v91-trip-detail { margin-top: 10px; border: 1px solid #E2E8F0; background: #fff; color: #0F172A; border-radius: 999px; padding: 8px 14px; font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
 .v91-trip-detail-box { margin-top: 10px; border-top: 1px solid #F1F5F9; padding-top: 10px; font-size: 13px; color: #475569; font-weight: 700; line-height: 1.9; }
@@ -2692,8 +2697,9 @@ button.kh-addr-card { font-family: inherit; color: inherit; text-align: start; w
 .v91-profile-photo .avatar-placeholder { width: 100%; height: 100%; font-size: 44px; }
 .v91-profile-card { background: #fff; border: 1px solid #E2E8F0; border-radius: 18px; padding: 20px 16px; text-align: center; box-shadow: 0 2px 10px rgba(15, 23, 42, .06); }
 .v91-profile-name { font-size: 20px; font-weight: 900; color: #0F172A; margin: 12px 0 2px; }
-.v91-profile-phone { font-size: 15px; color: #334155; font-weight: 700; direction: ltr; }
-.v91-profile-money { font-size: 15px; font-weight: 800; color: #0F172A; margin-top: 12px; line-height: 1.9; }
+.v91-profile-phone { font-size: 15px; color: #334155; font-weight: 700; direction: ltr; display: flex; align-items: center; justify-content: center; gap: 6px; }
+.v91-profile-vehicle { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 14px; font-weight: 800; color: #334155; margin-top: 10px; }
+.v91-profile-money { font-size: 15px; font-weight: 800; color: #0F172A; margin-top: 12px; line-height: 1.9; display: flex; justify-content: center; gap: 8px 20px; flex-wrap: wrap; }
 .v91-info-card { background: #fff; border: 1px solid #E2E8F0; border-radius: 18px; padding: 8px 16px; margin-top: 12px; box-shadow: 0 2px 10px rgba(15, 23, 42, .06); }
 .v91-info-row { display: flex; justify-content: space-between; gap: 10px; padding: 11px 0; border-bottom: 1px solid #F1F5F9; font-size: 14px; font-weight: 700; color: #334155; }
 .v91-info-row:last-child { border-bottom: none; }
